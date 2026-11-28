@@ -16,20 +16,28 @@
     .text-dopen { color: #1264D8; }
     .border-dopen { border-color: #1264D8; }
     #map { height: 44vh; width: 100%; z-index: 1; }
+    @media (min-width: 1024px) {
+      #map { height: calc(100vh - 96px); }
+    }
   </style>
 </head>
-<body class="bg-slate-100 font-sans text-slate-800 pb-20">
+<body class="bg-slate-100 font-sans text-slate-800 pb-20 lg:pb-0">
 
   <!-- HEADER ATAS -->
-  <header class="bg-dopen text-white px-4 py-3 shadow-md flex justify-between items-center sticky top-0 z-50">
-    <div class="flex items-center gap-2">
+  <header class="bg-dopen text-white px-4 lg:px-6 py-3 shadow-md flex justify-between items-center sticky top-0 z-50">
+    <div class="flex items-center gap-3">
+      <button id="btnToggleDesktopNav" onclick="toggleDesktopSidebar()" class="hidden lg:flex items-center justify-center w-8 h-8 rounded-lg bg-white/15 hover:bg-white/25 text-white font-bold">
+        ☰
+      </button>
       <div class="w-8 h-8 bg-white text-dopen font-extrabold rounded-lg flex items-center justify-center text-lg">D</div>
       <div>
         <h1 class="font-bold text-base leading-none tracking-wide">DOPEN</h1>
         <p class="text-[10px] text-blue-100">Antar Orang & Barang</p>
       </div>
     </div>
-    <span class="text-[11px] bg-white/15 px-2.5 py-1 rounded-full font-medium">Kota Kupang</span>
+    <div class="flex items-center gap-2">
+      <span id="headerZoneBadge" class="text-[11px] bg-white/15 px-3 py-1 rounded-full font-medium">Kota Kupang</span>
+    </div>
   </header>
 
   <!-- HALAMAN LOGIN / DAFTAR -->
@@ -41,15 +49,15 @@
       <div id="registerFields" class="hidden space-y-3 mb-3">
         <div>
           <label class="block text-xs font-semibold text-slate-600 mb-1">Nama Lengkap</label>
-          <input id="regName" type="text" placeholder="Contoh: Budi Santoso" class="w-full px-3 py-2 border rounded-xl text-sm" />
+          <input id="regName" type="text" placeholder="Contoh: Budi Santoso" class="w-full px-3 py-2 border border-slate-200 rounded-xl text-sm" />
         </div>
         <div>
           <label class="block text-xs font-semibold text-slate-600 mb-1">Nomor HP / WhatsApp</label>
-          <input id="regPhone" type="tel" placeholder="081234567890" class="w-full px-3 py-2 border rounded-xl text-sm" />
+          <input id="regPhone" type="tel" placeholder="081234567890" class="w-full px-3 py-2 border border-slate-200 rounded-xl text-sm" />
         </div>
         <div>
           <label class="block text-xs font-semibold text-slate-600 mb-1">Daftar Sebagai</label>
-          <select id="regRole" class="w-full px-3 py-2 border rounded-xl text-sm bg-white">
+          <select id="regRole" class="w-full px-3 py-2 border border-slate-200 rounded-xl text-sm bg-white">
             <option value="customer">Masyarakat (Penumpang / Pengirim Barang)</option>
             <option value="driver">Mitra Pengantar (Driver Motor / Mobil)</option>
           </select>
@@ -59,15 +67,15 @@
       <div class="space-y-3">
         <div>
           <label class="block text-xs font-semibold text-slate-600 mb-1">Email</label>
-          <input id="emailInput" type="email" placeholder="nama@email.com" class="w-full px-3 py-2 border rounded-xl text-sm" />
+          <input id="emailInput" type="email" placeholder="nama@email.com" class="w-full px-3 py-2 border border-slate-200 rounded-xl text-sm" />
         </div>
         <div>
           <label class="block text-xs font-semibold text-slate-600 mb-1">Password</label>
-          <input id="passwordInput" type="password" placeholder="Minimal 6 karakter" class="w-full px-3 py-2 border rounded-xl text-sm" />
+          <input id="passwordInput" type="password" placeholder="Minimal 6 karakter" class="w-full px-3 py-2 border border-slate-200 rounded-xl text-sm" />
         </div>
       </div>
 
-      <p id="authMessage" class="text-xs text-red-600 mt-3 hidden"></p>
+      <p id="authMessage" class="text-xs text-slate-600 mt-3 hidden"></p>
 
       <button id="btnSubmitAuth" onclick="handleAuth()" class="w-full bg-dopen hover:bg-blue-700 text-white font-semibold py-2.5 rounded-xl mt-5 shadow">
         Masuk Sekarang
@@ -80,32 +88,43 @@
     </div>
   </main>
 
-  <!-- HALAMAN UTAMA APLIKASI -->
+  <!-- HALAMAN UTAMA APLIKASI (RESPONSIF HP & LAPTOP FULL-SCREEN) -->
   <section id="appSection" class="hidden">
     <!-- Info Bar User -->
-    <div class="bg-white px-4 py-2 border-b flex justify-between items-center text-xs">
+    <div class="bg-white px-4 lg:px-6 py-2 border-b border-slate-200 flex justify-between items-center text-xs">
       <div>
         <span class="text-slate-500">Halo,</span>
         <strong id="userNameDisplay" class="text-slate-800">-</strong>
-        <span id="userRoleBadge" class="ml-1 px-2 py-0.5 rounded-full bg-blue-100 text-dopen font-bold uppercase text-[10px]">-</span>
+        <span id="userRoleBadge" class="ml-1.5 px-2 py-0.5 rounded-full bg-blue-50 text-dopen border border-blue-100 font-bold uppercase text-[10px]">-</span>
       </div>
       <div class="flex items-center gap-1.5">
         <span class="text-slate-500">Saldo:</span>
-        <strong id="userWalletDisplay" class="text-emerald-600">Rp 0</strong>
+        <strong id="userWalletDisplay" class="text-dopen">Rp 0</strong>
       </div>
     </div>
 
-    <!-- Peta Live (Hanya tampil saat di Tab Utama) -->
-    <div id="mapWrapper">
-      <div id="map"></div>
-    </div>
+    <!-- Layout Utama: Kolom Bawah di HP, Split Full-Screen di Laptop -->
+    <div class="lg:flex lg:h-[calc(100vh-96px)] lg:overflow-hidden">
+      <!-- Sidebar Navigasi Khusus Laptop (Auto-Hide) -->
+      <aside id="desktopSidebar" class="hidden lg:flex lg:flex-col lg:w-52 bg-white border-r border-slate-200 p-3 justify-between shrink-0 transition-all">
+        <div id="desktopNavItems" class="space-y-1"></div>
+        <div class="text-[10px] text-slate-400 px-2 pt-3 border-t border-slate-100">
+          Dopen Platform v1.0<br/>Biru • Putih • Abu-abu
+        </div>
+      </aside>
 
-    <!-- Konten Dinamis -->
-    <div id="rolePanel" class="max-w-lg mx-auto p-4 -mt-3 relative z-10 bg-white rounded-t-3xl shadow-lg border-t min-h-[45vh]"></div>
+      <!-- Panel Konten Kiri di Laptop / Bawah di HP -->
+      <div id="rolePanel" class="order-2 lg:order-1 w-full lg:w-[420px] lg:shrink-0 p-4 -mt-3 lg:mt-0 relative z-10 bg-white rounded-t-3xl lg:rounded-none shadow-lg lg:shadow-none border-t lg:border-t-0 lg:border-r border-slate-200 min-h-[45vh] lg:h-full lg:overflow-y-auto"></div>
+
+      <!-- Area Peta Live (Atas di HP, Kanan Luas di Laptop) -->
+      <div id="mapWrapper" class="order-1 lg:order-2 flex-1 relative">
+        <div id="map"></div>
+      </div>
+    </div>
   </section>
 
   <!-- MENU NAVIGASI BAWAH KHUSUS MOBILE (BOTTOM NAV) -->
-  <nav id="bottomNav" class="hidden fixed bottom-0 left-0 right-0 bg-white border-t border-slate-200 shadow-[0_-2px_10px_rgba(0,0,0,0.06)] z-50 max-w-lg mx-auto flex justify-around"></nav>
+  <nav id="bottomNav" class="hidden lg:hidden fixed bottom-0 left-0 right-0 bg-white border-t border-slate-200 shadow-[0_-2px_10px_rgba(0,0,0,0.06)] z-50 flex justify-around"></nav>
 
   <!-- MEMANGGIL FILE MODULAR DOPEN -->
   <script src="config.js"></script>

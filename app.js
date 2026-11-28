@@ -1,7 +1,8 @@
-// app.js - Dopen Monokrom (#1264D8), Responsif HP/Laptop, QRIS, WhatsApp & Verifikasi Mitra
+// app.js - Dopen Full Operational (Suara Dering Order, Validasi Komisi & Withdraw)
 let isRegisterMode = false;
 let gpsInterval = null;
 let wakeLock = null;
+let knownOrderIds = new Set();
 
 const DOPEN_ICONS = {
   motor: `<svg class="w-6 h-6 mx-auto" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18.5" cy="17.5" r="3.5"/><circle cx="5.5" cy="17.5" r="3.5"/><circle cx="15" cy="5" r="1"/><path d="M12 17.5V14l-3-3 4-3 2 3h2"/></svg>`,
@@ -12,8 +13,34 @@ const DOPEN_ICONS = {
   navWallet: `<svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1"/><path d="M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4"/></svg>`,
   navProfile: `<svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>`,
   qris: `<svg class="w-5 h-5 inline mr-1 -mt-0.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect width="5" height="5" x="3" y="3" rx="1"/><rect width="5" height="5" x="16" y="3" rx="1"/><rect width="5" height="5" x="3" y="16" rx="1"/><path d="M21 16h-3a2 2 0 0 0-2 2v3"/><path d="M21 21v.01"/><path d="M12 7v3a2 2 0 0 1-2 2H7"/><path d="M3 12h.01"/><path d="M12 3h.01"/><path d="M12 16v.01"/><path d="M16 12h1"/><path d="M21 12v.01"/><path d="M12 21v-1"/></svg>`,
+  bell: `<svg class="w-4 h-4 inline mr-1 -mt-0.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>`,
   star: `<svg class="w-3.5 h-3.5 inline -mt-0.5" viewBox="0 0 24 24" fill="#1264D8" stroke="#1264D8" stroke-width="2"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>`
 };
+
+// =========================================================================
+// MESIN DERING NOTIFIKASI ORDER MASUK (WEB AUDIO API + GETAR HP)
+// =========================================================================
+function playDopenRingtone() {
+  try {
+    if (navigator.vibrate) navigator.vibrate([300, 150, 300, 150, 400]);
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    const notes = [587.33, 783.99, 987.77, 1174.66]; // Nada D5 - G5 - B5 - D6 (Cerah & Jelas)
+    notes.forEach((freq, idx) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, ctx.currentTime + idx * 0.14);
+      gain.gain.setValueAtTime(0.25, ctx.currentTime + idx * 0.14);
+      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + idx * 0.14 + 0.35);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(ctx.currentTime + idx * 0.14);
+      osc.stop(ctx.currentTime + idx * 0.14 + 0.36);
+    });
+  } catch (e) {}
+}
 
 function toggleDesktopSidebar() {
   const sidebar = document.getElementById('desktopSidebar');
@@ -130,7 +157,7 @@ async function checkSession() {
 }
 
 // =========================================================================
-// NAVIGASI RESPONSIF (BOTTOM BAR DI HP & SIDEBAR DI LAPTOP)
+// NAVIGASI RESPONSIF
 // =========================================================================
 function renderNavigation() {
   const role = window.DOPEN_STATE.profile?.role || 'customer';
@@ -145,7 +172,7 @@ function renderNavigation() {
   ] : role === 'admin' ? [
     { id: 'home', icon: DOPEN_ICONS.navHome, label: 'Pantau Live' },
     { id: 'history', icon: DOPEN_ICONS.navHistory, label: 'Semua Order' },
-    { id: 'wallet', icon: DOPEN_ICONS.navWallet, label: 'Mitra & Saldo' },
+    { id: 'wallet', icon: DOPEN_ICONS.navWallet, label: 'Mitra & Pencairan' },
     { id: 'profile', icon: DOPEN_ICONS.navProfile, label: 'Wilayah & Promo' }
   ] : [
     { id: 'home', icon: DOPEN_ICONS.navHome, label: 'Pesan' },
@@ -154,7 +181,6 @@ function renderNavigation() {
     { id: 'profile', icon: DOPEN_ICONS.navProfile, label: 'Akun' }
   ];
 
-  // Bottom Nav HP
   nav.innerHTML = menus.map(m => `
     <button onclick="switchTab('${m.id}')" id="nav-${m.id}" class="flex-1 py-2.5 flex flex-col items-center justify-center text-xs transition text-slate-400">
       <div class="mb-0.5">${m.icon}</div>
@@ -162,7 +188,6 @@ function renderNavigation() {
     </button>
   `).join('');
 
-  // Sidebar Laptop
   if (desktopNav) {
     desktopNav.innerHTML = menus.map(m => `
       <button onclick="switchTab('${m.id}')" id="dnav-${m.id}" class="w-full px-3 py-2.5 rounded-xl flex items-center gap-3 text-xs font-semibold transition text-slate-600 hover:bg-slate-50">
@@ -220,8 +245,12 @@ function subscribeRealtime() {
         st.activeOrder = payload.new;
         if (st.activeOrder.status === 'completed') await refreshProfile();
         if (st.currentTab === 'home') renderCustomerActiveOrder();
-      } else if (st.profile.role === 'driver' && st.currentTab === 'home') {
-        loadDriverOrders();
+      } else if (st.profile.role === 'driver') {
+        // Bunyikan dering jika ada orderan baru masuk dan driver sedang ONLINE
+        if (payload.eventType === 'INSERT' && payload.new.status === 'searching' && st.isDriverOnline) {
+          playDopenRingtone();
+        }
+        if (st.currentTab === 'home') loadDriverOrders();
       } else if (st.profile.role === 'admin' && st.currentTab === 'home') {
         renderAdminHome();
       }
@@ -559,9 +588,14 @@ async function renderDriverHome() {
         <h3 class="font-bold text-sm text-slate-800">Mitra Pengantar Dopen</h3>
         <p class="text-xs text-slate-500">${DOPEN_ICONS.star} ${st.profile.avg_rating} • ${st.profile.total_trips} Pengantaran</p>
       </div>
-      <button onclick="toggleDriverOnline()" class="px-4 py-2 rounded-full font-bold text-xs shadow transition ${st.isDriverOnline ? 'bg-dopen text-white' : 'bg-slate-200 text-slate-600'}">
-        ${st.isDriverOnline ? 'ONLINE (Aktif)' : 'OFFLINE'}
-      </button>
+      <div class="flex items-center gap-1.5">
+        <button onclick="playDopenRingtone()" title="Tes Suara Dering Order" class="px-2.5 py-2 rounded-full bg-slate-100 text-dopen text-xs font-bold border border-slate-200">
+          ${DOPEN_ICONS.bell} Tes
+        </button>
+        <button onclick="toggleDriverOnline()" class="px-3.5 py-2 rounded-full font-bold text-xs shadow transition ${st.isDriverOnline ? 'bg-dopen text-white' : 'bg-slate-200 text-slate-600'}">
+          ${st.isDriverOnline ? 'ONLINE' : 'OFFLINE'}
+        </button>
+      </div>
     </div>
 
     <div class="grid grid-cols-3 gap-2 mb-3 bg-slate-50 p-2 rounded-xl border border-slate-200">
@@ -583,6 +617,8 @@ async function renderDriverHome() {
 async function toggleDriverOnline() {
   const st = window.DOPEN_STATE;
   st.isDriverOnline = !st.isDriverOnline;
+  if (st.isDriverOnline) playDopenRingtone();
+
   await window.sb.from('driver_locations').upsert({
     driver_id: st.user.id,
     vehicle_type: document.getElementById('drvVehicleType').value,
@@ -652,8 +688,14 @@ async function loadDriverOrders() {
 }
 
 async function driverUpdateOrder(orderId, status) {
+  const st = window.DOPEN_STATE;
+  if (status === 'accepted' && Number(st.profile.wallet_balance) < 5000) {
+    alert('Saldo dompet mitra minimal Rp 5.000 untuk menerima orderan (cadangan potongan komisi). Silakan isi saldo melalui Admin Dopen.');
+    return;
+  }
+
   const updates = { status };
-  if (status === 'accepted') updates.driver_id = window.DOPEN_STATE.user.id;
+  if (status === 'accepted') updates.driver_id = st.user.id;
   if (status === 'completed') {
     updates.completed_at = new Date().toISOString();
     updates.payment_status = 'paid';
@@ -664,7 +706,7 @@ async function driverUpdateOrder(orderId, status) {
 }
 
 // =========================================================================
-// ADMIN HOME & MANAJEMEN MITRA + WILAYAH
+// ADMIN HOME & TAB LAINNYA (TERMASUK WITHDRAW / PENCAIRAN SALDO)
 // =========================================================================
 async function renderAdminHome() {
   const { data: orders } = await window.sb.from('orders').select('*');
@@ -689,7 +731,7 @@ async function renderAdminHome() {
         <div class="font-extrabold text-xs text-dopen mt-0.5">${(onlineDrivers || []).length} Aktif</div>
       </div>
     </div>
-    <p class="text-[11px] text-slate-500">Gunakan menu navigasi untuk memantau order, top-up & verifikasi mitra driver, atau membuka wilayah kota/kabupaten baru.</p>
+    <p class="text-[11px] text-slate-500">Gunakan menu navigasi untuk memantau order, menyetujui pencairan saldo mitra, atau membuka wilayah kota/kabupaten baru.</p>
   `;
 }
 
@@ -741,6 +783,15 @@ async function renderWalletOrPromoTab() {
         <div class="text-xs text-blue-100">Saldo Dompet Mitra</div>
         <div class="text-2xl font-extrabold mt-1">Rp ${Number(st.profile.wallet_balance).toLocaleString('id-ID')}</div>
       </div>
+
+      <!-- Form Ajukan Tarik Saldo (Withdraw) -->
+      <div class="bg-slate-50 border border-slate-200 rounded-2xl p-3 mb-4 space-y-2 text-xs">
+        <div class="font-bold text-slate-800">Tarik Saldo ke Rekening / E-Wallet</div>
+        <input id="wdAmount" type="number" placeholder="Nominal penarikan (min. Rp 20.000)" class="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg" />
+        <input id="wdBank" type="text" placeholder="Bank/E-Wallet & No. Rek (cth: Bank NTT 123456 a.n Budi)" class="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg" />
+        <button onclick="requestDriverWithdraw()" class="w-full bg-slate-800 text-white font-bold py-2.5 rounded-xl">Ajukan Penarikan Saldo</button>
+      </div>
+
       <h4 class="font-bold text-xs text-slate-600 uppercase mb-2">Mutasi Saldo Terakhir</h4>
       <div class="space-y-2">
         ${(txs || []).map(t => `
@@ -758,7 +809,24 @@ async function renderWalletOrPromoTab() {
     `;
   } else {
     const { data: drivers } = await window.sb.from('profiles').select('*').eq('role', 'driver');
+    const { data: pendingWd } = await window.sb.from('withdrawals').select('*, driver:profiles!driver_id(full_name, wallet_balance)').eq('status', 'pending');
+
     panel.innerHTML = `
+      ${(pendingWd && pendingWd.length > 0) ? `
+        <h3 class="font-bold text-sm text-dopen mb-2">Pengajuan Tarik Saldo Mitra</h3>
+        <div class="space-y-2 mb-4">
+          ${pendingWd.map(w => `
+            <div class="p-3 bg-blue-50 border border-blue-200 rounded-xl text-xs">
+              <div class="font-bold text-slate-800">${w.driver?.full_name} • Rp ${Number(w.amount).toLocaleString('id-ID')}</div>
+              <div class="text-slate-600 mt-0.5 mb-2">Tujuan: ${w.bank_info}</div>
+              <button onclick="approveWithdraw('${w.id}', '${w.driver_id}', ${w.amount}, ${w.driver?.wallet_balance})" class="w-full bg-dopen text-white font-bold py-1.5 rounded-lg">
+                Setujui & Potong Saldo
+              </button>
+            </div>
+          `).join('')}
+        </div>
+      ` : ''}
+
       <h3 class="font-bold text-base text-slate-800 mb-3">Mitra Driver: Verifikasi & Top-Up</h3>
       <div class="space-y-2">
         ${(drivers || []).map(d => `
@@ -785,6 +853,32 @@ async function renderWalletOrPromoTab() {
       </div>
     `;
   }
+}
+
+async function requestDriverWithdraw() {
+  const st = window.DOPEN_STATE;
+  const amount = Number(document.getElementById('wdAmount').value);
+  const bankInfo = document.getElementById('wdBank').value.trim();
+  if (amount < 20000) return alert('Minimal penarikan Rp 20.000.');
+  if (amount > Number(st.profile.wallet_balance)) return alert('Saldo dompet tidak mencukupi.');
+  if (!bankInfo) return alert('Isi tujuan rekening bank / e-wallet Anda.');
+
+  const { error } = await window.sb.from('withdrawals').insert([{
+    driver_id: st.user.id, amount, bank_info: bankInfo, status: 'pending'
+  }]);
+  if (error) alert('Gagal mengajukan: ' + error.message);
+  else { alert('Pengajuan tarik saldo terkirim ke Admin Dopen!'); renderWalletOrPromoTab(); }
+}
+
+async function approveWithdraw(wdId, driverId, amount, currentBal) {
+  const newBal = Math.max(0, Number(currentBal) - Number(amount));
+  await window.sb.from('withdrawals').update({ status: 'approved', processed_at: new Date().toISOString() }).eq('id', wdId);
+  await window.sb.from('profiles').update({ wallet_balance: newBal }).eq('id', driverId);
+  await window.sb.from('wallet_transactions').insert([{
+    user_id: driverId, type: 'withdrawal', amount: -Number(amount), balance_after: newBal, notes: 'Pencairan saldo disetujui Admin'
+  }]);
+  alert('Penarikan saldo mitra disetujui dan saldo otomatis dipotong!');
+  renderWalletOrPromoTab();
 }
 
 async function toggleVerifyDriver(id, currentStatus) {

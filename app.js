@@ -1,4 +1,4 @@
-// app.js - Dopen v1.1 (Motor, Mobil, Kurir, Pasar/UMKM & Galon PP) - Monokrom #1264D8
+// app.js - Dopen v1.2 (Kunci Dopen Kit, Perlindungan Order, Kontak Darurat & Audit CSV)
 let isRegisterMode = false;
 let gpsInterval = null;
 let wakeLock = null;
@@ -8,7 +8,7 @@ let productSearchQuery = '';
 let foodCart = {};
 let marketSubTab = 'etalase';
 let gallonQty = 1;
-let gallonDepotMode = 'nearest'; // 'nearest' atau 'custom'
+let gallonDepotMode = 'nearest';
 
 const DOPEN_ICONS = {
   motor: `<svg class="w-5 h-5 mx-auto" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18.5" cy="17.5" r="3.5"/><circle cx="5.5" cy="17.5" r="3.5"/><circle cx="15" cy="5" r="1"/><path d="M12 17.5V14l-3-3 4-3 2 3h2"/></svg>`,
@@ -196,22 +196,22 @@ function renderNavigation() {
     { id: 'home', icon: DOPEN_ICONS.navHome, label: 'Radar' },
     { id: 'history', icon: DOPEN_ICONS.navHistory, label: 'Riwayat' },
     { id: 'wallet', icon: DOPEN_ICONS.navWallet, label: 'Dompet' },
-    { id: 'profile', icon: DOPEN_ICONS.navProfile, label: 'Akun' }
+    { id: 'profile', icon: DOPEN_ICONS.navProfile, label: 'Akun & SOP' }
   ] : role === 'merchant' ? [
     { id: 'home', icon: DOPEN_ICONS.pasar, label: 'Pesanan' },
     { id: 'history', icon: DOPEN_ICONS.navHistory, label: 'Dagangan' },
     { id: 'wallet', icon: DOPEN_ICONS.navWallet, label: 'Lapak Saya' },
-    { id: 'profile', icon: DOPEN_ICONS.navProfile, label: 'Akun' }
+    { id: 'profile', icon: DOPEN_ICONS.navProfile, label: 'Akun & SOP' }
   ] : role === 'admin' ? [
     { id: 'home', icon: DOPEN_ICONS.navHome, label: 'Pantau Live' },
-    { id: 'history', icon: DOPEN_ICONS.navHistory, label: 'Semua Order' },
-    { id: 'wallet', icon: DOPEN_ICONS.navWallet, label: 'Mitra & UMKM' },
+    { id: 'history', icon: DOPEN_ICONS.navHistory, label: 'Audit & Order' },
+    { id: 'wallet', icon: DOPEN_ICONS.navWallet, label: 'Dopen Kit & Mitra' },
     { id: 'profile', icon: DOPEN_ICONS.navProfile, label: 'Wilayah & Promo' }
   ] : [
     { id: 'home', icon: DOPEN_ICONS.navHome, label: 'Pesan' },
     { id: 'history', icon: DOPEN_ICONS.navHistory, label: 'Aktivitas' },
     { id: 'wallet', icon: DOPEN_ICONS.navWallet, label: 'Promo' },
-    { id: 'profile', icon: DOPEN_ICONS.navProfile, label: 'Akun' }
+    { id: 'profile', icon: DOPEN_ICONS.navProfile, label: 'Akun & Aman' }
   ];
 
   nav.innerHTML = menus.map(m => `
@@ -291,7 +291,7 @@ function subscribeRealtime() {
 }
 
 // =========================================================================
-// TAB 1: HOME (5 LAYANAN: MOTOR, MOBIL, KURIR, PASAR/UMKM, GALON PP)
+// TAB 1: HOME
 // =========================================================================
 async function renderHomeTab() {
   const st = window.DOPEN_STATE;
@@ -357,7 +357,6 @@ async function renderCustomerForm() {
       </select>
     </div>
 
-    <!-- 5 PILIHAN LAYANAN MONOKROM -->
     <div class="grid grid-cols-5 gap-1 mb-3">
       <button onclick="selectService('ojek_motor')" class="p-1.5 rounded-xl text-center border-2 transition ${st.selectedService === 'ojek_motor' ? 'border-dopen bg-blue-50 text-dopen' : 'border-slate-200 bg-white text-slate-500'}">
         ${DOPEN_ICONS.motor}
@@ -384,18 +383,11 @@ async function renderCustomerForm() {
     <div id="serviceDynamicArea"></div>
   `;
 
-  if (st.selectedService === 'dopen_food') {
-    await renderDopenPasarCatalog();
-  } else if (st.selectedService === 'isi_galon') {
-    renderDopenGalonForm();
-  } else {
-    renderTransportAndCourierArea();
-  }
+  if (st.selectedService === 'dopen_food') await renderDopenPasarCatalog();
+  else if (st.selectedService === 'isi_galon') renderDopenGalonForm();
+  else renderTransportAndCourierArea();
 }
 
-// =========================================================================
-// FORM KHUSUS LAYANAN DOPEN GALON (PULANG-PERGI: AMBIL -> ISI -> ANTAR KEMBALI)
-// =========================================================================
 function updateGallonQty(delta) {
   gallonQty = Math.min(3, Math.max(1, gallonQty + delta));
   renderDopenGalonForm();
@@ -405,7 +397,6 @@ function renderDopenGalonForm() {
   const st = window.DOPEN_STATE;
   const area = document.getElementById('serviceDynamicArea');
 
-  // Hitung tarif PP: Ongkir dasar PP Rp 10.000 + Rp 2.500 per galon tambahan + Rp 6.000 estimasi isi ulang per galon
   const basePpDelivery = Math.max(10000, Number(st.activeZone?.min_fare_bike || 8000) + 2000);
   const extraCarryFee = (gallonQty - 1) * 2500;
   const totalDeliveryFee = basePpDelivery + extraCarryFee;
@@ -414,14 +405,11 @@ function renderDopenGalonForm() {
 
   area.innerHTML = `
     <div class="bg-blue-50/70 border border-blue-200 rounded-2xl p-3 mb-3 text-xs space-y-3">
-      <div class="flex justify-between items-center">
-        <div>
-          <div class="font-bold text-dopen">Isi Ulang Air Galon (Pulang-Pergi)</div>
-          <div class="text-[11px] text-slate-600">Ambil galon kosong → Isi di depot → Antar kembali</div>
-        </div>
+      <div>
+        <div class="font-bold text-dopen">Isi Ulang Air Galon (Pulang-Pergi)</div>
+        <div class="text-[11px] text-slate-600">Ambil galon kosong → Isi di depot → Antar kembali</div>
       </div>
 
-      <!-- Jumlah Galon (Maks 3 untuk keamanan motor) -->
       <div class="bg-white p-2.5 rounded-xl border border-slate-200 flex justify-between items-center">
         <div>
           <div class="font-bold text-slate-800">Jumlah Galon Kosong</div>
@@ -434,7 +422,6 @@ function renderDopenGalonForm() {
         </div>
       </div>
 
-      <!-- Pilihan Depot Air -->
       <div class="space-y-1.5">
         <label class="block font-bold text-slate-700">Pilihan Depot Air Isi Ulang:</label>
         <div class="grid grid-cols-2 gap-1.5">
@@ -445,19 +432,15 @@ function renderDopenGalonForm() {
             Depot Langganan
           </button>
         </div>
-        ${gallonDepotMode === 'custom' ? `
-          <input id="customDepotInput" type="text" placeholder="Ketik nama & alamat depot langganan Anda..." class="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl mt-1" />
-        ` : ''}
+        ${gallonDepotMode === 'custom' ? `<input id="customDepotInput" type="text" placeholder="Ketik nama & alamat depot langganan..." class="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl mt-1" />` : ''}
       </div>
 
-      <!-- Alamat Rumah Pelanggan -->
       <div>
         <label class="block font-bold text-slate-700 mb-1">Alamat Rumah Jemput & Antar Kembali:</label>
         <input id="gallonHomeAddr" type="text" value="Rumah Saya (${st.pickupCoords.lat.toFixed(4)}, ${st.pickupCoords.lng.toFixed(4)})" class="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl" />
       </div>
     </div>
 
-    <!-- Rincian Biaya Galon PP -->
     <div class="bg-slate-50 border border-slate-200 rounded-2xl p-3 mb-3 text-xs space-y-1">
       <div class="flex justify-between"><span class="text-slate-500">Ongkir Pulang-Pergi (${gallonQty} galon):</span><strong>Rp ${totalDeliveryFee.toLocaleString('id-ID')}</strong></div>
       <div class="flex justify-between"><span class="text-slate-500">Est. Isi Ulang Air (${gallonQty} x Rp 6.000):</span><strong>Rp ${refillEstimate.toLocaleString('id-ID')}</strong></div>
@@ -515,9 +498,6 @@ async function submitGallonOrder(deliveryFee, refillEstimate) {
   else { st.activeOrder = data; renderCustomerActiveOrder(); }
 }
 
-// =========================================================================
-// FORM TRANSPORTASI & KURIR BARANG
-// =========================================================================
 function renderTransportAndCourierArea() {
   const st = window.DOPEN_STATE;
   const area = document.getElementById('serviceDynamicArea');
@@ -538,7 +518,7 @@ function renderTransportAndCourierArea() {
 
     ${st.selectedService === 'kurir_barang' ? `
       <div class="bg-slate-50 border border-slate-200 p-2.5 rounded-xl mb-3 space-y-2">
-        <p class="text-[11px] font-bold text-dopen">Detail Paket Barang</p>
+        <p class="text-[11px] font-bold text-dopen">Detail Paket Barang (Garansi Perlindungan hingga Rp 250rb)</p>
         <input id="itemDescInput" type="text" placeholder="Jenis barang (cth: Dokumen, Makanan)" class="w-full px-3 py-1.5 bg-white border border-slate-200 rounded-lg text-xs" />
         <div class="grid grid-cols-2 gap-2">
           <input id="recipientNameInput" type="text" placeholder="Nama Penerima" class="w-full px-3 py-1.5 bg-white border border-slate-200 rounded-lg text-xs" />
@@ -572,9 +552,6 @@ function renderTransportAndCourierArea() {
   syncAddressInputs();
 }
 
-// =========================================================================
-// ETALASE PASAR & UMKM DENGAN PENCARIAN PRODUK LANGSUNG
-// =========================================================================
 async function renderDopenPasarCatalog() {
   const st = window.DOPEN_STATE;
   const area = document.getElementById('serviceDynamicArea');
@@ -602,7 +579,7 @@ async function renderDopenPasarCatalog() {
       ${marketSubTab === 'titip' ? `
         <div class="bg-blue-50/70 border border-blue-200 rounded-2xl p-3 space-y-2.5 text-xs">
           <div class="font-bold text-dopen">Titip Belanja ke Mama Pedagang Pasar</div>
-          <p class="text-[11px] text-slate-600">Untuk pedagang yang belum punya HP. Mitra Driver akan membelikan pesanan Anda di pasar terdekat.</p>
+          <p class="text-[11px] text-slate-600">Maksimal talangan tunai driver Rp 100.000 per order demi keamanan bersama.</p>
           <input id="titipMarketName" type="text" placeholder="Nama Pasar / Lokasi Beli (cth: Pasar Oebobo)" class="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl" />
           <textarea id="titipListInput" rows="3" placeholder="Daftar belanjaan (cth: Kangkung 2 ikat, Tomat 1 tumpuk)" class="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl"></textarea>
           <input id="titipBudgetInput" type="number" placeholder="Perkiraan total belanja Rp (maks. 100.000)" class="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl" />
@@ -738,6 +715,9 @@ async function submitFoodOrder(foodSubtotal, deliveryFee) {
   const st = window.DOPEN_STATE;
   const itemsList = Object.values(foodCart);
   if (itemsList.length === 0) return alert('Pilih minimal 1 dagangan/menu terlebih dahulu!');
+  if (foodSubtotal > 100000 && document.getElementById('paymentMethodSelect').value === 'cash') {
+    return alert('Untuk belanja di atas Rp 100.000, silakan pilih metode pembayaran QRIS demi perlindungan mitra pengantar.');
+  }
 
   const summaryText = itemsList.map(i => `${i.qty} ${i.unit} ${i.name}`).join(', ');
   const commPct = st.activeZone ? Number(st.activeZone.commission_pct) : 15;
@@ -814,9 +794,6 @@ async function submitTitipBelanjaOrder() {
   else { st.activeOrder = data; renderCustomerActiveOrder(); }
 }
 
-// =========================================================================
-// ORDER AKTIF CUSTOMER + SOS + SHARE + BUKTI FOTO
-// =========================================================================
 async function renderCustomerActiveOrder() {
   const o = window.DOPEN_STATE.activeOrder;
   if (!o) return renderCustomerForm();
@@ -827,7 +804,8 @@ async function renderCustomerActiveOrder() {
     accepted: isGalon ? 'Mitra menuju rumahmu menjemput galon kosong!' : 'Mitra Pengantar menuju lokasi jemput/lapak!',
     arrived_pickup: isGalon ? 'Galon kosong dijemput, menuju depot air!' : 'Mitra Pengantar sudah tiba di lokasi!',
     on_trip: isGalon ? 'Galon sedang diisi & diantar kembali ke rumahmu...' : 'Dalam perjalanan mengantar pesananmu...',
-    completed: 'Pengantaran Selesai!'
+    completed: 'Pengantaran Selesai!',
+    disputed: 'Dalam Penanganan Posko Darurat Dopen'
   };
 
   const qrisImageUrl = `https://api.qrserver.com/v1/create-qr-code/?size=180x180&color=1264D8&bgcolor=FFFFFF&data=${encodeURIComponent(`DOPEN-QRIS|${o.order_code}|RP${o.final_fare}`)}`;
@@ -880,7 +858,7 @@ async function renderCustomerActiveOrder() {
     ` : ''}
 
     ${o.status === 'searching' ? `<button onclick="cancelOrder()" class="w-full bg-slate-200 text-slate-700 font-bold py-2.5 rounded-xl text-xs">Batalkan Pesanan</button>` : ''}
-    ${o.status === 'completed' ? `<button onclick="finishReview()" class="w-full bg-dopen text-white font-bold py-2.5 rounded-xl text-xs">Selesai & Kembali ke Beranda</button>` : ''}
+    ${(o.status === 'completed' || o.status === 'disputed') ? `<button onclick="finishReview()" class="w-full bg-dopen text-white font-bold py-2.5 rounded-xl text-xs">Selesai & Kembali ke Beranda</button>` : ''}
   `;
 }
 
@@ -956,17 +934,39 @@ async function submitOrder() {
 }
 
 // =========================================================================
-// DRIVER HOME + ALUR KHUSUS GALON PP
+// DRIVER HOME: KUNCI AKTIVASI DOPEN KIT + PERLINDUNGAN KENDALA ORDER
 // =========================================================================
 async function renderDriverHome() {
   const st = window.DOPEN_STATE;
+  const panel = document.getElementById('rolePanel');
+
+  // Kunci aktivasi akun sebelum driver menerima Dopen Kit (Jaket, Helm, Jas Hujan)
+  if (!st.profile.dopen_kit_issued) {
+    panel.innerHTML = `
+      <div class="bg-blue-50 border-2 border-dopen rounded-2xl p-4 text-xs space-y-2.5">
+        <div class="font-extrabold text-sm text-dopen">${DOPEN_ICONS.shield} Akun Mitra Menunggu Aktivasi Dopen Kit</div>
+        <p class="text-slate-700 leading-relaxed">
+          Untuk menjamin standar layanan dan keselamatan, akun Mitra Pengantar hanya diaktifkan setelah Anda mengambil <strong>Dopen Kit (Jaket, Helm & Jas Hujan)</strong> serta verifikasi KTP/SIM/STNK di Posko Dopen Kupang.
+        </p>
+        <div class="bg-white p-3 rounded-xl border border-blue-200 space-y-1 text-slate-600">
+          <div>• <strong>Perlindungan Keselamatan:</strong> Terdaftar dalam perlindungan kecelakaan kerja BPJS Ketenagakerjaan BPU.</div>
+          <div>• <strong>Saldo Deposit Kerja:</strong> Min. Rp 25.000 sebagai modal potongan komisi 15% (bukan biaya hangus).</div>
+        </div>
+        <button onclick="refreshProfile().then(() => renderDriverHome())" class="w-full bg-dopen text-white font-bold py-2.5 rounded-xl">
+          Cek Status Aktivasi Saya
+        </button>
+      </div>
+    `;
+    return;
+  }
+
   const { data: loc } = await window.sb.from('driver_locations').select('*').eq('driver_id', st.user.id).single();
   st.isDriverOnline = loc ? loc.is_online : false;
 
-  document.getElementById('rolePanel').innerHTML = `
+  panel.innerHTML = `
     <div class="flex justify-between items-center mb-3 pb-3 border-b border-slate-200">
       <div>
-        <h3 class="font-bold text-sm text-slate-800">Mitra Pengantar Dopen</h3>
+        <h3 class="font-bold text-sm text-slate-800">Mitra Dopen <span class="text-[10px] bg-blue-50 text-dopen px-1.5 py-0.5 rounded font-bold border border-blue-100">DOPEN KIT AKTIF</span></h3>
         <p class="text-xs text-slate-500">${DOPEN_ICONS.star} ${st.profile.avg_rating} • ${st.profile.total_trips} Pengantaran</p>
       </div>
       <div class="flex items-center gap-1.5">
@@ -1054,15 +1054,26 @@ async function loadDriverOrders() {
         ${o.status === 'on_trip' ? `
           <div class="space-y-2 mt-2 pt-2 border-t border-blue-200">
             <label class="block bg-white border border-dashed border-dopen rounded-lg p-2 text-center cursor-pointer text-dopen font-semibold">
-              ${DOPEN_ICONS.camera} <span id="podLabel-${o.id}">${isGalon ? 'Foto Bukti Galon Penuh (Opsional)' : 'Foto Bukti Serah-Terima (Opsional)'}</span>
+              ${DOPEN_ICONS.camera} <span id="podLabel-${o.id}">${isGalon ? 'Foto Bukti Galon Penuh' : 'Foto Bukti Serah-Terima'}</span>
               <input id="podInput-${o.id}" type="file" accept="image/*" capture="environment" onchange="document.getElementById('podLabel-${o.id}').innerText = 'Foto Bukti Siap'" class="hidden" />
             </label>
-            <button onclick="driverCompleteWithProof('${o.id}')" class="w-full bg-slate-900 text-white font-bold py-2 rounded-lg">Selesai Antar</button>
+            <div class="grid grid-cols-2 gap-1.5">
+              <button onclick="driverReportIncident('${o.id}')" class="bg-slate-200 text-slate-700 font-bold py-2 rounded-lg text-[11px]">Pembeli Tidak Ada</button>
+              <button onclick="driverCompleteWithProof('${o.id}')" class="bg-slate-900 text-white font-bold py-2 rounded-lg text-[11px]">Selesai Antar</button>
+            </div>
           </div>
         ` : ''}
       </div>
     `;
   }).join('');
+}
+
+async function driverReportIncident(orderId) {
+  const note = prompt('Jelaskan kendala (misal: Sudah menunggu 15 menit di lokasi tujuan & menelepon, pembeli tidak ditemukan):');
+  if (!note) return;
+  await window.sb.from('orders').update({ status: 'disputed', incident_note: note, sos_alert: true }).eq('id', orderId);
+  alert('Laporan kendala dikirim ke Admin Dopen! Sesuai aturan perlindungan mitra, barang belanjaan menjadi hak kompensasi Anda setelah diverifikasi posko.');
+  loadDriverOrders();
 }
 
 async function driverCompleteWithProof(orderId) {
@@ -1078,7 +1089,7 @@ async function driverCompleteWithProof(orderId) {
 async function driverUpdateOrder(orderId, status) {
   const st = window.DOPEN_STATE;
   if (status === 'accepted' && Number(st.profile.wallet_balance) < 5000) {
-    return alert('Saldo dompet mitra minimal Rp 5.000 untuk menerima orderan.');
+    return alert('Saldo deposit kerja minimal Rp 5.000 untuk menerima orderan.');
   }
   const updates = { status };
   if (status === 'accepted') updates.driver_id = st.user.id;
@@ -1087,7 +1098,271 @@ async function driverUpdateOrder(orderId, status) {
 }
 
 // =========================================================================
-// MERCHANT, ADMIN & TAB LAINNYA (SAMA SEPERTI SEBELUMNYA)
+// TAB 2: AUDIT FORENSIK & EKSPOR LAPORAN (ADMIN) + DAGANGAN (MERCHANT) + RIWAYAT
+// =========================================================================
+async function exportOrdersAuditCSV() {
+  const { data: orders } = await window.sb.from('orders').select('*').order('created_at', { ascending: false });
+  if (!orders || orders.length === 0) return alert('Belum ada data transaksi untuk diekspor.');
+
+  const headers = ['Kode_Order', 'Tanggal', 'Layanan', 'Asal', 'Tujuan', 'Jarak_KM', 'Total_Bayar', 'Komisi_Dopen', 'Status', 'Status_Bayar', 'Catatan_Kendala'];
+  const rows = orders.map(o => [
+    o.order_code,
+    new Date(o.created_at).toLocaleString('id-ID').replace(/,/g, ''),
+    o.service_type,
+    `"${(o.pickup_address || '').replace(/"/g, '')}"`,
+    `"${(o.dropoff_address || '').replace(/"/g, '')}"`,
+    o.distance_km,
+    o.final_fare,
+    o.platform_fee,
+    o.status,
+    o.payment_status,
+    `"${(o.incident_note || '-').replace(/"/g, '')}"`
+  ]);
+
+  const csvContent = 'data:text/csv;charset=utf-8,' + [headers.join(','), ...rows.map(e => e.join(','))].join('\n');
+  const link = document.createElement('a');
+  link.setAttribute('href', encodeURI(csvContent));
+  link.setAttribute('download', `Laporan_Audit_Dopen_${new Date().toISOString().slice(0,10)}.csv`);
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+}
+
+async function renderHistoryTab() {
+  const st = window.DOPEN_STATE;
+  const panel = document.getElementById('rolePanel');
+
+  if (st.profile.role === 'merchant') {
+    const { data: shop } = await window.sb.from('merchants').select('*').eq('owner_id', st.user.id).single();
+    if (!shop) return renderMerchantOrders();
+
+    const { data: products } = await window.sb.from('merchant_products').select('*').eq('merchant_id', shop.id).order('created_at', { ascending: false });
+    panel.innerHTML = `
+      <h3 class="font-bold text-base text-dopen mb-3">Unggah Foto & Stok Dagangan</h3>
+      <div class="bg-blue-50/70 border border-blue-200 rounded-2xl p-3 mb-4 space-y-2 text-xs">
+        <input id="prodNameInput" type="text" placeholder="Nama Barang (cth: Kangkung Segar, Mangga)" class="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg" />
+        <div class="grid grid-cols-2 gap-2">
+          <input id="prodPriceInput" type="number" placeholder="Harga (Rp)" class="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg" />
+          <select id="prodUnitInput" class="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg">
+            <option value="ikat">per Ikat</option>
+            <option value="tumpuk">per Tumpuk</option>
+            <option value="kg">per Kg</option>
+            <option value="bungkus">per Bungkus</option>
+            <option value="porsi">per Porsi</option>
+            <option value="buah">per Buah / Ekor</option>
+          </select>
+        </div>
+        <label class="block border-2 border-dashed border-blue-200 bg-white rounded-xl p-2.5 text-center cursor-pointer hover:border-dopen">
+          ${DOPEN_ICONS.camera} <span id="photoLabel" class="text-[11px] font-semibold text-slate-600">Ambil / Pilih Foto Produk dari HP</span>
+          <input id="prodPhotoInput" type="file" accept="image/*" onchange="document.getElementById('photoLabel').innerText = this.files[0]?.name || 'Foto dipilih'" class="hidden" />
+        </label>
+        <button id="btnAddProd" onclick="addMerchantProduct('${shop.id}')" class="w-full bg-dopen text-white font-bold py-2.5 rounded-xl">+ Tampilkan di Etalase Dopen</button>
+      </div>
+      <div class="space-y-2">
+        ${(products || []).map(p => `
+          <div class="p-2.5 bg-white border border-slate-200 rounded-xl flex gap-2.5 items-center text-xs">
+            ${p.image_url ? `<img src="${p.image_url}" class="w-12 h-12 rounded-lg object-cover border shrink-0" />` : `<div class="w-12 h-12 rounded-lg bg-slate-100 flex items-center justify-center text-dopen shrink-0">${DOPEN_ICONS.pasar}</div>`}
+            <div class="flex-1 min-w-0">
+              <div class="font-bold text-slate-800 truncate">${p.name}</div>
+              <div class="text-dopen font-semibold">Rp ${Number(p.price).toLocaleString('id-ID')} / ${p.unit || 'porsi'}</div>
+            </div>
+            <button onclick="toggleProductStock('${p.id}', ${p.is_available})" class="px-2 py-1 rounded-lg text-[10px] font-bold ${p.is_available ? 'bg-blue-50 text-dopen border border-blue-200' : 'bg-slate-200 text-slate-600'}">
+              ${p.is_available ? 'ADA STOK' : 'HABIS'}
+            </button>
+            <button onclick="deleteMerchantProduct('${p.id}')" class="text-slate-400 font-bold px-1">×</button>
+          </div>
+        `).join('')}
+      </div>
+    `;
+    return;
+  }
+
+  let query = window.sb.from('orders').select('*').order('created_at', { ascending: false }).limit(25);
+  if (st.profile.role === 'customer') query = query.eq('customer_id', st.user.id);
+  if (st.profile.role === 'driver') query = query.eq('driver_id', st.user.id);
+  const { data: orders } = await query;
+
+  panel.innerHTML = `
+    <div class="flex justify-between items-center mb-3">
+      <h3 class="font-bold text-base text-slate-800">${st.profile.role === 'admin' ? 'Jejak Audit & Semua Order' : 'Riwayat Transaksi'}</h3>
+      ${st.profile.role === 'admin' ? `<button onclick="exportOrdersAuditCSV()" class="bg-dopen text-white text-[11px] font-bold px-3 py-1.5 rounded-lg">Unduh CSV / Excel</button>` : ''}
+    </div>
+    <div class="space-y-2">
+      ${(orders || []).map(o => `
+        <div class="p-3 bg-white border border-slate-200 rounded-xl text-xs">
+          <div class="flex justify-between font-bold mb-1">
+            <span class="text-dopen">${o.order_code}</span>
+            <span class="uppercase px-2 py-0.5 rounded bg-slate-100 text-[10px]">${o.status}</span>
+          </div>
+          <p class="text-slate-600">${o.pickup_address} → ${o.dropoff_address}</p>
+          ${o.incident_note ? `<p class="text-slate-800 font-semibold mt-1 bg-slate-100 p-1.5 rounded">Catatan Kendala: ${o.incident_note}</p>` : ''}
+          <p class="font-bold text-slate-800 mt-1">Rp ${Number(o.final_fare).toLocaleString('id-ID')}</p>
+        </div>
+      `).join('') || '<p class="text-xs text-slate-400 text-center py-6">Belum ada riwayat transaksi.</p>'}
+    </div>
+  `;
+}
+
+// =========================================================================
+// TAB 3: ADMIN AKTIVASI DOPEN KIT + TOP UP DEPOSIT + WITHDRAW
+// =========================================================================
+async function renderWalletOrPromoTab() {
+  const st = window.DOPEN_STATE;
+  const panel = document.getElementById('rolePanel');
+
+  if (st.profile.role === 'customer') {
+    const { data: promos } = await window.sb.from('promos').select('*').eq('is_active', true);
+    panel.innerHTML = `
+      <h3 class="font-bold text-base text-slate-800 mb-3">Voucher Promo Dopen</h3>
+      <div class="space-y-2">
+        ${(promos || []).map(p => `<div class="p-3 bg-blue-50 border border-blue-200 rounded-xl"><div class="font-extrabold text-dopen text-sm">${p.code}</div><p class="text-xs text-slate-600 mt-0.5">${p.description}</p></div>`).join('')}
+      </div>
+    `;
+  } else if (st.profile.role === 'merchant') {
+    renderMerchantOrders();
+  } else if (st.profile.role === 'driver') {
+    const { data: txs } = await window.sb.from('wallet_transactions').select('*').eq('user_id', st.user.id).order('created_at', { ascending: false }).limit(15);
+    panel.innerHTML = `
+      <div class="bg-dopen text-white p-4 rounded-2xl mb-4">
+        <div class="text-xs text-blue-100">Saldo Deposit Kerja Mitra</div>
+        <div class="text-2xl font-extrabold mt-1">Rp ${Number(st.profile.wallet_balance).toLocaleString('id-ID')}</div>
+      </div>
+      <div class="bg-slate-50 border border-slate-200 rounded-2xl p-3 mb-4 space-y-2 text-xs">
+        <div class="font-bold text-slate-800">Tarik Saldo ke Rekening / E-Wallet</div>
+        <input id="wdAmount" type="number" placeholder="Nominal penarikan (min. Rp 20.000)" class="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg" />
+        <input id="wdBank" type="text" placeholder="Bank/E-Wallet & No. Rek" class="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg" />
+        <button onclick="requestDriverWithdraw()" class="w-full bg-slate-800 text-white font-bold py-2.5 rounded-xl">Ajukan Penarikan Saldo</button>
+      </div>
+      <div class="space-y-2">
+        ${(txs || []).map(t => `<div class="p-2.5 border rounded-xl flex justify-between text-xs"><span>${t.notes || t.type}</span><strong class="text-dopen">${Number(t.amount) >= 0 ? '+' : ''}Rp ${Number(t.amount).toLocaleString('id-ID')}</strong></div>`).join('')}
+      </div>
+    `;
+  } else {
+    const { data: drivers } = await window.sb.from('profiles').select('*').eq('role', 'driver');
+    panel.innerHTML = `
+      <h3 class="font-bold text-sm text-dopen mb-2">Aktivasi Dopen Kit & Deposit Kerja Mitra</h3>
+      <div class="space-y-2 mb-4">
+        ${(drivers || []).map(d => `
+          <div class="p-3 border border-slate-200 rounded-xl text-xs space-y-2">
+            <div class="flex justify-between items-start">
+              <div>
+                <strong>${d.full_name}</strong>
+                <div class="text-slate-500">HP: ${d.phone || '-'} • Saldo: <strong>Rp ${Number(d.wallet_balance).toLocaleString('id-ID')}</strong></div>
+              </div>
+              <span class="px-2 py-0.5 rounded text-[10px] font-bold ${d.dopen_kit_issued ? 'bg-blue-50 text-dopen border border-blue-200' : 'bg-slate-200 text-slate-600'}">
+                ${d.dopen_kit_issued ? 'DOPEN KIT AKTIF' : 'BELUM AMBIL KIT'}
+              </span>
+            </div>
+            <div class="flex gap-2">
+              <button onclick="toggleDopenKit('${d.id}', ${d.dopen_kit_issued})" class="flex-1 bg-slate-100 text-slate-700 py-1.5 rounded-lg font-semibold">
+                ${d.dopen_kit_issued ? 'Nonaktifkan Kit' : 'Aktifkan Dopen Kit'}
+              </button>
+              <button onclick="topupDriver('${d.id}', ${d.wallet_balance})" class="flex-1 bg-dopen text-white py-1.5 rounded-lg font-bold">
+                + Deposit Rp 50rb
+              </button>
+            </div>
+          </div>
+        `).join('')}
+      </div>
+    `;
+  }
+}
+
+async function toggleDopenKit(id, current) {
+  await window.sb.from('profiles').update({ dopen_kit_issued: !current, is_verified: !current }).eq('id', id);
+  renderWalletOrPromoTab();
+}
+
+async function requestDriverWithdraw() {
+  const st = window.DOPEN_STATE;
+  const amount = Number(document.getElementById('wdAmount').value);
+  const bankInfo = document.getElementById('wdBank').value.trim();
+  if (amount < 20000 || amount > Number(st.profile.wallet_balance) || !bankInfo) return alert('Periksa nominal dan rekening tujuan.');
+  await window.sb.from('withdrawals').insert([{ driver_id: st.user.id, amount, bank_info: bankInfo, status: 'pending' }]);
+  alert('Pengajuan penarikan saldo terkirim!'); renderWalletOrPromoTab();
+}
+
+async function topupDriver(id, bal) {
+  const newBal = Number(bal) + 50000;
+  await window.sb.from('profiles').update({ wallet_balance: newBal }).eq('id', id);
+  await window.sb.from('wallet_transactions').insert([{ user_id: id, type: 'topup', amount: 50000, balance_after: newBal, notes: 'Setoran Deposit Kerja' }]);
+  alert('Deposit kerja mitra berhasil ditambah Rp 50.000!'); renderWalletOrPromoTab();
+}
+
+// =========================================================================
+// TAB 4: AKUN, KONTAK DARURAT & SOP PERLINDUNGAN DOPEN
+// =========================================================================
+async function renderProfileTab() {
+  const st = window.DOPEN_STATE;
+  const p = st.profile;
+
+  if (p.role !== 'admin') {
+    document.getElementById('rolePanel').innerHTML = `
+      <div class="text-center py-2 mb-3">
+        <div class="w-14 h-14 bg-dopen text-white text-xl font-extrabold rounded-full flex items-center justify-center mx-auto mb-2">${p.full_name.charAt(0).toUpperCase()}</div>
+        <h3 class="font-bold text-base text-slate-800">${p.full_name}</h3>
+        <p class="text-xs text-slate-500 uppercase font-semibold">${p.role} • ${p.phone || '-'}</p>
+      </div>
+
+      <!-- Kontak Darurat Keluarga -->
+      <div class="bg-blue-50/70 border border-blue-200 rounded-2xl p-3 mb-3 text-xs space-y-2">
+        <div class="font-bold text-dopen">${DOPEN_ICONS.shield} Nomor Kontak Darurat (Keluarga)</div>
+        <div class="flex gap-2">
+          <input id="emergencyContactInput" type="tel" value="${p.emergency_contact || ''}" placeholder="No. WA Keluarga / Wali" class="w-full px-3 py-1.5 bg-white border border-slate-200 rounded-lg" />
+          <button onclick="saveEmergencyContact()" class="bg-dopen text-white px-3 py-1.5 rounded-lg font-bold shrink-0">Simpan</button>
+        </div>
+      </div>
+
+      <!-- Ringkasan Perlindungan & SOP Dopen -->
+      <div class="bg-slate-50 border border-slate-200 rounded-2xl p-3 mb-4 text-[11px] text-slate-600 space-y-1.5">
+        <div class="font-bold text-slate-800 text-xs">Standar Perlindungan & Keamanan Dopen:</div>
+        <div>• <strong>Perlindungan Pelanggan:</strong> Garansi penggantian kerusakan paket hingga Rp 250.000 & foto bukti serah-terima.</div>
+        <div>• <strong>Perlindungan Mitra Rider:</strong> Jaminan kecelakaan kerja BPJS Ketenagakerjaan BPU, batas talangan tunai Rp 100rb, & proteksi order fiktif.</div>
+        <div>• <strong>Jejak Digital Resmi:</strong> Seluruh koordinat GPS & riwayat transaksi tercatat permanen untuk keperluan penyelidikan pihak berwenang.</div>
+      </div>
+
+      <button onclick="logoutUser()" class="w-full bg-slate-100 text-slate-700 font-bold py-3 rounded-xl border border-slate-200 text-xs">Keluar dari Akun Dopen</button>
+    `;
+    return;
+  }
+
+  const { data: zones } = await window.sb.from('service_zones').select('*').order('created_at', { ascending: true });
+  document.getElementById('rolePanel').innerHTML = `
+    <h3 class="font-bold text-base text-dopen mb-3">Perluasan Wilayah & Tarif Dopen</h3>
+    <div class="space-y-2 mb-4">
+      ${(zones || []).map(z => `<div class="p-3 bg-slate-50 border rounded-xl text-xs"><strong>${z.zone_name}</strong> (Komisi ${z.commission_pct}%)</div>`).join('')}
+    </div>
+    <div class="bg-blue-50/70 border border-blue-200 rounded-2xl p-3 mb-4 space-y-2 text-xs">
+      <div class="font-bold text-dopen">Buka Wilayah Layanan Baru</div>
+      <input id="newZoneName" type="text" placeholder="Nama Kota/Kab" class="w-full px-3 py-2 bg-white border rounded-lg" />
+      <div class="grid grid-cols-2 gap-2">
+        <input id="newZoneLat" type="number" step="any" placeholder="Latitude" class="w-full px-3 py-2 bg-white border rounded-lg" />
+        <input id="newZoneLng" type="number" step="any" placeholder="Longitude" class="w-full px-3 py-2 bg-white border rounded-lg" />
+      </div>
+      <button onclick="createNewZone()" class="w-full bg-dopen text-white font-bold py-2.5 rounded-xl">Simpan Wilayah Baru</button>
+    </div>
+    <button onclick="logoutUser()" class="w-full bg-slate-200 text-slate-700 font-bold py-2.5 rounded-xl text-xs">Keluar dari Akun Admin</button>
+  `;
+}
+
+async function saveEmergencyContact() {
+  const val = document.getElementById('emergencyContactInput').value.trim();
+  await window.sb.from('profiles').update({ emergency_contact: val }).eq('id', window.DOPEN_STATE.user.id);
+  await refreshProfile();
+  alert('Kontak darurat keluarga berhasil disimpan!');
+}
+
+async function createNewZone() {
+  const name = document.getElementById('newZoneName').value.trim();
+  const lat = Number(document.getElementById('newZoneLat').value);
+  const lng = Number(document.getElementById('newZoneLng').value);
+  if (!name || !lat || !lng) return alert('Nama wilayah, Latitude, dan Longitude wajib diisi!');
+  await window.sb.from('service_zones').insert([{ zone_name: name, center_lat: lat, center_lng: lng, is_active: true }]);
+  alert(`Wilayah ${name} resmi dibuka!`); renderProfileTab();
+}
+
+// =========================================================================
+// FUNGSI PENDUKUNG MERCHANT
 // =========================================================================
 async function renderMerchantOrders() {
   const st = window.DOPEN_STATE;
@@ -1156,77 +1431,6 @@ async function toggleMerchantOpen(shopId, current) {
   renderMerchantOrders();
 }
 
-async function renderHistoryTab() {
-  const st = window.DOPEN_STATE;
-  const panel = document.getElementById('rolePanel');
-
-  if (st.profile.role === 'merchant') {
-    const { data: shop } = await window.sb.from('merchants').select('*').eq('owner_id', st.user.id).single();
-    if (!shop) return renderMerchantOrders();
-
-    const { data: products } = await window.sb.from('merchant_products').select('*').eq('merchant_id', shop.id).order('created_at', { ascending: false });
-    panel.innerHTML = `
-      <h3 class="font-bold text-base text-dopen mb-3">Unggah Foto & Stok Dagangan</h3>
-      <div class="bg-blue-50/70 border border-blue-200 rounded-2xl p-3 mb-4 space-y-2 text-xs">
-        <input id="prodNameInput" type="text" placeholder="Nama Barang (cth: Kangkung Segar, Mangga)" class="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg" />
-        <div class="grid grid-cols-2 gap-2">
-          <input id="prodPriceInput" type="number" placeholder="Harga (Rp)" class="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg" />
-          <select id="prodUnitInput" class="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg">
-            <option value="ikat">per Ikat</option>
-            <option value="tumpuk">per Tumpuk</option>
-            <option value="kg">per Kg</option>
-            <option value="bungkus">per Bungkus</option>
-            <option value="porsi">per Porsi</option>
-            <option value="buah">per Buah / Ekor</option>
-          </select>
-        </div>
-        <label class="block border-2 border-dashed border-blue-200 bg-white rounded-xl p-2.5 text-center cursor-pointer hover:border-dopen">
-          ${DOPEN_ICONS.camera} <span id="photoLabel" class="text-[11px] font-semibold text-slate-600">Ambil / Pilih Foto Produk dari HP</span>
-          <input id="prodPhotoInput" type="file" accept="image/*" onchange="document.getElementById('photoLabel').innerText = this.files[0]?.name || 'Foto dipilih'" class="hidden" />
-        </label>
-        <button id="btnAddProd" onclick="addMerchantProduct('${shop.id}')" class="w-full bg-dopen text-white font-bold py-2.5 rounded-xl">+ Tampilkan di Etalase Dopen</button>
-      </div>
-      <div class="space-y-2">
-        ${(products || []).map(p => `
-          <div class="p-2.5 bg-white border border-slate-200 rounded-xl flex gap-2.5 items-center text-xs">
-            ${p.image_url ? `<img src="${p.image_url}" class="w-12 h-12 rounded-lg object-cover border shrink-0" />` : `<div class="w-12 h-12 rounded-lg bg-slate-100 flex items-center justify-center text-dopen shrink-0">${DOPEN_ICONS.pasar}</div>`}
-            <div class="flex-1 min-w-0">
-              <div class="font-bold text-slate-800 truncate">${p.name}</div>
-              <div class="text-dopen font-semibold">Rp ${Number(p.price).toLocaleString('id-ID')} / ${p.unit || 'porsi'}</div>
-            </div>
-            <button onclick="toggleProductStock('${p.id}', ${p.is_available})" class="px-2 py-1 rounded-lg text-[10px] font-bold ${p.is_available ? 'bg-blue-50 text-dopen border border-blue-200' : 'bg-slate-200 text-slate-600'}">
-              ${p.is_available ? 'ADA STOK' : 'HABIS'}
-            </button>
-            <button onclick="deleteMerchantProduct('${p.id}')" class="text-slate-400 font-bold px-1">×</button>
-          </div>
-        `).join('')}
-      </div>
-    `;
-    return;
-  }
-
-  let query = window.sb.from('orders').select('*').order('created_at', { ascending: false }).limit(20);
-  if (st.profile.role === 'customer') query = query.eq('customer_id', st.user.id);
-  if (st.profile.role === 'driver') query = query.eq('driver_id', st.user.id);
-  const { data: orders } = await query;
-
-  panel.innerHTML = `
-    <h3 class="font-bold text-base text-slate-800 mb-3">Riwayat Transaksi</h3>
-    <div class="space-y-2">
-      ${(orders || []).map(o => `
-        <div class="p-3 bg-white border border-slate-200 rounded-xl text-xs">
-          <div class="flex justify-between font-bold mb-1">
-            <span class="text-dopen">${o.order_code}</span>
-            <span class="uppercase px-2 py-0.5 rounded bg-slate-100 text-[10px]">${o.status}</span>
-          </div>
-          <p class="text-slate-600">${o.pickup_address} → ${o.dropoff_address}</p>
-          <p class="font-bold text-slate-800 mt-1">Rp ${Number(o.final_fare).toLocaleString('id-ID')}</p>
-        </div>
-      `).join('') || '<p class="text-xs text-slate-400 text-center py-6">Belum ada riwayat transaksi.</p>'}
-    </div>
-  `;
-}
-
 async function addMerchantProduct(merchantId) {
   const name = document.getElementById('prodNameInput').value.trim();
   const price = Number(document.getElementById('prodPriceInput').value);
@@ -1263,8 +1467,8 @@ async function renderAdminHome() {
   document.getElementById('rolePanel').innerHTML = `
     ${sosOrders.length > 0 ? `
       <div class="bg-slate-900 text-white p-3 rounded-2xl mb-3 text-xs">
-        <div class="font-extrabold mb-1">${DOPEN_ICONS.shield} PERINGATAN DARURAT SOS (${sosOrders.length})</div>
-        ${sosOrders.map(s => `<div>Order <strong>${s.order_code}</strong> • ${s.pickup_address} → ${s.dropoff_address}</div>`).join('')}
+        <div class="font-extrabold mb-1">${DOPEN_ICONS.shield} PERINGATAN SOS / KENDALA (${sosOrders.length})</div>
+        ${sosOrders.map(s => `<div>Order <strong>${s.order_code}</strong> • ${s.incident_note || s.dropoff_address}</div>`).join('')}
       </div>
     ` : ''}
     <h3 class="font-bold text-sm text-dopen mb-3">Ringkasan Operasional Dopen</h3>
@@ -1283,118 +1487,6 @@ async function renderAdminHome() {
       </div>
     </div>
   `;
-}
-
-async function renderWalletOrPromoTab() {
-  const st = window.DOPEN_STATE;
-  const panel = document.getElementById('rolePanel');
-
-  if (st.profile.role === 'customer') {
-    const { data: promos } = await window.sb.from('promos').select('*').eq('is_active', true);
-    panel.innerHTML = `
-      <h3 class="font-bold text-base text-slate-800 mb-3">Voucher Promo Dopen</h3>
-      <div class="space-y-2">
-        ${(promos || []).map(p => `<div class="p-3 bg-blue-50 border border-blue-200 rounded-xl"><div class="font-extrabold text-dopen text-sm">${p.code}</div><p class="text-xs text-slate-600 mt-0.5">${p.description}</p></div>`).join('')}
-      </div>
-    `;
-  } else if (st.profile.role === 'merchant') {
-    renderMerchantOrders();
-  } else if (st.profile.role === 'driver') {
-    const { data: txs } = await window.sb.from('wallet_transactions').select('*').eq('user_id', st.user.id).order('created_at', { ascending: false }).limit(15);
-    panel.innerHTML = `
-      <div class="bg-dopen text-white p-4 rounded-2xl mb-4">
-        <div class="text-xs text-blue-100">Saldo Dompet Mitra</div>
-        <div class="text-2xl font-extrabold mt-1">Rp ${Number(st.profile.wallet_balance).toLocaleString('id-ID')}</div>
-      </div>
-      <div class="bg-slate-50 border border-slate-200 rounded-2xl p-3 mb-4 space-y-2 text-xs">
-        <div class="font-bold text-slate-800">Tarik Saldo ke Rekening / E-Wallet</div>
-        <input id="wdAmount" type="number" placeholder="Nominal penarikan (min. Rp 20.000)" class="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg" />
-        <input id="wdBank" type="text" placeholder="Bank/E-Wallet & No. Rek" class="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg" />
-        <button onclick="requestDriverWithdraw()" class="w-full bg-slate-800 text-white font-bold py-2.5 rounded-xl">Ajukan Penarikan Saldo</button>
-      </div>
-      <div class="space-y-2">
-        ${(txs || []).map(t => `<div class="p-2.5 border rounded-xl flex justify-between text-xs"><span>${t.notes || t.type}</span><strong class="text-dopen">${Number(t.amount) >= 0 ? '+' : ''}Rp ${Number(t.amount).toLocaleString('id-ID')}</strong></div>`).join('')}
-      </div>
-    `;
-  } else {
-    const { data: drivers } = await window.sb.from('profiles').select('*').eq('role', 'driver');
-    const { data: shops } = await window.sb.from('merchants').select('*');
-    panel.innerHTML = `
-      <h3 class="font-bold text-sm text-dopen mb-2">Mitra Driver (Top-Up Saldo)</h3>
-      <div class="space-y-2 mb-4">
-        ${(drivers || []).map(d => `
-          <div class="p-3 border border-slate-200 rounded-xl text-xs flex justify-between items-center">
-            <div><strong>${d.full_name}</strong><div class="text-slate-500">Saldo: Rp ${Number(d.wallet_balance).toLocaleString('id-ID')}</div></div>
-            <button onclick="topupDriver('${d.id}', ${d.wallet_balance})" class="bg-dopen text-white px-3 py-1.5 rounded-lg font-bold">+ Rp 50rb</button>
-          </div>
-        `).join('')}
-      </div>
-      <h3 class="font-bold text-sm text-dopen mb-2">Lapak Pasar & UMKM (${(shops || []).length})</h3>
-      <div class="space-y-2">
-        ${(shops || []).map(s => `<div class="p-2.5 bg-slate-50 border rounded-xl text-xs"><strong>${s.shop_name}</strong> (${s.category}) • ${s.address}</div>`).join('') || '<p class="text-xs text-slate-400">Belum ada lapak terdaftar.</p>'}
-      </div>
-    `;
-  }
-}
-
-async function requestDriverWithdraw() {
-  const st = window.DOPEN_STATE;
-  const amount = Number(document.getElementById('wdAmount').value);
-  const bankInfo = document.getElementById('wdBank').value.trim();
-  if (amount < 20000 || amount > Number(st.profile.wallet_balance) || !bankInfo) return alert('Periksa nominal dan rekening tujuan.');
-  await window.sb.from('withdrawals').insert([{ driver_id: st.user.id, amount, bank_info: bankInfo, status: 'pending' }]);
-  alert('Pengajuan penarikan saldo terkirim!'); renderWalletOrPromoTab();
-}
-
-async function topupDriver(id, bal) {
-  const newBal = Number(bal) + 50000;
-  await window.sb.from('profiles').update({ wallet_balance: newBal }).eq('id', id);
-  await window.sb.from('wallet_transactions').insert([{ user_id: id, type: 'topup', amount: 50000, balance_after: newBal, notes: 'Top-up Admin' }]);
-  alert('Saldo mitra berhasil ditambah Rp 50.000!'); renderWalletOrPromoTab();
-}
-
-async function renderProfileTab() {
-  const st = window.DOPEN_STATE;
-  const p = st.profile;
-
-  if (p.role !== 'admin') {
-    document.getElementById('rolePanel').innerHTML = `
-      <div class="text-center py-4">
-        <div class="w-16 h-16 bg-dopen text-white text-2xl font-extrabold rounded-full flex items-center justify-center mx-auto mb-3">${p.full_name.charAt(0).toUpperCase()}</div>
-        <h3 class="font-bold text-lg text-slate-800">${p.full_name}</h3>
-        <p class="text-xs text-slate-500 uppercase font-semibold mt-0.5">${p.role} • ${p.phone || '-'}</p>
-        <button onclick="logoutUser()" class="mt-6 w-full bg-slate-100 text-slate-700 font-bold py-3 rounded-xl border border-slate-200 text-xs">Keluar dari Akun Dopen</button>
-      </div>
-    `;
-    return;
-  }
-
-  const { data: zones } = await window.sb.from('service_zones').select('*').order('created_at', { ascending: true });
-  document.getElementById('rolePanel').innerHTML = `
-    <h3 class="font-bold text-base text-dopen mb-3">Perluasan Wilayah & Tarif Dopen</h3>
-    <div class="space-y-2 mb-4">
-      ${(zones || []).map(z => `<div class="p-3 bg-slate-50 border rounded-xl text-xs"><strong>${z.zone_name}</strong> (Komisi ${z.commission_pct}%)</div>`).join('')}
-    </div>
-    <div class="bg-blue-50/70 border border-blue-200 rounded-2xl p-3 mb-4 space-y-2 text-xs">
-      <div class="font-bold text-dopen">Buka Wilayah Layanan Baru</div>
-      <input id="newZoneName" type="text" placeholder="Nama Kota/Kab" class="w-full px-3 py-2 bg-white border rounded-lg" />
-      <div class="grid grid-cols-2 gap-2">
-        <input id="newZoneLat" type="number" step="any" placeholder="Latitude" class="w-full px-3 py-2 bg-white border rounded-lg" />
-        <input id="newZoneLng" type="number" step="any" placeholder="Longitude" class="w-full px-3 py-2 bg-white border rounded-lg" />
-      </div>
-      <button onclick="createNewZone()" class="w-full bg-dopen text-white font-bold py-2.5 rounded-xl">Simpan Wilayah Baru</button>
-    </div>
-    <button onclick="logoutUser()" class="w-full bg-slate-200 text-slate-700 font-bold py-2.5 rounded-xl text-xs">Keluar dari Akun Admin</button>
-  `;
-}
-
-async function createNewZone() {
-  const name = document.getElementById('newZoneName').value.trim();
-  const lat = Number(document.getElementById('newZoneLat').value);
-  const lng = Number(document.getElementById('newZoneLng').value);
-  if (!name || !lat || !lng) return alert('Nama wilayah, Latitude, dan Longitude wajib diisi!');
-  await window.sb.from('service_zones').insert([{ zone_name: name, center_lat: lat, center_lng: lng, is_active: true }]);
-  alert(`Wilayah ${name} resmi dibuka!`); renderProfileTab();
 }
 
 checkSession();

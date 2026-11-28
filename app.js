@@ -1,9 +1,8 @@
-// app.js - Desain Monokrom Konsisten (Biru Dopen #1264D8, Putih & Abu-abu)
+// app.js - Desain Monokrom (#1264D8), Pembayaran QRIS, E-Struk & Manajemen Wilayah Admin
 let isRegisterMode = false;
 let gpsInterval = null;
 let wakeLock = null;
 
-// Kumpulan Ikon Vektor SVG Monokrom Dopen
 const DOPEN_ICONS = {
   motor: `<svg class="w-6 h-6 mx-auto" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18.5" cy="17.5" r="3.5"/><circle cx="5.5" cy="17.5" r="3.5"/><circle cx="15" cy="5" r="1"/><path d="M12 17.5V14l-3-3 4-3 2 3h2"/></svg>`,
   mobil: `<svg class="w-6 h-6 mx-auto" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 17h2c.6 0 1-.4 1-1v-3c0-.9-.7-1.7-1.5-1.9C18.7 10.6 16 10 16 10s-1.3-1.4-2.2-2.3c-.5-.4-1.1-.7-1.8-.7H5c-.6 0-1.1.4-1.4.9l-1.4 2.9A3.7 3.7 0 0 0 2 12v4c0 .6.4 1 1 1h2"/><circle cx="7" cy="17" r="2"/><path d="M9 17h6"/><circle cx="17" cy="17" r="2"/></svg>`,
@@ -12,6 +11,7 @@ const DOPEN_ICONS = {
   navHistory: `<svg class="w-5 h-5 mx-auto mb-0.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect width="8" height="4" x="8" y="2" rx="1" ry="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="M12 11h4"/><path d="M12 16h4"/><path d="M8 11h.01"/><path d="M8 16h.01"/></svg>`,
   navWallet: `<svg class="w-5 h-5 mx-auto mb-0.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1"/><path d="M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4"/></svg>`,
   navProfile: `<svg class="w-5 h-5 mx-auto mb-0.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>`,
+  qris: `<svg class="w-5 h-5 inline mr-1 -mt-0.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect width="5" height="5" x="3" y="3" rx="1"/><rect width="5" height="5" x="16" y="3" rx="1"/><rect width="5" height="5" x="3" y="16" rx="1"/><path d="M21 16h-3a2 2 0 0 0-2 2v3"/><path d="M21 21v.01"/><path d="M12 7v3a2 2 0 0 1-2 2H7"/><path d="M3 12h.01"/><path d="M12 3h.01"/><path d="M12 16v.01"/><path d="M16 12h1"/><path d="M21 12v.01"/><path d="M12 21v-1"/></svg>`,
   star: `<svg class="w-3.5 h-3.5 inline -mt-0.5" viewBox="0 0 24 24" fill="#1264D8" stroke="#1264D8" stroke-width="2"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>`
 };
 
@@ -107,8 +107,11 @@ async function checkSession() {
   document.getElementById('appSection').classList.remove('hidden');
   document.getElementById('bottomNav').classList.remove('hidden');
 
-  const { data: zones } = await window.sb.from('service_zones').select('*').eq('is_active', true).limit(1);
-  if (zones && zones.length > 0) st.activeZone = zones[0];
+  const { data: zones } = await window.sb.from('service_zones').select('*').eq('is_active', true).order('created_at', { ascending: true });
+  if (zones && zones.length > 0) {
+    st.allZones = zones;
+    st.activeZone = zones[0];
+  }
 
   await refreshProfile();
   renderBottomNav();
@@ -132,7 +135,7 @@ function renderBottomNav() {
     { id: 'home', icon: DOPEN_ICONS.navHome, label: 'Pantau' },
     { id: 'history', icon: DOPEN_ICONS.navHistory, label: 'Order' },
     { id: 'wallet', icon: DOPEN_ICONS.navWallet, label: 'Mitra' },
-    { id: 'profile', icon: DOPEN_ICONS.navProfile, label: 'Admin' }
+    { id: 'profile', icon: DOPEN_ICONS.navProfile, label: 'Wilayah' }
   ] : [
     { id: 'home', icon: DOPEN_ICONS.navHome, label: 'Pesan' },
     { id: 'history', icon: DOPEN_ICONS.navHistory, label: 'Aktivitas' },
@@ -194,7 +197,7 @@ function subscribeRealtime() {
 }
 
 // =========================================================================
-// TAB 1: HOME
+// TAB 1: HOME (CUSTOMER, DRIVER, ADMIN)
 // =========================================================================
 async function renderHomeTab() {
   const st = window.DOPEN_STATE;
@@ -223,16 +226,35 @@ function selectService(type) {
   if (window.DOPEN_STATE.dropoffCoords) calculateRouteAndFare();
 }
 
+function changeCustomerZone(zoneId) {
+  const st = window.DOPEN_STATE;
+  const found = (st.allZones || []).find(z => z.id === zoneId);
+  if (found) {
+    st.activeZone = found;
+    st.pickupCoords = { lat: Number(found.center_lat), lng: Number(found.center_lng) };
+    if (dopenMap) {
+      dopenMap.setView([st.pickupCoords.lat, st.pickupCoords.lng], 14);
+      pickupMarker.setLatLng([st.pickupCoords.lat, st.pickupCoords.lng]);
+    }
+    if (st.dropoffCoords) calculateRouteAndFare();
+  }
+}
+
 function renderCustomerForm() {
   const st = window.DOPEN_STATE;
   const panel = document.getElementById('rolePanel');
+  const zoneOptions = (st.allZones || []).map(z =>
+    `<option value="${z.id}" ${st.activeZone?.id === z.id ? 'selected' : ''}>${z.zone_name}</option>`
+  ).join('');
+
   panel.innerHTML = `
     <div class="flex justify-between items-center mb-3">
       <h3 class="font-bold text-sm text-slate-800">Mau Dopen (Antar) ke mana?</h3>
-      <span class="text-[11px] bg-blue-50 text-dopen px-2.5 py-0.5 rounded-full font-semibold border border-blue-100">${st.activeZone?.zone_name || 'Kupang'}</span>
+      <select onchange="changeCustomerZone(this.value)" class="text-[11px] bg-blue-50 text-dopen px-2.5 py-1 rounded-full font-bold border border-blue-100 focus:outline-none">
+        ${zoneOptions || '<option>Kota Kupang</option>'}
+      </select>
     </div>
 
-    <!-- Pilihan 3 Layanan Monokrom Biru-Putih-Abu -->
     <div class="grid grid-cols-3 gap-2 mb-3">
       <button onclick="selectService('ojek_motor')" class="p-2.5 rounded-xl text-center border-2 transition ${st.selectedService === 'ojek_motor' ? 'border-dopen bg-blue-50 text-dopen' : 'border-slate-200 bg-white text-slate-500'}">
         ${DOPEN_ICONS.motor}
@@ -248,7 +270,6 @@ function renderCustomerForm() {
       </button>
     </div>
 
-    <!-- Input Titik Jemput & Tujuan -->
     <div class="space-y-2 mb-3 relative">
       <div class="flex gap-2 items-center">
         <span class="w-6 h-6 rounded-full bg-dopen text-white text-[11px] font-extrabold flex items-center justify-center shrink-0">J</span>
@@ -263,7 +284,6 @@ function renderCustomerForm() {
       <div id="addressSuggestions" class="hidden bg-white border border-slate-200 rounded-xl shadow-lg max-h-44 overflow-y-auto z-30"></div>
     </div>
 
-    <!-- Detail Kurir Barang (Abu-abu & Biru Dopen) -->
     ${st.selectedService === 'kurir_barang' ? `
       <div class="bg-slate-50 border border-slate-200 p-2.5 rounded-xl mb-3 space-y-2">
         <p class="text-[11px] font-bold text-dopen">Detail Paket Barang</p>
@@ -275,7 +295,6 @@ function renderCustomerForm() {
       </div>
     ` : ''}
 
-    <!-- Ringkasan Tarif -->
     <div id="fareSummaryBox" class="${st.distanceKm > 0 ? '' : 'hidden'} bg-slate-50 border border-slate-200 rounded-2xl p-3 mb-3 text-xs">
       <div class="flex justify-between mb-1"><span class="text-slate-500">Jarak Rute:</span><strong id="distDisplay" class="text-slate-800">${st.distanceKm} km</strong></div>
       <div class="flex justify-between mb-1"><span class="text-slate-500">Tarif Normal:</span><span id="grossFareDisplay" class="text-slate-700">Rp ${st.grossFare.toLocaleString('id-ID')}</span></div>
@@ -290,7 +309,7 @@ function renderCustomerForm() {
 
       <select id="paymentMethodSelect" class="w-full mt-2.5 px-3 py-2 border border-slate-200 rounded-xl text-xs bg-white font-semibold text-slate-700">
         <option value="cash">Tunai (Bayar langsung ke Pengantar)</option>
-        <option value="qris">QRIS / Saldo Digital</option>
+        <option value="qris">QRIS / Pembayaran Digital</option>
       </select>
     </div>
 
@@ -328,6 +347,7 @@ async function submitOrder() {
   const commPct = st.activeZone ? Number(st.activeZone.commission_pct) : 15;
   const platformFee = Math.round((st.grossFare * commPct) / 100);
   const driverNetIncome = st.grossFare - platformFee;
+  const payMethod = document.getElementById('paymentMethodSelect').value;
 
   const { data, error } = await window.sb.from('orders').insert([{
     order_code: 'DPN-' + Date.now().toString().slice(-6),
@@ -350,7 +370,8 @@ async function submitOrder() {
     final_fare: st.finalFare,
     platform_fee: platformFee,
     driver_net_income: driverNetIncome,
-    payment_method: document.getElementById('paymentMethodSelect').value,
+    payment_method: payMethod,
+    payment_status: 'unpaid',
     status: 'searching'
   }]).select().single();
 
@@ -358,6 +379,9 @@ async function submitOrder() {
   else { st.activeOrder = data; renderCustomerActiveOrder(); }
 }
 
+// =========================================================================
+// TAMPILAN ORDER AKTIF + KARTU PEMBAYARAN QRIS + E-STRUK
+// =========================================================================
 function renderCustomerActiveOrder() {
   const o = window.DOPEN_STATE.activeOrder;
   if (!o) return renderCustomerForm();
@@ -369,6 +393,10 @@ function renderCustomerActiveOrder() {
     completed: 'Pengantaran Selesai!'
   };
 
+  // Generate QRIS visual monokrom #1264D8 berbasis kode order
+  const qrisPayload = encodeURIComponent(`DOPEN-QRIS|${o.order_code}|RP${o.final_fare}`);
+  const qrisImageUrl = `https://api.qrserver.com/v1/create-qr-code/?size=180x180&color=1264D8&bgcolor=FFFFFF&data=${qrisPayload}`;
+
   document.getElementById('rolePanel').innerHTML = `
     <div class="bg-blue-50 border border-blue-200 rounded-2xl p-4 mb-3">
       <div class="flex justify-between items-center mb-1">
@@ -379,11 +407,45 @@ function renderCustomerActiveOrder() {
       <div class="text-xs text-slate-600 space-y-1 border-t border-blue-200 pt-2">
         <div><strong>Jemput:</strong> ${o.pickup_address}</div>
         <div><strong>Tujuan:</strong> ${o.dropoff_address}</div>
-        <div><strong>Total:</strong> <strong class="text-dopen">Rp ${Number(o.final_fare).toLocaleString('id-ID')}</strong> (${o.payment_method.toUpperCase()})</div>
+        <div class="flex justify-between items-center pt-1">
+          <span><strong>Total:</strong> <strong class="text-dopen">Rp ${Number(o.final_fare).toLocaleString('id-ID')}</strong> (${o.payment_method.toUpperCase()})</span>
+          <span class="px-2 py-0.5 rounded text-[10px] font-bold ${o.payment_status === 'paid' ? 'bg-dopen text-white' : 'bg-white text-slate-600 border border-slate-200'}">
+            ${o.payment_status === 'paid' ? 'LUNAS' : 'BELUM BAYAR'}
+          </span>
+        </div>
       </div>
     </div>
+
+    <!-- KARTU QRIS DIGITAL (Jika metode QRIS & belum dibayar) -->
+    ${o.payment_method === 'qris' && o.payment_status !== 'paid' && o.status !== 'cancelled' ? `
+      <div class="bg-white border-2 border-dopen rounded-2xl p-4 mb-3 text-center shadow-sm">
+        <div class="text-xs font-extrabold text-dopen uppercase tracking-wider mb-1">${DOPEN_ICONS.qris} Scan QRIS Dopen</div>
+        <p class="text-[11px] text-slate-500 mb-3">Pindai kode QR di bawah via M-Banking / E-Wallet</p>
+        <img src="${qrisImageUrl}" alt="QRIS Dopen" class="w-40 h-40 mx-auto border border-slate-200 rounded-xl p-2 bg-white mb-2" />
+        <div class="text-base font-extrabold text-slate-800 mb-3">Rp ${Number(o.final_fare).toLocaleString('id-ID')}</div>
+        <button onclick="confirmQrisPayment('${o.id}')" class="w-full bg-dopen text-white font-bold py-2.5 rounded-xl text-xs shadow">
+          Konfirmasi Sudah Bayar QRIS
+        </button>
+      </div>
+    ` : ''}
+
     ${o.status === 'searching' ? `<button onclick="cancelOrder()" class="w-full bg-slate-200 text-slate-700 font-bold py-2.5 rounded-xl text-xs">Batalkan Pesanan</button>` : ''}
+
+    <!-- E-STRUK & ULASAN SAAT SELESAI -->
     ${o.status === 'completed' ? `
+      <div class="bg-white border border-slate-200 rounded-2xl p-4 mb-3 text-xs">
+        <div class="text-center border-b border-dashed border-slate-300 pb-2 mb-2">
+          <div class="font-extrabold text-dopen text-sm">E-STRUK RESMI DOPEN</div>
+          <div class="text-[10px] text-slate-400">${o.order_code} • ${new Date().toLocaleDateString('id-ID')}</div>
+        </div>
+        <div class="space-y-1 text-slate-600 mb-2">
+          <div class="flex justify-between"><span>Jarak Tempuh</span><strong>${o.distance_km} km</strong></div>
+          <div class="flex justify-between"><span>Tarif Dasar + Jarak</span><span>Rp ${Number(o.gross_fare).toLocaleString('id-ID')}</span></div>
+          <div class="flex justify-between text-dopen"><span>Potongan Promo</span><span>- Rp ${Number(o.discount_amount).toLocaleString('id-ID')}</span></div>
+          <div class="flex justify-between font-extrabold text-slate-800 border-t pt-1"><span>Total Dibayar (${o.payment_method.toUpperCase()})</span><span>Rp ${Number(o.final_fare).toLocaleString('id-ID')}</span></div>
+        </div>
+      </div>
+
       <div class="border border-slate-200 rounded-2xl p-3">
         <p class="text-xs font-bold text-slate-700 mb-2">Beri Rating Pengantar:</p>
         <div class="flex gap-2 mb-2">
@@ -394,10 +456,18 @@ function renderCustomerActiveOrder() {
           </select>
           <input id="ratingComment" type="text" placeholder="Komentar singkat..." class="w-full border border-slate-200 rounded-lg px-2 py-1 text-xs" />
         </div>
-        <button onclick="finishReview()" class="w-full bg-dopen text-white font-bold py-2 rounded-xl text-xs">Kirim Ulasan & Selesai</button>
+        <button onclick="finishReview()" class="w-full bg-dopen text-white font-bold py-2.5 rounded-xl text-xs">Kirim Ulasan & Selesai</button>
       </div>
     ` : ''}
   `;
+}
+
+async function confirmQrisPayment(orderId) {
+  const { data } = await window.sb.from('orders').update({ payment_status: 'paid' }).eq('id', orderId).select().single();
+  if (data) {
+    window.DOPEN_STATE.activeOrder = data;
+    renderCustomerActiveOrder();
+  }
 }
 
 async function cancelOrder() {
@@ -506,10 +576,15 @@ async function loadDriverOrders() {
     <div class="border border-blue-200 bg-blue-50/70 rounded-xl p-3 text-xs">
       <div class="flex justify-between font-bold mb-1">
         <span class="text-dopen">${o.order_code} • ${o.service_type.replace('_', ' ').toUpperCase()}</span>
-        <span class="text-slate-800">Rp ${Number(o.final_fare).toLocaleString('id-ID')}</span>
+        <span class="text-slate-800">Rp ${Number(o.final_fare).toLocaleString('id-ID')} (${o.payment_method.toUpperCase()})</span>
       </div>
       <p class="text-slate-600"><strong>Jemput:</strong> ${o.pickup_address}</p>
       <p class="text-slate-600 mb-2"><strong>Tujuan:</strong> ${o.dropoff_address} (${o.distance_km} km)</p>
+      <div class="mb-2">
+        <span class="px-2 py-0.5 rounded text-[10px] font-bold ${o.payment_status === 'paid' ? 'bg-dopen text-white' : 'bg-white text-slate-600 border border-slate-200'}">
+          Status Bayar: ${o.payment_status === 'paid' ? 'LUNAS (QRIS)' : 'TAGIH TUNAI KE PENUMPANG'}
+        </span>
+      </div>
       ${o.status === 'searching' ? `<button onclick="driverUpdateOrder('${o.id}', 'accepted')" class="w-full bg-dopen text-white font-bold py-2 rounded-lg">Ambil Orderan</button>` : ''}
       ${o.status === 'accepted' ? `<button onclick="driverUpdateOrder('${o.id}', 'arrived_pickup')" class="w-full bg-slate-800 text-white font-bold py-2 rounded-lg">Tiba di Titik Jemput</button>` : ''}
       ${o.status === 'arrived_pickup' ? `<button onclick="driverUpdateOrder('${o.id}', 'on_trip')" class="w-full bg-dopen text-white font-bold py-2 rounded-lg">Mulai Antar</button>` : ''}
@@ -521,14 +596,17 @@ async function loadDriverOrders() {
 async function driverUpdateOrder(orderId, status) {
   const updates = { status };
   if (status === 'accepted') updates.driver_id = window.DOPEN_STATE.user.id;
-  if (status === 'completed') updates.completed_at = new Date().toISOString();
+  if (status === 'completed') {
+    updates.completed_at = new Date().toISOString();
+    updates.payment_status = 'paid';
+  }
   await window.sb.from('orders').update(updates).eq('id', orderId);
   await refreshProfile();
   loadDriverOrders();
 }
 
 // =========================================================================
-// ADMIN HOME & TAB LAINNYA
+// ADMIN HOME & PUSAT PERLUASAN WILAYAH + PROMO
 // =========================================================================
 async function renderAdminHome() {
   const { data: orders } = await window.sb.from('orders').select('*');
@@ -538,7 +616,7 @@ async function renderAdminHome() {
 
   document.getElementById('rolePanel').innerHTML = `
     <h3 class="font-bold text-sm text-dopen mb-3">Ringkasan Operasional Dopen</h3>
-    <div class="grid grid-cols-2 gap-2 text-center">
+    <div class="grid grid-cols-2 gap-2 text-center mb-3">
       <div class="bg-blue-50 p-3 rounded-xl border border-blue-100">
         <div class="text-[11px] text-slate-500">Total Transaksi Selesai</div>
         <div class="font-extrabold text-base text-dopen">Rp ${omzet.toLocaleString('id-ID')}</div>
@@ -548,6 +626,7 @@ async function renderAdminHome() {
         <div class="font-extrabold text-base text-slate-800">Rp ${komisi.toLocaleString('id-ID')}</div>
       </div>
     </div>
+    <p class="text-[11px] text-slate-500 text-center">Gunakan menu <strong>Wilayah</strong> di pojok kanan bawah untuk membuka layanan di kota/kabupaten baru atau membuat kode promo.</p>
   `;
 }
 
@@ -568,7 +647,7 @@ async function renderHistoryTab() {
             <span class="uppercase px-2 py-0.5 rounded bg-slate-100 text-slate-600 text-[10px]">${o.status}</span>
           </div>
           <p class="text-slate-600">${o.pickup_address} → ${o.dropoff_address}</p>
-          <p class="font-bold text-slate-800 mt-1">Rp ${Number(o.final_fare).toLocaleString('id-ID')} (${o.distance_km} km)</p>
+          <p class="font-bold text-slate-800 mt-1">Rp ${Number(o.final_fare).toLocaleString('id-ID')} (${o.distance_km} km • ${o.payment_method.toUpperCase()})</p>
         </div>
       `).join('') || '<p class="text-xs text-slate-400 text-center py-6">Belum ada riwayat transaksi.</p>'}
     </div>
@@ -641,20 +720,101 @@ async function topupDriver(id, bal) {
   renderWalletOrPromoTab();
 }
 
-function renderProfileTab() {
-  const p = window.DOPEN_STATE.profile;
-  document.getElementById('rolePanel').innerHTML = `
-    <div class="text-center py-4">
-      <div class="w-16 h-16 bg-dopen text-white text-2xl font-extrabold rounded-full flex items-center justify-center mx-auto mb-3">
-        ${p.full_name.charAt(0).toUpperCase()}
+// =========================================================================
+// TAB 4: AKUN (UNTUK USER/DRIVER) & MANAJEMEN WILAYAH/PROMO (UNTUK ADMIN)
+// =========================================================================
+async function renderProfileTab() {
+  const st = window.DOPEN_STATE;
+  const p = st.profile;
+
+  if (p.role !== 'admin') {
+    document.getElementById('rolePanel').innerHTML = `
+      <div class="text-center py-4">
+        <div class="w-16 h-16 bg-dopen text-white text-2xl font-extrabold rounded-full flex items-center justify-center mx-auto mb-3">
+          ${p.full_name.charAt(0).toUpperCase()}
+        </div>
+        <h3 class="font-bold text-lg text-slate-800">${p.full_name}</h3>
+        <p class="text-xs text-slate-500 uppercase font-semibold mt-0.5">${p.role} • ${p.phone || 'No. HP belum diisi'}</p>
+        <button onclick="logoutUser()" class="mt-6 w-full bg-slate-100 text-slate-700 font-bold py-3 rounded-xl border border-slate-200 text-xs hover:bg-slate-200">
+          Keluar dari Akun Dopen
+        </button>
       </div>
-      <h3 class="font-bold text-lg text-slate-800">${p.full_name}</h3>
-      <p class="text-xs text-slate-500 uppercase font-semibold mt-0.5">${p.role} • ${p.phone || 'No. HP belum diisi'}</p>
-      <button onclick="logoutUser()" class="mt-6 w-full bg-slate-100 text-slate-700 font-bold py-3 rounded-xl border border-slate-200 text-xs hover:bg-slate-200">
-        Keluar dari Akun Dopen
-      </button>
+    `;
+    return;
+  }
+
+  // PANEL ADMIN: PERLUASAN WILAYAH LAYANAN & BUAT PROMO
+  const { data: zones } = await window.sb.from('service_zones').select('*').order('created_at', { ascending: true });
+  document.getElementById('rolePanel').innerHTML = `
+    <h3 class="font-bold text-base text-dopen mb-3">Perluasan Wilayah & Tarif Dopen</h3>
+
+    <div class="space-y-2 mb-4">
+      ${(zones || []).map(z => `
+        <div class="p-3 bg-slate-50 border border-slate-200 rounded-xl text-xs">
+          <div class="font-bold text-slate-800">${z.zone_name} <span class="text-[10px] text-dopen ml-1">(Komisi ${z.commission_pct}%)</span></div>
+          <div class="text-slate-500 mt-0.5">Motor: Rp ${Number(z.base_fare_bike).toLocaleString('id-ID')} + Rp ${Number(z.rate_per_km_bike).toLocaleString('id-ID')}/km • Mobil: Rp ${Number(z.base_fare_car).toLocaleString('id-ID')} + Rp ${Number(z.rate_per_km_car).toLocaleString('id-ID')}/km</div>
+        </div>
+      `).join('')}
     </div>
+
+    <div class="bg-blue-50/70 border border-blue-200 rounded-2xl p-3 mb-4 space-y-2 text-xs">
+      <div class="font-bold text-dopen">Buka Wilayah Layanan Baru</div>
+      <input id="newZoneName" type="text" placeholder="Nama Kota/Kab (cth: Kabupaten Kupang, Soe, Larantuka)" class="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg" />
+      <div class="grid grid-cols-2 gap-2">
+        <input id="newZoneLat" type="number" step="any" placeholder="Latitude (cth: -10.15)" class="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg" />
+        <input id="newZoneLng" type="number" step="any" placeholder="Longitude (cth: 123.85)" class="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg" />
+      </div>
+      <div class="grid grid-cols-2 gap-2">
+        <input id="newRateBike" type="number" value="2500" placeholder="Tarif Motor/km" class="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg" />
+        <input id="newRateCar" type="number" value="4500" placeholder="Tarif Mobil/km" class="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg" />
+      </div>
+      <button onclick="createNewZone()" class="w-full bg-dopen text-white font-bold py-2.5 rounded-xl">Simpan Wilayah Baru</button>
+    </div>
+
+    <div class="bg-slate-50 border border-slate-200 rounded-2xl p-3 mb-4 space-y-2 text-xs">
+      <div class="font-bold text-slate-800">Buat Kode Voucher Promo Baru</div>
+      <div class="grid grid-cols-2 gap-2">
+        <input id="newPromoCode" type="text" placeholder="Kode (cth: DOPENBARU)" class="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg uppercase" />
+        <input id="newPromoVal" type="number" placeholder="Potongan Rp (cth: 5000)" class="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg" />
+      </div>
+      <button onclick="createNewPromo()" class="w-full bg-slate-800 text-white font-bold py-2.5 rounded-xl">Terbitkan Voucher Promo</button>
+    </div>
+
+    <button onclick="logoutUser()" class="w-full bg-slate-200 text-slate-700 font-bold py-2.5 rounded-xl text-xs">Keluar dari Akun Admin</button>
   `;
+}
+
+async function createNewZone() {
+  const name = document.getElementById('newZoneName').value.trim();
+  const lat = Number(document.getElementById('newZoneLat').value);
+  const lng = Number(document.getElementById('newZoneLng').value);
+  const rateBike = Number(document.getElementById('newRateBike').value) || 2500;
+  const rateCar = Number(document.getElementById('newRateCar').value) || 4500;
+
+  if (!name || !lat || !lng) return alert('Nama wilayah, Latitude, dan Longitude wajib diisi!');
+  const { error } = await window.sb.from('service_zones').insert([{
+    zone_name: name, center_lat: lat, center_lng: lng,
+    rate_per_km_bike: rateBike, rate_per_km_car: rateCar, is_active: true
+  }]);
+  if (error) alert('Gagal menambah wilayah: ' + error.message);
+  else { alert(`Wilayah ${name} resmi dibuka!`); renderProfileTab(); }
+}
+
+async function createNewPromo() {
+  const code = document.getElementById('newPromoCode').value.trim().toUpperCase();
+  const val = Number(document.getElementById('newPromoVal').value);
+  if (!code || !val) return alert('Kode promo dan nominal potongan wajib diisi!');
+
+  const exp = new Date();
+  exp.setDate(exp.getDate() + 30);
+
+  const { error } = await window.sb.from('promos').insert([{
+    code, description: `Promo Dopen potongan Rp ${val.toLocaleString('id-ID')}`,
+    discount_type: 'fixed', discount_value: val, max_discount: val, quota: 200,
+    is_active: true, expired_at: exp.toISOString()
+  }]);
+  if (error) alert('Gagal buat promo: ' + error.message);
+  else { alert(`Voucher ${code} aktif!`); document.getElementById('newPromoCode').value = ''; }
 }
 
 checkSession();

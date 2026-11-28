@@ -1,4 +1,4 @@
-// app.js - Desain Monokrom (#1264D8), Pembayaran QRIS, E-Struk & Manajemen Wilayah Admin
+// app.js - Dopen Monokrom (#1264D8), Responsif HP/Laptop, QRIS, WhatsApp & Verifikasi Mitra
 let isRegisterMode = false;
 let gpsInterval = null;
 let wakeLock = null;
@@ -7,13 +7,22 @@ const DOPEN_ICONS = {
   motor: `<svg class="w-6 h-6 mx-auto" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18.5" cy="17.5" r="3.5"/><circle cx="5.5" cy="17.5" r="3.5"/><circle cx="15" cy="5" r="1"/><path d="M12 17.5V14l-3-3 4-3 2 3h2"/></svg>`,
   mobil: `<svg class="w-6 h-6 mx-auto" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 17h2c.6 0 1-.4 1-1v-3c0-.9-.7-1.7-1.5-1.9C18.7 10.6 16 10 16 10s-1.3-1.4-2.2-2.3c-.5-.4-1.1-.7-1.8-.7H5c-.6 0-1.1.4-1.4.9l-1.4 2.9A3.7 3.7 0 0 0 2 12v4c0 .6.4 1 1 1h2"/><circle cx="7" cy="17" r="2"/><path d="M9 17h6"/><circle cx="17" cy="17" r="2"/></svg>`,
   barang: `<svg class="w-6 h-6 mx-auto" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/></svg>`,
-  navHome: `<svg class="w-5 h-5 mx-auto mb-0.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>`,
-  navHistory: `<svg class="w-5 h-5 mx-auto mb-0.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect width="8" height="4" x="8" y="2" rx="1" ry="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="M12 11h4"/><path d="M12 16h4"/><path d="M8 11h.01"/><path d="M8 16h.01"/></svg>`,
-  navWallet: `<svg class="w-5 h-5 mx-auto mb-0.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1"/><path d="M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4"/></svg>`,
-  navProfile: `<svg class="w-5 h-5 mx-auto mb-0.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>`,
+  navHome: `<svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>`,
+  navHistory: `<svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect width="8" height="4" x="8" y="2" rx="1" ry="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="M12 11h4"/><path d="M12 16h4"/><path d="M8 11h.01"/><path d="M8 16h.01"/></svg>`,
+  navWallet: `<svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1"/><path d="M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4"/></svg>`,
+  navProfile: `<svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>`,
   qris: `<svg class="w-5 h-5 inline mr-1 -mt-0.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect width="5" height="5" x="3" y="3" rx="1"/><rect width="5" height="5" x="16" y="3" rx="1"/><rect width="5" height="5" x="3" y="16" rx="1"/><path d="M21 16h-3a2 2 0 0 0-2 2v3"/><path d="M21 21v.01"/><path d="M12 7v3a2 2 0 0 1-2 2H7"/><path d="M3 12h.01"/><path d="M12 3h.01"/><path d="M12 16v.01"/><path d="M16 12h1"/><path d="M21 12v.01"/><path d="M12 21v-1"/></svg>`,
   star: `<svg class="w-3.5 h-3.5 inline -mt-0.5" viewBox="0 0 24 24" fill="#1264D8" stroke="#1264D8" stroke-width="2"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>`
 };
+
+function toggleDesktopSidebar() {
+  const sidebar = document.getElementById('desktopSidebar');
+  if (sidebar) {
+    sidebar.classList.toggle('lg:flex');
+    sidebar.classList.toggle('lg:hidden');
+    if (window.dopenMap) setTimeout(() => window.dopenMap.invalidateSize(), 200);
+  }
+}
 
 function toggleAuthMode() {
   isRegisterMode = !isRegisterMode;
@@ -106,6 +115,7 @@ async function checkSession() {
   document.getElementById('authSection').classList.add('hidden');
   document.getElementById('appSection').classList.remove('hidden');
   document.getElementById('bottomNav').classList.remove('hidden');
+  document.getElementById('btnToggleDesktopNav').classList.remove('hidden');
 
   const { data: zones } = await window.sb.from('service_zones').select('*').eq('is_active', true).order('created_at', { ascending: true });
   if (zones && zones.length > 0) {
@@ -114,17 +124,18 @@ async function checkSession() {
   }
 
   await refreshProfile();
-  renderBottomNav();
+  renderNavigation();
   switchTab('home');
   subscribeRealtime();
 }
 
 // =========================================================================
-// NAVIGASI MENU BAWAH MONOKROM
+// NAVIGASI RESPONSIF (BOTTOM BAR DI HP & SIDEBAR DI LAPTOP)
 // =========================================================================
-function renderBottomNav() {
+function renderNavigation() {
   const role = window.DOPEN_STATE.profile?.role || 'customer';
   const nav = document.getElementById('bottomNav');
+  const desktopNav = document.getElementById('desktopNavItems');
 
   const menus = role === 'driver' ? [
     { id: 'home', icon: DOPEN_ICONS.navHome, label: 'Radar' },
@@ -132,10 +143,10 @@ function renderBottomNav() {
     { id: 'wallet', icon: DOPEN_ICONS.navWallet, label: 'Dompet' },
     { id: 'profile', icon: DOPEN_ICONS.navProfile, label: 'Akun' }
   ] : role === 'admin' ? [
-    { id: 'home', icon: DOPEN_ICONS.navHome, label: 'Pantau' },
-    { id: 'history', icon: DOPEN_ICONS.navHistory, label: 'Order' },
-    { id: 'wallet', icon: DOPEN_ICONS.navWallet, label: 'Mitra' },
-    { id: 'profile', icon: DOPEN_ICONS.navProfile, label: 'Wilayah' }
+    { id: 'home', icon: DOPEN_ICONS.navHome, label: 'Pantau Live' },
+    { id: 'history', icon: DOPEN_ICONS.navHistory, label: 'Semua Order' },
+    { id: 'wallet', icon: DOPEN_ICONS.navWallet, label: 'Mitra & Saldo' },
+    { id: 'profile', icon: DOPEN_ICONS.navProfile, label: 'Wilayah & Promo' }
   ] : [
     { id: 'home', icon: DOPEN_ICONS.navHome, label: 'Pesan' },
     { id: 'history', icon: DOPEN_ICONS.navHistory, label: 'Aktivitas' },
@@ -143,17 +154,29 @@ function renderBottomNav() {
     { id: 'profile', icon: DOPEN_ICONS.navProfile, label: 'Akun' }
   ];
 
+  // Bottom Nav HP
   nav.innerHTML = menus.map(m => `
     <button onclick="switchTab('${m.id}')" id="nav-${m.id}" class="flex-1 py-2.5 flex flex-col items-center justify-center text-xs transition text-slate-400">
-      ${m.icon}
+      <div class="mb-0.5">${m.icon}</div>
       <span class="font-semibold text-[11px]">${m.label}</span>
     </button>
   `).join('');
+
+  // Sidebar Laptop
+  if (desktopNav) {
+    desktopNav.innerHTML = menus.map(m => `
+      <button onclick="switchTab('${m.id}')" id="dnav-${m.id}" class="w-full px-3 py-2.5 rounded-xl flex items-center gap-3 text-xs font-semibold transition text-slate-600 hover:bg-slate-50">
+        ${m.icon}
+        <span>${m.label}</span>
+      </button>
+    `).join('');
+  }
 }
 
 function switchTab(tabId) {
   const st = window.DOPEN_STATE;
   st.currentTab = tabId;
+  const isDesktop = window.innerWidth >= 1024;
 
   ['home', 'history', 'wallet', 'profile'].forEach(id => {
     const el = document.getElementById(`nav-${id}`);
@@ -161,19 +184,26 @@ function switchTab(tabId) {
       el.classList.toggle('text-dopen', id === tabId);
       el.classList.toggle('text-slate-400', id !== tabId);
     }
+    const del = document.getElementById(`dnav-${id}`);
+    if (del) {
+      del.classList.toggle('bg-blue-50', id === tabId);
+      del.classList.toggle('text-dopen', id === tabId);
+      del.classList.toggle('text-slate-600', id !== tabId);
+    }
   });
 
   const mapWrapper = document.getElementById('mapWrapper');
-  if (tabId === 'home') {
+  if (tabId === 'home' || isDesktop) {
     mapWrapper.classList.remove('hidden');
     initDopenMap();
-    renderHomeTab();
   } else {
     mapWrapper.classList.add('hidden');
-    if (tabId === 'history') renderHistoryTab();
-    if (tabId === 'wallet') renderWalletOrPromoTab();
-    if (tabId === 'profile') renderProfileTab();
   }
+
+  if (tabId === 'home') renderHomeTab();
+  if (tabId === 'history') renderHistoryTab();
+  if (tabId === 'wallet') renderWalletOrPromoTab();
+  if (tabId === 'profile') renderProfileTab();
 }
 
 function subscribeRealtime() {
@@ -192,8 +222,17 @@ function subscribeRealtime() {
         if (st.currentTab === 'home') renderCustomerActiveOrder();
       } else if (st.profile.role === 'driver' && st.currentTab === 'home') {
         loadDriverOrders();
+      } else if (st.profile.role === 'admin' && st.currentTab === 'home') {
+        renderAdminHome();
       }
     }).subscribe();
+}
+
+function formatWaLink(phone, text) {
+  if (!phone) return null;
+  let clean = phone.replace(/\D/g, '');
+  if (clean.startsWith('0')) clean = '62' + clean.slice(1);
+  return `https://wa.me/${clean}?text=${encodeURIComponent(text)}`;
 }
 
 // =========================================================================
@@ -231,6 +270,7 @@ function changeCustomerZone(zoneId) {
   const found = (st.allZones || []).find(z => z.id === zoneId);
   if (found) {
     st.activeZone = found;
+    document.getElementById('headerZoneBadge').innerText = found.zone_name;
     st.pickupCoords = { lat: Number(found.center_lat), lng: Number(found.center_lng) };
     if (dopenMap) {
       dopenMap.setView([st.pickupCoords.lat, st.pickupCoords.lng], 14);
@@ -379,12 +419,28 @@ async function submitOrder() {
   else { st.activeOrder = data; renderCustomerActiveOrder(); }
 }
 
-// =========================================================================
-// TAMPILAN ORDER AKTIF + KARTU PEMBAYARAN QRIS + E-STRUK
-// =========================================================================
-function renderCustomerActiveOrder() {
+async function renderCustomerActiveOrder() {
   const o = window.DOPEN_STATE.activeOrder;
   if (!o) return renderCustomerForm();
+
+  let driverInfoHtml = '';
+  if (o.driver_id) {
+    const { data: drv } = await window.sb.from('profiles').select('full_name, phone, avg_rating').eq('id', o.driver_id).single();
+    const { data: loc } = await window.sb.from('driver_locations').select('plate_number, vehicle_brand').eq('driver_id', o.driver_id).single();
+    if (drv) {
+      const waLink = formatWaLink(drv.phone, `Halo Kak ${drv.full_name}, saya penumpang Dopen (${o.order_code}).`);
+      driverInfoHtml = `
+        <div class="bg-white border border-slate-200 rounded-xl p-2.5 mt-2 flex justify-between items-center">
+          <div>
+            <div class="font-bold text-slate-800">${drv.full_name} (${DOPEN_ICONS.star} ${drv.avg_rating})</div>
+            <div class="text-[11px] text-slate-500">${loc?.vehicle_brand || 'Mitra Dopen'} • <strong>${loc?.plate_number || '-'}</strong></div>
+          </div>
+          ${waLink ? `<a href="${waLink}" target="_blank" class="bg-dopen text-white px-3 py-1.5 rounded-lg text-[11px] font-bold">Chat WA</a>` : ''}
+        </div>
+      `;
+    }
+  }
+
   const labels = {
     searching: 'Mencari Mitra Pengantar terdekat...',
     accepted: 'Mitra Pengantar menuju lokasi jemput!',
@@ -393,7 +449,6 @@ function renderCustomerActiveOrder() {
     completed: 'Pengantaran Selesai!'
   };
 
-  // Generate QRIS visual monokrom #1264D8 berbasis kode order
   const qrisPayload = encodeURIComponent(`DOPEN-QRIS|${o.order_code}|RP${o.final_fare}`);
   const qrisImageUrl = `https://api.qrserver.com/v1/create-qr-code/?size=180x180&color=1264D8&bgcolor=FFFFFF&data=${qrisPayload}`;
 
@@ -414,9 +469,9 @@ function renderCustomerActiveOrder() {
           </span>
         </div>
       </div>
+      ${driverInfoHtml}
     </div>
 
-    <!-- KARTU QRIS DIGITAL (Jika metode QRIS & belum dibayar) -->
     ${o.payment_method === 'qris' && o.payment_status !== 'paid' && o.status !== 'cancelled' ? `
       <div class="bg-white border-2 border-dopen rounded-2xl p-4 mb-3 text-center shadow-sm">
         <div class="text-xs font-extrabold text-dopen uppercase tracking-wider mb-1">${DOPEN_ICONS.qris} Scan QRIS Dopen</div>
@@ -431,7 +486,6 @@ function renderCustomerActiveOrder() {
 
     ${o.status === 'searching' ? `<button onclick="cancelOrder()" class="w-full bg-slate-200 text-slate-700 font-bold py-2.5 rounded-xl text-xs">Batalkan Pesanan</button>` : ''}
 
-    <!-- E-STRUK & ULASAN SAAT SELESAI -->
     ${o.status === 'completed' ? `
       <div class="bg-white border border-slate-200 rounded-2xl p-4 mb-3 text-xs">
         <div class="text-center border-b border-dashed border-slate-300 pb-2 mb-2">
@@ -562,7 +616,7 @@ async function loadDriverOrders() {
   const listEl = document.getElementById('driverOrdersList');
   if (!listEl) return;
 
-  const { data: orders } = await window.sb.from('orders').select('*')
+  const { data: orders } = await window.sb.from('orders').select('*, customer:profiles!customer_id(full_name, phone)')
     .or(`driver_id.eq.${st.user.id},status.eq.searching`)
     .in('status', ['searching', 'accepted', 'arrived_pickup', 'on_trip'])
     .order('created_at', { ascending: false });
@@ -572,25 +626,29 @@ async function loadDriverOrders() {
     return;
   }
 
-  listEl.innerHTML = orders.map(o => `
-    <div class="border border-blue-200 bg-blue-50/70 rounded-xl p-3 text-xs">
-      <div class="flex justify-between font-bold mb-1">
-        <span class="text-dopen">${o.order_code} • ${o.service_type.replace('_', ' ').toUpperCase()}</span>
-        <span class="text-slate-800">Rp ${Number(o.final_fare).toLocaleString('id-ID')} (${o.payment_method.toUpperCase()})</span>
+  listEl.innerHTML = orders.map(o => {
+    const waCust = formatWaLink(o.customer?.phone, `Halo Kak ${o.customer?.full_name || ''}, saya Mitra Dopen untuk order ${o.order_code}.`);
+    return `
+      <div class="border border-blue-200 bg-blue-50/70 rounded-xl p-3 text-xs">
+        <div class="flex justify-between font-bold mb-1">
+          <span class="text-dopen">${o.order_code} • ${o.service_type.replace('_', ' ').toUpperCase()}</span>
+          <span class="text-slate-800">Rp ${Number(o.final_fare).toLocaleString('id-ID')} (${o.payment_method.toUpperCase()})</span>
+        </div>
+        <p class="text-slate-600"><strong>Jemput:</strong> ${o.pickup_address}</p>
+        <p class="text-slate-600 mb-2"><strong>Tujuan:</strong> ${o.dropoff_address} (${o.distance_km} km)</p>
+        <div class="flex justify-between items-center mb-2">
+          <span class="px-2 py-0.5 rounded text-[10px] font-bold ${o.payment_status === 'paid' ? 'bg-dopen text-white' : 'bg-white text-slate-600 border border-slate-200'}">
+            ${o.payment_status === 'paid' ? 'LUNAS (QRIS)' : 'TAGIH TUNAI'}
+          </span>
+          ${waCust ? `<a href="${waCust}" target="_blank" class="text-dopen font-bold underline">Chat Penumpang (WA)</a>` : ''}
+        </div>
+        ${o.status === 'searching' ? `<button onclick="driverUpdateOrder('${o.id}', 'accepted')" class="w-full bg-dopen text-white font-bold py-2 rounded-lg">Ambil Orderan</button>` : ''}
+        ${o.status === 'accepted' ? `<button onclick="driverUpdateOrder('${o.id}', 'arrived_pickup')" class="w-full bg-slate-800 text-white font-bold py-2 rounded-lg">Tiba di Titik Jemput</button>` : ''}
+        ${o.status === 'arrived_pickup' ? `<button onclick="driverUpdateOrder('${o.id}', 'on_trip')" class="w-full bg-dopen text-white font-bold py-2 rounded-lg">Mulai Antar</button>` : ''}
+        ${o.status === 'on_trip' ? `<button onclick="driverUpdateOrder('${o.id}', 'completed')" class="w-full bg-slate-900 text-white font-bold py-2 rounded-lg">Selesai Antar</button>` : ''}
       </div>
-      <p class="text-slate-600"><strong>Jemput:</strong> ${o.pickup_address}</p>
-      <p class="text-slate-600 mb-2"><strong>Tujuan:</strong> ${o.dropoff_address} (${o.distance_km} km)</p>
-      <div class="mb-2">
-        <span class="px-2 py-0.5 rounded text-[10px] font-bold ${o.payment_status === 'paid' ? 'bg-dopen text-white' : 'bg-white text-slate-600 border border-slate-200'}">
-          Status Bayar: ${o.payment_status === 'paid' ? 'LUNAS (QRIS)' : 'TAGIH TUNAI KE PENUMPANG'}
-        </span>
-      </div>
-      ${o.status === 'searching' ? `<button onclick="driverUpdateOrder('${o.id}', 'accepted')" class="w-full bg-dopen text-white font-bold py-2 rounded-lg">Ambil Orderan</button>` : ''}
-      ${o.status === 'accepted' ? `<button onclick="driverUpdateOrder('${o.id}', 'arrived_pickup')" class="w-full bg-slate-800 text-white font-bold py-2 rounded-lg">Tiba di Titik Jemput</button>` : ''}
-      ${o.status === 'arrived_pickup' ? `<button onclick="driverUpdateOrder('${o.id}', 'on_trip')" class="w-full bg-dopen text-white font-bold py-2 rounded-lg">Mulai Antar</button>` : ''}
-      ${o.status === 'on_trip' ? `<button onclick="driverUpdateOrder('${o.id}', 'completed')" class="w-full bg-slate-900 text-white font-bold py-2 rounded-lg">Selesai Antar</button>` : ''}
-    </div>
-  `).join('');
+    `;
+  }).join('');
 }
 
 async function driverUpdateOrder(orderId, status) {
@@ -606,27 +664,32 @@ async function driverUpdateOrder(orderId, status) {
 }
 
 // =========================================================================
-// ADMIN HOME & PUSAT PERLUASAN WILAYAH + PROMO
+// ADMIN HOME & MANAJEMEN MITRA + WILAYAH
 // =========================================================================
 async function renderAdminHome() {
   const { data: orders } = await window.sb.from('orders').select('*');
+  const { data: onlineDrivers } = await window.sb.from('driver_locations').select('*').eq('is_online', true);
   const completed = (orders || []).filter(o => o.status === 'completed');
   const omzet = completed.reduce((s, o) => s + Number(o.gross_fare), 0);
   const komisi = completed.reduce((s, o) => s + Number(o.platform_fee), 0);
 
   document.getElementById('rolePanel').innerHTML = `
     <h3 class="font-bold text-sm text-dopen mb-3">Ringkasan Operasional Dopen</h3>
-    <div class="grid grid-cols-2 gap-2 text-center mb-3">
-      <div class="bg-blue-50 p-3 rounded-xl border border-blue-100">
-        <div class="text-[11px] text-slate-500">Total Transaksi Selesai</div>
-        <div class="font-extrabold text-base text-dopen">Rp ${omzet.toLocaleString('id-ID')}</div>
+    <div class="grid grid-cols-3 gap-2 text-center mb-3">
+      <div class="bg-blue-50 p-2.5 rounded-xl border border-blue-100">
+        <div class="text-[10px] text-slate-500">Omzet Selesai</div>
+        <div class="font-extrabold text-xs text-dopen mt-0.5">Rp ${omzet.toLocaleString('id-ID')}</div>
       </div>
-      <div class="bg-slate-100 p-3 rounded-xl border border-slate-200">
-        <div class="text-[11px] text-slate-500">Pendapatan Komisi</div>
-        <div class="font-extrabold text-base text-slate-800">Rp ${komisi.toLocaleString('id-ID')}</div>
+      <div class="bg-slate-100 p-2.5 rounded-xl border border-slate-200">
+        <div class="text-[10px] text-slate-500">Komisi (15%)</div>
+        <div class="font-extrabold text-xs text-slate-800 mt-0.5">Rp ${komisi.toLocaleString('id-ID')}</div>
+      </div>
+      <div class="bg-white p-2.5 rounded-xl border border-slate-200">
+        <div class="text-[10px] text-slate-500">Mitra Online</div>
+        <div class="font-extrabold text-xs text-dopen mt-0.5">${(onlineDrivers || []).length} Aktif</div>
       </div>
     </div>
-    <p class="text-[11px] text-slate-500 text-center">Gunakan menu <strong>Wilayah</strong> di pojok kanan bawah untuk membuka layanan di kota/kabupaten baru atau membuat kode promo.</p>
+    <p class="text-[11px] text-slate-500">Gunakan menu navigasi untuk memantau order, top-up & verifikasi mitra driver, atau membuka wilayah kota/kabupaten baru.</p>
   `;
 }
 
@@ -696,20 +759,37 @@ async function renderWalletOrPromoTab() {
   } else {
     const { data: drivers } = await window.sb.from('profiles').select('*').eq('role', 'driver');
     panel.innerHTML = `
-      <h3 class="font-bold text-base text-slate-800 mb-3">Kelola Saldo Mitra Driver</h3>
+      <h3 class="font-bold text-base text-slate-800 mb-3">Mitra Driver: Verifikasi & Top-Up</h3>
       <div class="space-y-2">
         ${(drivers || []).map(d => `
-          <div class="p-3 border border-slate-200 rounded-xl flex justify-between items-center text-xs">
-            <div>
-              <div class="font-bold text-slate-800">${d.full_name}</div>
-              <div class="text-slate-500">Saldo: Rp ${Number(d.wallet_balance).toLocaleString('id-ID')}</div>
+          <div class="p-3 border border-slate-200 rounded-xl text-xs space-y-2">
+            <div class="flex justify-between items-start">
+              <div>
+                <div class="font-bold text-slate-800">${d.full_name}</div>
+                <div class="text-slate-500">HP: ${d.phone || '-'} • Saldo: <strong>Rp ${Number(d.wallet_balance).toLocaleString('id-ID')}</strong></div>
+              </div>
+              <span class="px-2 py-0.5 rounded text-[10px] font-bold ${d.is_verified ? 'bg-blue-50 text-dopen border border-blue-200' : 'bg-slate-100 text-slate-500'}">
+                ${d.is_verified ? 'TERVERIFIKASI' : 'BELUM VERIFIKASI'}
+              </span>
             </div>
-            <button onclick="topupDriver('${d.id}', ${d.wallet_balance})" class="bg-dopen text-white px-3 py-1.5 rounded-lg font-bold">+ Rp 50rb</button>
+            <div class="flex gap-2">
+              <button onclick="toggleVerifyDriver('${d.id}', ${d.is_verified})" class="flex-1 bg-slate-100 text-slate-700 py-1.5 rounded-lg font-semibold">
+                ${d.is_verified ? 'Cabut Verifikasi' : 'Verifikasi Mitra'}
+              </button>
+              <button onclick="topupDriver('${d.id}', ${d.wallet_balance})" class="flex-1 bg-dopen text-white py-1.5 rounded-lg font-bold">
+                + Saldo Rp 50rb
+              </button>
+            </div>
           </div>
-        `).join('')}
+        `).join('') || '<p class="text-xs text-slate-400">Belum ada mitra driver terdaftar.</p>'}
       </div>
     `;
   }
+}
+
+async function toggleVerifyDriver(id, currentStatus) {
+  await window.sb.from('profiles').update({ is_verified: !currentStatus }).eq('id', id);
+  renderWalletOrPromoTab();
 }
 
 async function topupDriver(id, bal) {
@@ -720,9 +800,6 @@ async function topupDriver(id, bal) {
   renderWalletOrPromoTab();
 }
 
-// =========================================================================
-// TAB 4: AKUN (UNTUK USER/DRIVER) & MANAJEMEN WILAYAH/PROMO (UNTUK ADMIN)
-// =========================================================================
 async function renderProfileTab() {
   const st = window.DOPEN_STATE;
   const p = st.profile;
@@ -743,7 +820,6 @@ async function renderProfileTab() {
     return;
   }
 
-  // PANEL ADMIN: PERLUASAN WILAYAH LAYANAN & BUAT PROMO
   const { data: zones } = await window.sb.from('service_zones').select('*').order('created_at', { ascending: true });
   document.getElementById('rolePanel').innerHTML = `
     <h3 class="font-bold text-base text-dopen mb-3">Perluasan Wilayah & Tarif Dopen</h3>

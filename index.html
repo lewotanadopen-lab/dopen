@@ -4,12 +4,10 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Dopen - Antar Cepat & Terpercaya</title>
-  <!-- Tailwind CSS untuk Desain Modern -->
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='20' fill='%231264D8'/><text x='50' y='70' font-size='60' font-family='Arial' font-weight='bold' fill='white' text-anchor='middle'>D</text></svg>" />
   <script src="https://cdn.tailwindcss.com"></script>
-  <!-- Leaflet CSS & JS untuk Peta Live -->
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-  <!-- Supabase JS Client -->
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <style>
     :root { --dopen-blue: #1264D8; }
@@ -81,7 +79,6 @@
 
   <!-- HALAMAN 2: DASHBOARD UTAMA (OTOMATIS SESUAI PERAN) -->
   <section id="appSection" class="hidden">
-    <!-- Info Bar User -->
     <div class="bg-white px-4 py-2.5 border-b flex justify-between items-center text-xs">
       <div>
         <span class="text-slate-500">Halo,</span>
@@ -94,31 +91,21 @@
       </div>
     </div>
 
-    <!-- Peta Live (Pusat Kota Kupang) -->
     <div id="map"></div>
 
-    <!-- Panel Kontrol Bawah (Berubah otomatis sesuai Customer / Driver / Admin) -->
     <div id="rolePanel" class="max-w-2xl mx-auto p-4 -mt-4 relative z-10 bg-white rounded-t-3xl shadow-xl border-t">
       <p class="text-center text-sm text-slate-500">Memuat tampilan peran...</p>
     </div>
   </section>
 
   <script>
-    const SUPABASE_URL = 'https://yqjemzobmxylixjkchii.supabase.co';
-    const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InlxamVtem9ibXh5bGl4amtjaGlpIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTU3ODcyNzIsImV4cCI6MjExMTM2MzI3Mn0.j2xVSkpDB-rUgM__9B6hFrqiFBfi0FRVaF3-u-sLzF0';
-    
-    // =========================================================================
-    // TEMPELKAN 2 KUNCI SUPABASE KAMU DI BAWAH INI (DI ANTARA TANDA KUTIP)
-    // =========================================================================
-    const SUPABASE_URL = 'TEMPEL_PROJECT_URL_DISINI';
-    const SUPABASE_ANON_KEY = 'TEMPEL_ANON_PUBLIC_KEY_DISINI';
-    // =========================================================================
+    const DOPEN_URL = 'https://yqjemzobmxylixjkchii.supabase.co';
+    const DOPEN_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InlxamVtem9ibXh5bGl4amtjaGlpIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTU3ODcyNzIsImV4cCI6MjExMTM2MzI3Mn0.j2xVSkpDB-rUgM__9B6hFrqiFBfi0FRVaF3-u-sLzF0';
 
-    const sb = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+    const sb = window.supabase.createClient(DOPEN_URL, DOPEN_KEY);
     let isRegisterMode = false;
     let map, userMarker;
 
-    // Ganti mode Login <-> Daftar
     function toggleAuthMode() {
       isRegisterMode = !isRegisterMode;
       document.getElementById('registerFields').classList.toggle('hidden', !isRegisterMode);
@@ -129,11 +116,11 @@
       document.getElementById('authMessage').classList.add('hidden');
     }
 
-    // Proses Login atau Daftar ke Supabase
     async function handleAuth() {
       const email = document.getElementById('emailInput').value.trim();
       const password = document.getElementById('passwordInput').value.trim();
       const msgEl = document.getElementById('authMessage');
+      const btn = document.getElementById('btnSubmitAuth');
       msgEl.classList.add('hidden');
 
       if (!email || !password) {
@@ -142,33 +129,41 @@
         return;
       }
 
-      if (isRegisterMode) {
-        const fullName = document.getElementById('regName').value.trim();
-        const role = document.getElementById('regRole').value;
-        if (!fullName) {
-          msgEl.innerText = 'Nama lengkap wajib diisi.';
-          msgEl.classList.remove('hidden');
-          return;
-        }
-        const { error } = await sb.auth.signUp({
-          email,
-          password,
-          options: { data: { full_name: fullName, role: role } }
-        });
-        if (error) {
-          msgEl.innerText = error.message;
-          msgEl.classList.remove('hidden');
+      btn.disabled = true;
+      btn.innerText = 'Memproses...';
+
+      try {
+        if (isRegisterMode) {
+          const fullName = document.getElementById('regName').value.trim();
+          const role = document.getElementById('regRole').value;
+          if (!fullName) {
+            msgEl.innerText = 'Nama lengkap wajib diisi.';
+            msgEl.classList.remove('hidden');
+            return;
+          }
+          const { error } = await sb.auth.signUp({
+            email,
+            password,
+            options: { data: { full_name: fullName, role: role } }
+          });
+          if (error) {
+            msgEl.innerText = 'Gagal daftar: ' + error.message;
+            msgEl.classList.remove('hidden');
+          } else {
+            await checkSession();
+          }
         } else {
-          checkSession();
+          const { error } = await sb.auth.signInWithPassword({ email, password });
+          if (error) {
+            msgEl.innerText = 'Login gagal: ' + error.message;
+            msgEl.classList.remove('hidden');
+          } else {
+            await checkSession();
+          }
         }
-      } else {
-        const { error } = await sb.auth.signInWithPassword({ email, password });
-        if (error) {
-          msgEl.innerText = 'Login gagal: ' + error.message;
-          msgEl.classList.remove('hidden');
-        } else {
-          checkSession();
-        }
+      } finally {
+        btn.disabled = false;
+        btn.innerText = isRegisterMode ? 'Daftar Sekarang' : 'Masuk Sekarang';
       }
     }
 
@@ -177,7 +172,6 @@
       location.reload();
     }
 
-    // Cek sesi login & muat profil dari database
     async function checkSession() {
       const { data: { session } } = await sb.auth.getSession();
       if (!session) return;
@@ -196,7 +190,6 @@
       initMap();
     }
 
-    // Tampilkan Peta Kota Kupang
     function initMap() {
       if (map) return;
       map = L.map('map').setView([-10.1772, 123.6070], 14);
@@ -213,7 +206,6 @@
       }
     }
 
-    // Tampilkan Menu Sesuai Peran
     function renderRoleUI(profile) {
       const panel = document.getElementById('rolePanel');
       if (profile.role === 'customer') {

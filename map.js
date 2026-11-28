@@ -78,7 +78,6 @@ function setDropoffPin(lat, lng) {
   }
 }
 
-// Ubah koordinat menjadi nama jalan otomatis
 async function reverseGeocode(lat, lng, target) {
   try {
     const res = await fetch(`https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lng}`);
@@ -89,7 +88,6 @@ async function reverseGeocode(lat, lng, target) {
   } catch (e) {}
 }
 
-// Pencarian ketik nama tempat/jalan di Kupang & Indonesia
 function searchLocation(query, target) {
   clearTimeout(searchTimeout);
   const resultBox = document.getElementById('addressSuggestions');

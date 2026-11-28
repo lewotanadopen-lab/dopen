@@ -1,4 +1,4 @@
-// map.js - Peta Live, Pencarian Alamat, Rute OSRM & Tracking Driver
+// map.js - Peta Live Monokrom (Biru Dopen #1264D8, Putih & Abu-abu)
 let dopenMap, pickupMarker, dropoffMarker, routeLine;
 let driverMarkers = {};
 let mapClickMode = 'dropoff';
@@ -16,8 +16,9 @@ function initDopenMap() {
     attribution: '&copy; OpenStreetMap'
   }).addTo(dopenMap);
 
+  // Pin Jemput: Bulat Biru Dopen dengan huruf J Putih
   const pickupIcon = L.divIcon({
-    html: `<div style="background:#1264D8;color:white;width:30px;height:30px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-weight:bold;border:3px solid white;box-shadow:0 2px 6px rgba(0,0,0,0.4);">J</div>`,
+    html: `<div style="background:#1264D8;color:#FFFFFF;width:30px;height:30px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:12px;border:3px solid #FFFFFF;box-shadow:0 3px 8px rgba(18,100,216,0.4);">J</div>`,
     className: '', iconSize: [30, 30], iconAnchor: [15, 15]
   });
 
@@ -60,8 +61,9 @@ function initDopenMap() {
 function setDropoffPin(lat, lng) {
   const st = window.DOPEN_STATE;
   st.dropoffCoords = { lat, lng };
+  // Pin Tujuan: Bulat Putih dengan Bingkai & Huruf T Biru Dopen
   const dropIcon = L.divIcon({
-    html: `<div style="background:#e11d48;color:white;width:30px;height:30px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-weight:bold;border:3px solid white;box-shadow:0 2px 6px rgba(0,0,0,0.4);">T</div>`,
+    html: `<div style="background:#FFFFFF;color:#1264D8;width:30px;height:30px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:12px;border:3px solid #1264D8;box-shadow:0 3px 8px rgba(15,23,42,0.25);">T</div>`,
     className: '', iconSize: [30, 30], iconAnchor: [15, 15]
   });
 
@@ -105,7 +107,7 @@ function searchLocation(query, target) {
       const places = await res.json();
 
       if (!places || places.length === 0) {
-        resultBox.innerHTML = `<div class="p-2.5 text-xs text-slate-400">Lokasi tidak ditemukan, coba ketik nama jalan terdekat atau klik langsung di peta.</div>`;
+        resultBox.innerHTML = `<div class="p-2.5 text-xs text-slate-400">Lokasi tidak ditemukan, coba nama jalan lain atau klik di peta.</div>`;
         resultBox.classList.remove('hidden');
         return;
       }
@@ -114,8 +116,8 @@ function searchLocation(query, target) {
         const cleanName = p.display_name.split(',').slice(0, 3).join(', ');
         return `
           <button type="button" onclick="selectSearchedPlace(${p.lat}, ${p.lon}, '${cleanName.replace(/'/g, "\\'")}', '${target}')"
-            class="w-full text-left px-3 py-2 text-xs hover:bg-blue-50 border-b last:border-none flex items-start gap-2">
-            <span class="text-dopen mt-0.5">📍</span>
+            class="w-full text-left px-3 py-2.5 text-xs hover:bg-blue-50 border-b border-slate-100 last:border-none flex items-center gap-2.5">
+            <span class="w-2 h-2 rounded-full bg-dopen shrink-0"></span>
             <span class="text-slate-700 font-medium">${cleanName}</span>
           </button>
         `;
@@ -167,7 +169,7 @@ async function calculateRouteAndFare() {
 
       if (routeLine) dopenMap.removeLayer(routeLine);
       const coords = route.geometry.coordinates.map(c => [c[1], c[0]]);
-      routeLine = L.polyline(coords, { color: '#1264D8', weight: 5, opacity: 0.85 }).addTo(dopenMap);
+      routeLine = L.polyline(coords, { color: '#1264D8', weight: 5, opacity: 0.9 }).addTo(dopenMap);
       dopenMap.fitBounds(routeLine.getBounds(), { padding: [35, 35] });
 
       recalculateFare();
@@ -215,17 +217,21 @@ function renderDriverPin(d) {
     return;
   }
 
-  const emoji = d.vehicle_type === 'mobil' ? '🚗' : '🏍️';
+  // Ikon SVG Monokrom Biru Dopen di atas lingkaran Putih
+  const svgVehicle = d.vehicle_type === 'mobil'
+    ? `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#1264D8" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 17h2c.6 0 1-.4 1-1v-3c0-.9-.7-1.7-1.5-1.9C18.7 10.6 16 10 16 10s-1.3-1.4-2.2-2.3c-.5-.4-1.1-.7-1.8-.7H5c-.6 0-1.1.4-1.4.9l-1.4 2.9A3.7 3.7 0 0 0 2 12v4c0 .6.4 1 1 1h2"/><circle cx="7" cy="17" r="2"/><path d="M9 17h6"/><circle cx="17" cy="17" r="2"/></svg>`
+    : `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#1264D8" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18.5" cy="17.5" r="3.5"/><circle cx="5.5" cy="17.5" r="3.5"/><circle cx="15" cy="5" r="1"/><path d="M12 17.5V14l-3-3 4-3 2 3h2"/></svg>`;
+
   const icon = L.divIcon({
-    html: `<div style="background:white;border:2px solid #1264D8;border-radius:50%;width:32px;height:32px;display:flex;align-items:center;justify-content:center;font-size:16px;box-shadow:0 2px 6px rgba(0,0,0,0.3);">${emoji}</div>`,
-    className: '', iconSize: [32, 32], iconAnchor: [16, 16]
+    html: `<div style="background:#FFFFFF;border:2.5px solid #1264D8;border-radius:50%;width:34px;height:34px;display:flex;align-items:center;justify-content:center;box-shadow:0 3px 8px rgba(18,100,216,0.3);">${svgVehicle}</div>`,
+    className: '', iconSize: [34, 34], iconAnchor: [17, 17]
   });
 
   if (driverMarkers[d.driver_id]) {
     driverMarkers[d.driver_id].setLatLng([d.lat, d.lng]);
   } else {
     driverMarkers[d.driver_id] = L.marker([d.lat, d.lng], { icon })
-      .addTo(dopenMap).bindPopup(`Mitra Dopen (${d.plate_number})`);
+      .addTo(dopenMap).bindPopup(`Mitra Dopen • ${d.plate_number}`);
   }
 }
 

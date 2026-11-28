@@ -1,19 +1,19 @@
 // map.js - Pengelolaan Peta Live, Rute OSRM & Tracking Driver
-let map, pickupMarker, dropoffMarker, routeLine;
+let dopenMap, pickupMarker, dropoffMarker, routeLine;
 let driverMarkers = {};
 let mapClickMode = 'dropoff';
 
 function initDopenMap() {
-  if (map) {
-    setTimeout(() => map.invalidateSize(), 200);
+  if (dopenMap) {
+    setTimeout(() => dopenMap.invalidateSize(), 200);
     return;
   }
 
   const st = window.DOPEN_STATE;
-  map = L.map('map', { zoomControl: false }).setView([st.pickupCoords.lat, st.pickupCoords.lng], 14);
+  dopenMap = L.map('map', { zoomControl: false }).setView([st.pickupCoords.lat, st.pickupCoords.lng], 14);
   L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
     attribution: '&copy; OpenStreetMap'
-  }).addTo(map);
+  }).addTo(dopenMap);
 
   const pickupIcon = L.divIcon({
     html: `<div style="background:#1264D8;color:white;width:30px;height:30px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-weight:bold;border:3px solid white;box-shadow:0 2px 6px rgba(0,0,0,0.4);">J</div>`,
@@ -21,7 +21,7 @@ function initDopenMap() {
   });
 
   pickupMarker = L.marker([st.pickupCoords.lat, st.pickupCoords.lng], { icon: pickupIcon, draggable: true })
-    .addTo(map).bindPopup('Titik Jemput');
+    .addTo(dopenMap).bindPopup('Titik Jemput');
 
   pickupMarker.on('dragend', () => {
     const pos = pickupMarker.getLatLng();
@@ -33,13 +33,13 @@ function initDopenMap() {
   if (navigator.geolocation) {
     navigator.geolocation.getCurrentPosition(pos => {
       st.pickupCoords = { lat: pos.coords.latitude, lng: pos.coords.longitude };
-      map.setView([st.pickupCoords.lat, st.pickupCoords.lng], 15);
+      dopenMap.setView([st.pickupCoords.lat, st.pickupCoords.lng], 15);
       pickupMarker.setLatLng([st.pickupCoords.lat, st.pickupCoords.lng]);
       syncAddressInputs();
     });
   }
 
-  map.on('click', (e) => {
+  dopenMap.on('click', (e) => {
     if (!st.profile || st.profile.role !== 'customer' || st.activeOrder) return;
     if (mapClickMode === 'pickup') {
       st.pickupCoords = { lat: e.latlng.lat, lng: e.latlng.lng };
@@ -64,7 +64,7 @@ function setDropoffPin(lat, lng) {
   });
 
   if (!dropoffMarker) {
-    dropoffMarker = L.marker([lat, lng], { icon: dropIcon, draggable: true }).addTo(map).bindPopup('Titik Tujuan');
+    dropoffMarker = L.marker([lat, lng], { icon: dropIcon, draggable: true }).addTo(dopenMap).bindPopup('Titik Tujuan');
     dropoffMarker.on('dragend', () => {
       const pos = dropoffMarker.getLatLng();
       st.dropoffCoords = { lat: pos.lat, lng: pos.lng };
@@ -96,10 +96,10 @@ async function calculateRouteAndFare() {
       const route = data.routes[0];
       st.distanceKm = Math.max(0.5, Number((route.distance / 1000).toFixed(2)));
 
-      if (routeLine) map.removeLayer(routeLine);
+      if (routeLine) dopenMap.removeLayer(routeLine);
       const coords = route.geometry.coordinates.map(c => [c[1], c[0]]);
-      routeLine = L.polyline(coords, { color: '#1264D8', weight: 5, opacity: 0.85 }).addTo(map);
-      map.fitBounds(routeLine.getBounds(), { padding: [35, 35] });
+      routeLine = L.polyline(coords, { color: '#1264D8', weight: 5, opacity: 0.85 }).addTo(dopenMap);
+      dopenMap.fitBounds(routeLine.getBounds(), { padding: [35, 35] });
 
       recalculateFare();
     }
@@ -137,10 +137,10 @@ async function loadOnlineDrivers() {
 }
 
 function renderDriverPin(d) {
-  if (!map) return;
+  if (!dopenMap) return;
   if (!d.is_online) {
     if (driverMarkers[d.driver_id]) {
-      map.removeLayer(driverMarkers[d.driver_id]);
+      dopenMap.removeLayer(driverMarkers[d.driver_id]);
       delete driverMarkers[d.driver_id];
     }
     return;
@@ -156,11 +156,11 @@ function renderDriverPin(d) {
     driverMarkers[d.driver_id].setLatLng([d.lat, d.lng]);
   } else {
     driverMarkers[d.driver_id] = L.marker([d.lat, d.lng], { icon })
-      .addTo(map).bindPopup(`Mitra Dopen (${d.plate_number})`);
+      .addTo(dopenMap).bindPopup(`Mitra Dopen (${d.plate_number})`);
   }
 }
 
 function resetMapRoute() {
-  if (dropoffMarker) { map.removeLayer(dropoffMarker); dropoffMarker = null; }
-  if (routeLine) { map.removeLayer(routeLine); routeLine = null; }
+  if (dropoffMarker) { dopenMap.removeLayer(dropoffMarker); dropoffMarker = null; }
+  if (routeLine) { dopenMap.removeLayer(routeLine); routeLine = null; }
 }

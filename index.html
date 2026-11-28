@@ -1,0 +1,257 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Dopen - Antar Cepat & Terpercaya</title>
+  <!-- Tailwind CSS untuk Desain Modern -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Leaflet CSS & JS untuk Peta Live -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <!-- Supabase JS Client -->
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <style>
+    :root { --dopen-blue: #1264D8; }
+    .bg-dopen { background-color: #1264D8; }
+    .text-dopen { color: #1264D8; }
+    .border-dopen { border-color: #1264D8; }
+    #map { height: 55vh; width: 100%; z-index: 1; }
+  </style>
+</head>
+<body class="bg-slate-100 font-sans text-slate-800">
+
+  <!-- HEADER DOPEN -->
+  <header class="bg-dopen text-white px-4 py-3 shadow-md flex justify-between items-center sticky top-0 z-50">
+    <div class="flex items-center gap-2">
+      <div class="w-8 h-8 bg-white text-dopen font-extrabold rounded-lg flex items-center justify-center text-lg">D</div>
+      <div>
+        <h1 class="font-bold text-lg leading-none tracking-wide">DOPEN</h1>
+        <p class="text-[11px] text-blue-100">Antar Orang & Barang</p>
+      </div>
+    </div>
+    <button id="btnLogout" onclick="logoutUser()" class="hidden text-xs bg-white/20 hover:bg-white/30 px-3 py-1.5 rounded-lg font-medium">
+      Keluar
+    </button>
+  </header>
+
+  <!-- HALAMAN 1: LOGIN & DAFTAR -->
+  <main id="authSection" class="max-w-md mx-auto mt-8 p-4">
+    <div class="bg-white rounded-2xl shadow-lg p-6 border border-slate-200">
+      <h2 id="authTitle" class="text-xl font-bold text-slate-800 mb-1">Selamat Datang di Dopen</h2>
+      <p class="text-sm text-slate-500 mb-5">Masuk atau daftar akun baru untuk mulai menggunakan layanan.</p>
+
+      <div id="registerFields" class="hidden space-y-3 mb-3">
+        <div>
+          <label class="block text-xs font-semibold text-slate-600 mb-1">Nama Lengkap</label>
+          <input id="regName" type="text" placeholder="Contoh: Budi Santoso" class="w-full px-3 py-2 border rounded-xl text-sm focus:outline-none focus:border-dopen" />
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-slate-600 mb-1">Daftar Sebagai</label>
+          <select id="regRole" class="w-full px-3 py-2 border rounded-xl text-sm bg-white focus:outline-none focus:border-dopen">
+            <option value="customer">Masyarakat (Penumpang / Pengirim Barang)</option>
+            <option value="driver">Mitra Pengantar (Driver Motor / Mobil)</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="space-y-3">
+        <div>
+          <label class="block text-xs font-semibold text-slate-600 mb-1">Email</label>
+          <input id="emailInput" type="email" placeholder="nama@email.com" class="w-full px-3 py-2 border rounded-xl text-sm focus:outline-none focus:border-dopen" />
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-slate-600 mb-1">Password</label>
+          <input id="passwordInput" type="password" placeholder="Minimal 6 karakter" class="w-full px-3 py-2 border rounded-xl text-sm focus:outline-none focus:border-dopen" />
+        </div>
+      </div>
+
+      <p id="authMessage" class="text-xs text-red-600 mt-3 hidden"></p>
+
+      <button id="btnSubmitAuth" onclick="handleAuth()" class="w-full bg-dopen hover:bg-blue-700 text-white font-semibold py-2.5 rounded-xl mt-5 shadow transition">
+        Masuk Sekarang
+      </button>
+
+      <p class="text-center text-xs text-slate-500 mt-4">
+        <span id="toggleText">Belum punya akun?</span>
+        <button onclick="toggleAuthMode()" id="toggleBtn" class="text-dopen font-bold ml-1 hover:underline">Daftar di sini</button>
+      </p>
+    </div>
+  </main>
+
+  <!-- HALAMAN 2: DASHBOARD UTAMA (OTOMATIS SESUAI PERAN) -->
+  <section id="appSection" class="hidden">
+    <!-- Info Bar User -->
+    <div class="bg-white px-4 py-2.5 border-b flex justify-between items-center text-xs">
+      <div>
+        <span class="text-slate-500">Halo,</span>
+        <strong id="userNameDisplay" class="text-slate-800">-</strong>
+        <span id="userRoleBadge" class="ml-1.5 px-2 py-0.5 rounded-full bg-blue-100 text-dopen font-bold uppercase text-[10px]">-</span>
+      </div>
+      <div class="text-right">
+        <span class="text-slate-500">Saldo:</span>
+        <strong id="userWalletDisplay" class="text-emerald-600">Rp 0</strong>
+      </div>
+    </div>
+
+    <!-- Peta Live (Pusat Kota Kupang) -->
+    <div id="map"></div>
+
+    <!-- Panel Kontrol Bawah (Berubah otomatis sesuai Customer / Driver / Admin) -->
+    <div id="rolePanel" class="max-w-2xl mx-auto p-4 -mt-4 relative z-10 bg-white rounded-t-3xl shadow-xl border-t">
+      <p class="text-center text-sm text-slate-500">Memuat tampilan peran...</p>
+    </div>
+  </section>
+
+  <script>
+    // =========================================================================
+    // TEMPELKAN 2 KUNCI SUPABASE KAMU DI BAWAH INI (DI ANTARA TANDA KUTIP)
+    // =========================================================================
+    const SUPABASE_URL = 'TEMPEL_PROJECT_URL_DISINI';
+    const SUPABASE_ANON_KEY = 'TEMPEL_ANON_PUBLIC_KEY_DISINI';
+    // =========================================================================
+
+    const sb = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+    let isRegisterMode = false;
+    let map, userMarker;
+
+    // Ganti mode Login <-> Daftar
+    function toggleAuthMode() {
+      isRegisterMode = !isRegisterMode;
+      document.getElementById('registerFields').classList.toggle('hidden', !isRegisterMode);
+      document.getElementById('authTitle').innerText = isRegisterMode ? 'Daftar Akun Dopen' : 'Selamat Datang di Dopen';
+      document.getElementById('btnSubmitAuth').innerText = isRegisterMode ? 'Daftar Sekarang' : 'Masuk Sekarang';
+      document.getElementById('toggleText').innerText = isRegisterMode ? 'Sudah punya akun?' : 'Belum punya akun?';
+      document.getElementById('toggleBtn').innerText = isRegisterMode ? 'Masuk di sini' : 'Daftar di sini';
+      document.getElementById('authMessage').classList.add('hidden');
+    }
+
+    // Proses Login atau Daftar ke Supabase
+    async function handleAuth() {
+      const email = document.getElementById('emailInput').value.trim();
+      const password = document.getElementById('passwordInput').value.trim();
+      const msgEl = document.getElementById('authMessage');
+      msgEl.classList.add('hidden');
+
+      if (!email || !password) {
+        msgEl.innerText = 'Email dan password wajib diisi.';
+        msgEl.classList.remove('hidden');
+        return;
+      }
+
+      if (isRegisterMode) {
+        const fullName = document.getElementById('regName').value.trim();
+        const role = document.getElementById('regRole').value;
+        if (!fullName) {
+          msgEl.innerText = 'Nama lengkap wajib diisi.';
+          msgEl.classList.remove('hidden');
+          return;
+        }
+        const { error } = await sb.auth.signUp({
+          email,
+          password,
+          options: { data: { full_name: fullName, role: role } }
+        });
+        if (error) {
+          msgEl.innerText = error.message;
+          msgEl.classList.remove('hidden');
+        } else {
+          checkSession();
+        }
+      } else {
+        const { error } = await sb.auth.signInWithPassword({ email, password });
+        if (error) {
+          msgEl.innerText = 'Login gagal: ' + error.message;
+          msgEl.classList.remove('hidden');
+        } else {
+          checkSession();
+        }
+      }
+    }
+
+    async function logoutUser() {
+      await sb.auth.signOut();
+      location.reload();
+    }
+
+    // Cek sesi login & muat profil dari database
+    async function checkSession() {
+      const { data: { session } } = await sb.auth.getSession();
+      if (!session) return;
+
+      document.getElementById('authSection').classList.add('hidden');
+      document.getElementById('appSection').classList.remove('hidden');
+      document.getElementById('btnLogout').classList.remove('hidden');
+
+      const { data: profile } = await sb.from('profiles').select('*').eq('id', session.user.id).single();
+      if (profile) {
+        document.getElementById('userNameDisplay').innerText = profile.full_name;
+        document.getElementById('userRoleBadge').innerText = profile.role;
+        document.getElementById('userWalletDisplay').innerText = 'Rp ' + Number(profile.wallet_balance).toLocaleString('id-ID');
+        renderRoleUI(profile);
+      }
+      initMap();
+    }
+
+    // Tampilkan Peta Kota Kupang
+    function initMap() {
+      if (map) return;
+      map = L.map('map').setView([-10.1772, 123.6070], 14);
+      L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        attribution: '&copy; OpenStreetMap'
+      }).addTo(map);
+
+      if (navigator.geolocation) {
+        navigator.geolocation.getCurrentPosition(pos => {
+          const { latitude, longitude } = pos.coords;
+          map.setView([latitude, longitude], 15);
+          userMarker = L.marker([latitude, longitude]).addTo(map).bindPopup('Lokasi Anda Sekarang').openPopup();
+        });
+      }
+    }
+
+    // Tampilkan Menu Sesuai Peran
+    function renderRoleUI(profile) {
+      const panel = document.getElementById('rolePanel');
+      if (profile.role === 'customer') {
+        panel.innerHTML = `
+          <h3 class="font-bold text-base text-slate-800 mb-3">Mau Dopen (Antar) ke mana hari ini?</h3>
+          <div class="grid grid-cols-3 gap-2 mb-3">
+            <button class="p-3 border-2 border-dopen bg-blue-50 rounded-xl text-center">
+              <div class="text-xl">🏍️</div>
+              <div class="text-xs font-bold text-dopen mt-1">Dopen Motor</div>
+            </button>
+            <button class="p-3 border rounded-xl text-center hover:border-dopen">
+              <div class="text-xl">🚗</div>
+              <div class="text-xs font-bold text-slate-700 mt-1">Dopen Mobil</div>
+            </button>
+            <button class="p-3 border rounded-xl text-center hover:border-dopen">
+              <div class="text-xl">📦</div>
+              <div class="text-xs font-bold text-slate-700 mt-1">Kirim Barang</div>
+            </button>
+          </div>
+          <p class="text-xs text-slate-500 text-center">Tahap selanjutnya: Kita aktifkan pemilihan titik jemput-antar & hitung ongkos otomatis di panel ini!</p>
+        `;
+      } else if (profile.role === 'driver') {
+        panel.innerHTML = `
+          <div class="flex justify-between items-center mb-3">
+            <div>
+              <h3 class="font-bold text-base text-slate-800">Mode Mitra Pengantar</h3>
+              <p class="text-xs text-slate-500">Siap menerima orderan di sekitar Anda</p>
+            </div>
+            <span class="px-3 py-1.5 rounded-full bg-emerald-100 text-emerald-700 font-bold text-xs">SIAP ONLINE</span>
+          </div>
+          <p class="text-xs text-slate-500">Tahap selanjutnya: Kita aktifkan tombol On/Off GPS Live & radar orderan masuk.</p>
+        `;
+      } else if (profile.role === 'admin') {
+        panel.innerHTML = `
+          <h3 class="font-bold text-base text-dopen mb-2">Panel Kontrol Admin Dopen</h3>
+          <p class="text-xs text-slate-600">Selamat datang, Admin! Dari sini nanti Anda memantau seluruh driver live, tarif wilayah, dan laporan komisi.</p>
+        `;
+      }
+    }
+
+    checkSession();
+  </script>
+</body>
+</html>

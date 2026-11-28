@@ -234,17 +234,18 @@ function renderCustomerForm() {
       </button>
     </div>
 
-    <div class="space-y-2 mb-3">
+    <div class="space-y-2 mb-3 relative">
       <div class="flex gap-2 items-center">
         <span class="w-6 h-6 rounded-full bg-dopen text-white text-xs font-bold flex items-center justify-center shrink-0">J</span>
-        <input id="pickupText" type="text" placeholder="Titik jemput" class="w-full px-3 py-2 border rounded-xl text-xs" />
+        <input id="pickupText" oninput="searchLocation(this.value, 'pickup')" type="text" placeholder="Ketik lokasi jemput..." class="w-full px-3 py-2 border rounded-xl text-xs focus:outline-none focus:border-dopen" />
         <button onclick="mapClickMode='pickup'; alert('Klik titik jemput baru di peta!');" class="text-[11px] bg-slate-100 px-2.5 py-2 rounded-xl font-semibold shrink-0">Peta</button>
       </div>
       <div class="flex gap-2 items-center">
         <span class="w-6 h-6 rounded-full bg-rose-600 text-white text-xs font-bold flex items-center justify-center shrink-0">T</span>
-        <input id="dropoffText" type="text" placeholder="Klik peta untuk menentukan tujuan" class="w-full px-3 py-2 border rounded-xl text-xs" />
+        <input id="dropoffText" oninput="searchLocation(this.value, 'dropoff')" type="text" placeholder="Ketik tujuan (cth: Lippo Plaza, El Tari)..." class="w-full px-3 py-2 border rounded-xl text-xs focus:outline-none focus:border-dopen" />
         <button onclick="mapClickMode='dropoff'; alert('Klik titik tujuan di peta!');" class="text-[11px] bg-rose-50 text-rose-600 px-2.5 py-2 rounded-xl font-semibold shrink-0">Peta</button>
       </div>
+      <div id="addressSuggestions" class="hidden bg-white border border-slate-200 rounded-xl shadow-lg max-h-44 overflow-y-auto z-30"></div>
     </div>
 
     ${st.selectedService === 'kurir_barang' ? `

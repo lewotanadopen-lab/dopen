@@ -138,7 +138,6 @@ function switchTab(tabId) {
   const st = window.DOPEN_STATE;
   st.currentTab = tabId;
 
-  // Highlight tombol aktif di menu bawah
   ['home', 'history', 'wallet', 'profile'].forEach(id => {
     const el = document.getElementById(`nav-${id}`);
     if (el) {

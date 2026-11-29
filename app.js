@@ -1,4 +1,4 @@
-// app.js - Dopen v1.2 (Kunci Dopen Kit, Perlindungan Order, Kontak Darurat & Audit CSV)
+// app.js - Dopen v1.3 (Sistem Jempol Kepuasan, Lencana Keunggulan & Tier Mitra - Tanpa Bintang)
 let isRegisterMode = false;
 let gpsInterval = null;
 let wakeLock = null;
@@ -9,6 +9,8 @@ let foodCart = {};
 let marketSubTab = 'etalase';
 let gallonQty = 1;
 let gallonDepotMode = 'nearest';
+let selectedPraiseStatus = 'puas';
+let selectedBadges = [];
 
 const DOPEN_ICONS = {
   motor: `<svg class="w-5 h-5 mx-auto" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18.5" cy="17.5" r="3.5"/><circle cx="5.5" cy="17.5" r="3.5"/><circle cx="15" cy="5" r="1"/><path d="M12 17.5V14l-3-3 4-3 2 3h2"/></svg>`,
@@ -19,14 +21,24 @@ const DOPEN_ICONS = {
   camera: `<svg class="w-4 h-4 inline mr-1 -mt-0.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/></svg>`,
   shield: `<svg class="w-4 h-4 inline mr-1 -mt-0.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>`,
   share: `<svg class="w-4 h-4 inline mr-1 -mt-0.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>`,
+  thumbUp: `<svg class="w-4 h-4 inline mr-1 -mt-0.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M7 10v12"/><path d="M15 5.88 14 10h5.83a2 2 0 0 1 1.92 2.56l-2.33 8A2 2 0 0 1 17.5 22H4a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2h2.76a2 2 0 0 0 1.79-1.11L12 2h0a3.13 3.13 0 0 1 3 3.88Z"/></svg>`,
+  thumbDown: `<svg class="w-4 h-4 inline mr-1 -mt-0.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 14V2"/><path d="M9 18.12 10 14H4.17a2 2 0 0 1-1.92-2.56l2.33-8A2 2 0 0 1 6.5 2H20a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-2.76a2 2 0 0 0-1.79 1.11L12 22h0a3.13 3.13 0 0 1-3-3.88Z"/></svg>`,
   navHome: `<svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>`,
   navHistory: `<svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect width="8" height="4" x="8" y="2" rx="1" ry="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="M12 11h4"/><path d="M12 16h4"/><path d="M8 11h.01"/><path d="M8 16h.01"/></svg>`,
   navWallet: `<svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1"/><path d="M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4"/></svg>`,
   navProfile: `<svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>`,
   qris: `<svg class="w-5 h-5 inline mr-1 -mt-0.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect width="5" height="5" x="3" y="3" rx="1"/><rect width="5" height="5" x="16" y="3" rx="1"/><rect width="5" height="5" x="3" y="16" rx="1"/><path d="M21 16h-3a2 2 0 0 0-2 2v3"/><path d="M21 21v.01"/><path d="M12 7v3a2 2 0 0 1-2 2H7"/><path d="M3 12h.01"/><path d="M12 3h.01"/><path d="M12 16v.01"/><path d="M16 12h1"/><path d="M21 12v.01"/><path d="M12 21v-1"/></svg>`,
-  bell: `<svg class="w-4 h-4 inline mr-1 -mt-0.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>`,
-  star: `<svg class="w-3.5 h-3.5 inline -mt-0.5" viewBox="0 0 24 24" fill="#1264D8" stroke="#1264D8" stroke-width="2"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>`
+  bell: `<svg class="w-4 h-4 inline mr-1 -mt-0.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>`
 };
+
+function getDriverTierBadge(trips, ratingScore) {
+  const t = Number(trips) || 0;
+  const pct = Math.min(100, Math.round((Number(ratingScore || 5) / 5) * 100));
+  let tierName = 'Mitra Baru';
+  if (t >= 50 && pct >= 90) tierName = 'Mitra Jawara Kupang';
+  else if (t >= 10 && pct >= 80) tierName = 'Mitra Andalan';
+  return { tierName, pct };
+}
 
 function compressProductImage(file) {
   return new Promise((resolve) => {
@@ -396,7 +408,6 @@ function updateGallonQty(delta) {
 function renderDopenGalonForm() {
   const st = window.DOPEN_STATE;
   const area = document.getElementById('serviceDynamicArea');
-
   const basePpDelivery = Math.max(10000, Number(st.activeZone?.min_fare_bike || 8000) + 2000);
   const extraCarryFee = (gallonQty - 1) * 2500;
   const totalDeliveryFee = basePpDelivery + extraCarryFee;
@@ -794,9 +805,45 @@ async function submitTitipBelanjaOrder() {
   else { st.activeOrder = data; renderCustomerActiveOrder(); }
 }
 
+// =========================================================================
+// ORDER AKTIF CUSTOMER + SISTEM JEMPOL KEPUASAN & LENCANA (PENGGANTI BINTANG)
+// =========================================================================
+function togglePraiseStatus(status) {
+  selectedPraiseStatus = status;
+  selectedBadges = [];
+  renderCustomerActiveOrder();
+}
+
+function toggleBadgeTag(tag) {
+  if (selectedBadges.includes(tag)) selectedBadges = selectedBadges.filter(t => t !== tag);
+  else selectedBadges.push(tag);
+  renderCustomerActiveOrder();
+}
+
 async function renderCustomerActiveOrder() {
   const o = window.DOPEN_STATE.activeOrder;
   if (!o) return renderCustomerForm();
+
+  let driverCardHtml = '';
+  if (o.driver_id) {
+    const { data: drv } = await window.sb.from('profiles').select('full_name, total_trips, avg_rating').eq('id', o.driver_id).single();
+    const { data: loc } = await window.sb.from('driver_locations').select('plate_number, vehicle_brand').eq('driver_id', o.driver_id).single();
+    if (drv) {
+      const tier = getDriverTierBadge(drv.total_trips, drv.avg_rating);
+      driverCardHtml = `
+        <div class="bg-white border border-slate-200 rounded-xl p-2.5 mt-2 flex justify-between items-center">
+          <div>
+            <div class="font-bold text-slate-800">${drv.full_name}</div>
+            <div class="text-[10px] text-dopen font-bold">${DOPEN_ICONS.shield} ${tier.tierName} • ${tier.pct}% Kepuasan</div>
+          </div>
+          <div class="text-right">
+            <div class="text-xs font-extrabold text-slate-800">${loc?.plate_number || '-'}</div>
+            <div class="text-[10px] text-slate-500">${loc?.vehicle_brand || 'Mitra Dopen'}</div>
+          </div>
+        </div>
+      `;
+    }
+  }
 
   const isGalon = o.service_type === 'isi_galon';
   const labels = {
@@ -810,6 +857,10 @@ async function renderCustomerActiveOrder() {
 
   const qrisImageUrl = `https://api.qrserver.com/v1/create-qr-code/?size=180x180&color=1264D8&bgcolor=FFFFFF&data=${encodeURIComponent(`DOPEN-QRIS|${o.order_code}|RP${o.final_fare}`)}`;
   const shareText = encodeURIComponent(`Pantau perjalanan Dopen saya (${o.order_code}): ${o.pickup_address} -> ${o.dropoff_address}. Lokasi: https://maps.google.com/?q=${o.dropoff_lat},${o.dropoff_lng}`);
+
+  const praiseTags = selectedPraiseStatus === 'puas'
+    ? ['Tepat Waktu', 'Berkendara Aman', 'Ramah & Sopan', 'Barang/Galon Utuh']
+    : ['Terlambat Jemput', 'Rute Kurang Tepat', 'Kurang Ramah', 'Barang Kurang Sesuai'];
 
   document.getElementById('rolePanel').innerHTML = `
     <div class="bg-blue-50 border border-blue-200 rounded-2xl p-4 mb-3">
@@ -829,6 +880,7 @@ async function renderCustomerActiveOrder() {
           </span>
         </div>
       </div>
+      ${driverCardHtml}
 
       ${o.status !== 'completed' && o.status !== 'cancelled' ? `
         <div class="grid grid-cols-2 gap-2 mt-3 pt-2.5 border-t border-blue-200">
@@ -858,8 +910,61 @@ async function renderCustomerActiveOrder() {
     ` : ''}
 
     ${o.status === 'searching' ? `<button onclick="cancelOrder()" class="w-full bg-slate-200 text-slate-700 font-bold py-2.5 rounded-xl text-xs">Batalkan Pesanan</button>` : ''}
-    ${(o.status === 'completed' || o.status === 'disputed') ? `<button onclick="finishReview()" class="w-full bg-dopen text-white font-bold py-2.5 rounded-xl text-xs">Selesai & Kembali ke Beranda</button>` : ''}
+
+    ${o.status === 'completed' ? `
+      <div class="bg-white border border-slate-200 rounded-2xl p-3.5 text-xs space-y-2.5">
+        <div class="font-bold text-slate-800">Bagaimana pelayanan Mitra Dopen kali ini?</div>
+        <div class="grid grid-cols-2 gap-2">
+          <button onclick="togglePraiseStatus('puas')" class="py-2 rounded-xl font-bold border-2 transition ${selectedPraiseStatus === 'puas' ? 'bg-dopen text-white border-dopen' : 'bg-white text-slate-600 border-slate-200'}">
+            ${DOPEN_ICONS.thumbUp} Puas Sekali
+          </button>
+          <button onclick="togglePraiseStatus('kendala')" class="py-2 rounded-xl font-bold border-2 transition ${selectedPraiseStatus === 'kendala' ? 'bg-slate-800 text-white border-slate-800' : 'bg-white text-slate-600 border-slate-200'}">
+            ${DOPEN_ICONS.thumbDown} Perlu Perbaikan
+          </button>
+        </div>
+
+        <div class="flex flex-wrap gap-1.5">
+          ${praiseTags.map(tag => `
+            <button onclick="toggleBadgeTag('${tag}')" class="px-2.5 py-1 rounded-full text-[11px] font-semibold border transition ${selectedBadges.includes(tag) ? 'bg-blue-50 text-dopen border-dopen' : 'bg-slate-50 text-slate-600 border-slate-200'}">
+              ${selectedBadges.includes(tag) ? '✓ ' : '+ '}${tag}
+            </button>
+          `).join('')}
+        </div>
+
+        <input id="praiseComment" type="text" placeholder="${selectedPraiseStatus === 'kendala' ? 'Wajib jelaskan kendala secara singkat...' : 'Tulis ucapan terima kasih (opsional)...'}" class="w-full px-3 py-2 border border-slate-200 rounded-xl text-xs" />
+
+        <button onclick="submitPraiseAndFinish()" class="w-full bg-dopen text-white font-bold py-2.5 rounded-xl shadow">
+          Kirim Apresiasi & Selesai
+        </button>
+      </div>
+    ` : ''}
+
+    ${o.status === 'disputed' ? `<button onclick="finishReview()" class="w-full bg-dopen text-white font-bold py-2.5 rounded-xl text-xs">Kembali ke Beranda</button>` : ''}
   `;
+}
+
+async function submitPraiseAndFinish() {
+  const st = window.DOPEN_STATE;
+  const o = st.activeOrder;
+  const commentText = document.getElementById('praiseComment')?.value.trim() || '';
+
+  if (selectedPraiseStatus === 'kendala' && selectedBadges.length === 0 && !commentText) {
+    return alert('Pilih minimal 1 poin perbaikan atau tulis alasan singkat agar tim posko dapat menindaklanjuti dengan adil.');
+  }
+
+  if (o?.driver_id) {
+    const scoreValue = selectedPraiseStatus === 'puas' ? 5 : 2;
+    const combinedNote = `[${selectedPraiseStatus.toUpperCase()}] ${selectedBadges.join(', ')}${commentText ? ' — ' + commentText : ''}`;
+
+    await window.sb.from('reviews').insert([{
+      order_id: o.id, reviewer_id: st.user.id, target_id: o.driver_id,
+      rating: scoreValue, comment: combinedNote
+    }]);
+  }
+
+  selectedPraiseStatus = 'puas';
+  selectedBadges = [];
+  await finishReview();
 }
 
 async function triggerCustomerSOS(orderId) {
@@ -934,13 +1039,12 @@ async function submitOrder() {
 }
 
 // =========================================================================
-// DRIVER HOME: KUNCI AKTIVASI DOPEN KIT + PERLINDUNGAN KENDALA ORDER
+// DRIVER HOME
 // =========================================================================
 async function renderDriverHome() {
   const st = window.DOPEN_STATE;
   const panel = document.getElementById('rolePanel');
 
-  // Kunci aktivasi akun sebelum driver menerima Dopen Kit (Jaket, Helm, Jas Hujan)
   if (!st.profile.dopen_kit_issued) {
     panel.innerHTML = `
       <div class="bg-blue-50 border-2 border-dopen rounded-2xl p-4 text-xs space-y-2.5">
@@ -962,12 +1066,13 @@ async function renderDriverHome() {
 
   const { data: loc } = await window.sb.from('driver_locations').select('*').eq('driver_id', st.user.id).single();
   st.isDriverOnline = loc ? loc.is_online : false;
+  const tier = getDriverTierBadge(st.profile.total_trips, st.profile.avg_rating);
 
   panel.innerHTML = `
     <div class="flex justify-between items-center mb-3 pb-3 border-b border-slate-200">
       <div>
-        <h3 class="font-bold text-sm text-slate-800">Mitra Dopen <span class="text-[10px] bg-blue-50 text-dopen px-1.5 py-0.5 rounded font-bold border border-blue-100">DOPEN KIT AKTIF</span></h3>
-        <p class="text-xs text-slate-500">${DOPEN_ICONS.star} ${st.profile.avg_rating} • ${st.profile.total_trips} Pengantaran</p>
+        <h3 class="font-bold text-sm text-slate-800">${tier.tierName}</h3>
+        <p class="text-xs text-dopen font-semibold">${DOPEN_ICONS.thumbUp} ${tier.pct}% Kepuasan • ${st.profile.total_trips} Pengantaran</p>
       </div>
       <div class="flex items-center gap-1.5">
         <button onclick="playDopenRingtone()" class="px-2.5 py-2 rounded-full bg-slate-100 text-dopen text-xs font-bold border border-slate-200">${DOPEN_ICONS.bell} Tes</button>
@@ -1098,7 +1203,7 @@ async function driverUpdateOrder(orderId, status) {
 }
 
 // =========================================================================
-// TAB 2: AUDIT FORENSIK & EKSPOR LAPORAN (ADMIN) + DAGANGAN (MERCHANT) + RIWAYAT
+// TAB 2, 3, 4: AUDIT CSV, DOPEN KIT, MERCHANT & PROFIL
 // =========================================================================
 async function exportOrdersAuditCSV() {
   const { data: orders } = await window.sb.from('orders').select('*').order('created_at', { ascending: false });
@@ -1203,9 +1308,6 @@ async function renderHistoryTab() {
   `;
 }
 
-// =========================================================================
-// TAB 3: ADMIN AKTIVASI DOPEN KIT + TOP UP DEPOSIT + WITHDRAW
-// =========================================================================
 async function renderWalletOrPromoTab() {
   const st = window.DOPEN_STATE;
   const panel = document.getElementById('rolePanel');
@@ -1242,27 +1344,30 @@ async function renderWalletOrPromoTab() {
     panel.innerHTML = `
       <h3 class="font-bold text-sm text-dopen mb-2">Aktivasi Dopen Kit & Deposit Kerja Mitra</h3>
       <div class="space-y-2 mb-4">
-        ${(drivers || []).map(d => `
-          <div class="p-3 border border-slate-200 rounded-xl text-xs space-y-2">
-            <div class="flex justify-between items-start">
-              <div>
-                <strong>${d.full_name}</strong>
-                <div class="text-slate-500">HP: ${d.phone || '-'} • Saldo: <strong>Rp ${Number(d.wallet_balance).toLocaleString('id-ID')}</strong></div>
+        ${(drivers || []).map(d => {
+          const tier = getDriverTierBadge(d.total_trips, d.avg_rating);
+          return `
+            <div class="p-3 border border-slate-200 rounded-xl text-xs space-y-2">
+              <div class="flex justify-between items-start">
+                <div>
+                  <strong>${d.full_name}</strong> <span class="text-[10px] text-dopen font-bold">(${tier.tierName} • ${tier.pct}%)</span>
+                  <div class="text-slate-500">HP: ${d.phone || '-'} • Saldo: <strong>Rp ${Number(d.wallet_balance).toLocaleString('id-ID')}</strong></div>
+                </div>
+                <span class="px-2 py-0.5 rounded text-[10px] font-bold ${d.dopen_kit_issued ? 'bg-blue-50 text-dopen border border-blue-200' : 'bg-slate-200 text-slate-600'}">
+                  ${d.dopen_kit_issued ? 'DOPEN KIT AKTIF' : 'BELUM AMBIL KIT'}
+                </span>
               </div>
-              <span class="px-2 py-0.5 rounded text-[10px] font-bold ${d.dopen_kit_issued ? 'bg-blue-50 text-dopen border border-blue-200' : 'bg-slate-200 text-slate-600'}">
-                ${d.dopen_kit_issued ? 'DOPEN KIT AKTIF' : 'BELUM AMBIL KIT'}
-              </span>
+              <div class="flex gap-2">
+                <button onclick="toggleDopenKit('${d.id}', ${d.dopen_kit_issued})" class="flex-1 bg-slate-100 text-slate-700 py-1.5 rounded-lg font-semibold">
+                  ${d.dopen_kit_issued ? 'Nonaktifkan Kit' : 'Aktifkan Dopen Kit'}
+                </button>
+                <button onclick="topupDriver('${d.id}', ${d.wallet_balance})" class="flex-1 bg-dopen text-white py-1.5 rounded-lg font-bold">
+                  + Deposit Rp 50rb
+                </button>
+              </div>
             </div>
-            <div class="flex gap-2">
-              <button onclick="toggleDopenKit('${d.id}', ${d.dopen_kit_issued})" class="flex-1 bg-slate-100 text-slate-700 py-1.5 rounded-lg font-semibold">
-                ${d.dopen_kit_issued ? 'Nonaktifkan Kit' : 'Aktifkan Dopen Kit'}
-              </button>
-              <button onclick="topupDriver('${d.id}', ${d.wallet_balance})" class="flex-1 bg-dopen text-white py-1.5 rounded-lg font-bold">
-                + Deposit Rp 50rb
-              </button>
-            </div>
-          </div>
-        `).join('')}
+          `;
+        }).join('')}
       </div>
     `;
   }
@@ -1289,22 +1394,20 @@ async function topupDriver(id, bal) {
   alert('Deposit kerja mitra berhasil ditambah Rp 50.000!'); renderWalletOrPromoTab();
 }
 
-// =========================================================================
-// TAB 4: AKUN, KONTAK DARURAT & SOP PERLINDUNGAN DOPEN
-// =========================================================================
 async function renderProfileTab() {
   const st = window.DOPEN_STATE;
   const p = st.profile;
 
   if (p.role !== 'admin') {
+    const tier = p.role === 'driver' ? getDriverTierBadge(p.total_trips, p.avg_rating) : null;
     document.getElementById('rolePanel').innerHTML = `
       <div class="text-center py-2 mb-3">
         <div class="w-14 h-14 bg-dopen text-white text-xl font-extrabold rounded-full flex items-center justify-center mx-auto mb-2">${p.full_name.charAt(0).toUpperCase()}</div>
         <h3 class="font-bold text-base text-slate-800">${p.full_name}</h3>
         <p class="text-xs text-slate-500 uppercase font-semibold">${p.role} • ${p.phone || '-'}</p>
+        ${tier ? `<div class="mt-1 inline-block px-3 py-0.5 rounded-full bg-blue-50 text-dopen border border-blue-200 text-[11px] font-bold">${DOPEN_ICONS.shield} ${tier.tierName} (${tier.pct}% Kepuasan)</div>` : ''}
       </div>
 
-      <!-- Kontak Darurat Keluarga -->
       <div class="bg-blue-50/70 border border-blue-200 rounded-2xl p-3 mb-3 text-xs space-y-2">
         <div class="font-bold text-dopen">${DOPEN_ICONS.shield} Nomor Kontak Darurat (Keluarga)</div>
         <div class="flex gap-2">
@@ -1313,12 +1416,11 @@ async function renderProfileTab() {
         </div>
       </div>
 
-      <!-- Ringkasan Perlindungan & SOP Dopen -->
       <div class="bg-slate-50 border border-slate-200 rounded-2xl p-3 mb-4 text-[11px] text-slate-600 space-y-1.5">
-        <div class="font-bold text-slate-800 text-xs">Standar Perlindungan & Keamanan Dopen:</div>
+        <div class="font-bold text-slate-800 text-xs">Standar Perlindungan & Jalur Sanggahan Dopen:</div>
         <div>• <strong>Perlindungan Pelanggan:</strong> Garansi penggantian kerusakan paket hingga Rp 250.000 & foto bukti serah-terima.</div>
         <div>• <strong>Perlindungan Mitra Rider:</strong> Jaminan kecelakaan kerja BPJS Ketenagakerjaan BPU, batas talangan tunai Rp 100rb, & proteksi order fiktif.</div>
-        <div>• <strong>Jejak Digital Resmi:</strong> Seluruh koordinat GPS & riwayat transaksi tercatat permanen untuk keperluan penyelidikan pihak berwenang.</div>
+        <div>• <strong>Jalur Komplain & Sanggahan:</strong> Mitra dapat menyanggah penilaian tidak adil atau kendala lapangan dengan mengirim <strong>Kode Order</strong> ke WhatsApp Posko Admin Dopen.</div>
       </div>
 
       <button onclick="logoutUser()" class="w-full bg-slate-100 text-slate-700 font-bold py-3 rounded-xl border border-slate-200 text-xs">Keluar dari Akun Dopen</button>
@@ -1361,9 +1463,6 @@ async function createNewZone() {
   alert(`Wilayah ${name} resmi dibuka!`); renderProfileTab();
 }
 
-// =========================================================================
-// FUNGSI PENDUKUNG MERCHANT
-// =========================================================================
 async function renderMerchantOrders() {
   const st = window.DOPEN_STATE;
   const panel = document.getElementById('rolePanel');

@@ -1,4 +1,4 @@
-// app.js - Dopen v1.3 (Sistem Jempol Kepuasan, Lencana Keunggulan & Tier Mitra - Tanpa Bintang)
+// app.js - Dopen v1.4 (No Header, Info Saldo di Menu, Font Besar, Dominan Biru & Efek Emas)
 let isRegisterMode = false;
 let gpsInterval = null;
 let wakeLock = null;
@@ -13,23 +13,65 @@ let selectedPraiseStatus = 'puas';
 let selectedBadges = [];
 
 const DOPEN_ICONS = {
-  motor: `<svg class="w-5 h-5 mx-auto" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18.5" cy="17.5" r="3.5"/><circle cx="5.5" cy="17.5" r="3.5"/><circle cx="15" cy="5" r="1"/><path d="M12 17.5V14l-3-3 4-3 2 3h2"/></svg>`,
-  mobil: `<svg class="w-5 h-5 mx-auto" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 17h2c.6 0 1-.4 1-1v-3c0-.9-.7-1.7-1.5-1.9C18.7 10.6 16 10 16 10s-1.3-1.4-2.2-2.3c-.5-.4-1.1-.7-1.8-.7H5c-.6 0-1.1.4-1.4.9l-1.4 2.9A3.7 3.7 0 0 0 2 12v4c0 .6.4 1 1 1h2"/><circle cx="7" cy="17" r="2"/><path d="M9 17h6"/><circle cx="17" cy="17" r="2"/></svg>`,
-  barang: `<svg class="w-5 h-5 mx-auto" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/></svg>`,
-  pasar: `<svg class="w-5 h-5 mx-auto" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m2 7 4.41-4.41A2 2 0 0 1 7.83 2h8.34a2 2 0 0 1 1.42.59L22 7"/><path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/><path d="M15 22v-4a2 2 0 0 0-2-2h-2a2 2 0 0 0-2 2v4"/><path d="M2 7h20"/><path d="M22 7v3a2 2 0 0 1-2 2a2.7 2.7 0 0 1-1.59-.63.7.7 0 0 0-.82 0A2.7 2.7 0 0 1 16 12a2.7 2.7 0 0 1-1.59-.63.7.7 0 0 0-.82 0A2.7 2.7 0 0 1 12 12a2.7 2.7 0 0 1-1.59-.63.7.7 0 0 0-.82 0A2.7 2.7 0 0 1 8 12a2.7 2.7 0 0 1-1.59-.63.7.7 0 0 0-.82 0A2.7 2.7 0 0 1 4 12a2 2 0 0 1-2-2V7"/></svg>`,
-  galon: `<svg class="w-5 h-5 mx-auto" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 2h6"/><path d="M10 2v3l-3 3v12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2V8l-3-3V2"/><path d="M7 13h10"/></svg>`,
-  camera: `<svg class="w-4 h-4 inline mr-1 -mt-0.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/></svg>`,
-  shield: `<svg class="w-4 h-4 inline mr-1 -mt-0.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>`,
+  motor: `<svg class="w-7 h-7 mx-auto" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18.5" cy="17.5" r="3.5"/><circle cx="5.5" cy="17.5" r="3.5"/><circle cx="15" cy="5" r="1"/><path d="M12 17.5V14l-3-3 4-3 2 3h2"/></svg>`,
+  mobil: `<svg class="w-7 h-7 mx-auto" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 17h2c.6 0 1-.4 1-1v-3c0-.9-.7-1.7-1.5-1.9C18.7 10.6 16 10 16 10s-1.3-1.4-2.2-2.3c-.5-.4-1.1-.7-1.8-.7H5c-.6 0-1.1.4-1.4.9l-1.4 2.9A3.7 3.7 0 0 0 2 12v4c0 .6.4 1 1 1h2"/><circle cx="7" cy="17" r="2"/><path d="M9 17h6"/><circle cx="17" cy="17" r="2"/></svg>`,
+  barang: `<svg class="w-7 h-7 mx-auto" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/></svg>`,
+  pasar: `<svg class="w-7 h-7 mx-auto" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m2 7 4.41-4.41A2 2 0 0 1 7.83 2h8.34a2 2 0 0 1 1.42.59L22 7"/><path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/><path d="M15 22v-4a2 2 0 0 0-2-2h-2a2 2 0 0 0-2 2v4"/><path d="M2 7h20"/><path d="M22 7v3a2 2 0 0 1-2 2a2.7 2.7 0 0 1-1.59-.63.7.7 0 0 0-.82 0A2.7 2.7 0 0 1 16 12a2.7 2.7 0 0 1-1.59-.63.7.7 0 0 0-.82 0A2.7 2.7 0 0 1 12 12a2.7 2.7 0 0 1-1.59-.63.7.7 0 0 0-.82 0A2.7 2.7 0 0 1 8 12a2.7 2.7 0 0 1-1.59-.63.7.7 0 0 0-.82 0A2.7 2.7 0 0 1 4 12a2 2 0 0 1-2-2V7"/></svg>`,
+  galon: `<svg class="w-7 h-7 mx-auto" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 2h6"/><path d="M10 2v3l-3 3v12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2V8l-3-3V2"/><path d="M7 13h10"/></svg>`,
+  camera: `<svg class="w-5 h-5 inline mr-1 -mt-0.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/></svg>`,
+  shield: `<svg class="w-4 h-4 inline mr-1 -mt-0.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>`,
   share: `<svg class="w-4 h-4 inline mr-1 -mt-0.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>`,
-  thumbUp: `<svg class="w-4 h-4 inline mr-1 -mt-0.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M7 10v12"/><path d="M15 5.88 14 10h5.83a2 2 0 0 1 1.92 2.56l-2.33 8A2 2 0 0 1 17.5 22H4a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2h2.76a2 2 0 0 0 1.79-1.11L12 2h0a3.13 3.13 0 0 1 3 3.88Z"/></svg>`,
-  thumbDown: `<svg class="w-4 h-4 inline mr-1 -mt-0.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 14V2"/><path d="M9 18.12 10 14H4.17a2 2 0 0 1-1.92-2.56l2.33-8A2 2 0 0 1 6.5 2H20a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-2.76a2 2 0 0 0-1.79 1.11L12 22h0a3.13 3.13 0 0 1-3-3.88Z"/></svg>`,
-  navHome: `<svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>`,
-  navHistory: `<svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect width="8" height="4" x="8" y="2" rx="1" ry="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="M12 11h4"/><path d="M12 16h4"/><path d="M8 11h.01"/><path d="M8 16h.01"/></svg>`,
-  navWallet: `<svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1"/><path d="M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4"/></svg>`,
-  navProfile: `<svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>`,
+  thumbUp: `<svg class="w-5 h-5 inline mr-1 -mt-0.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M7 10v12"/><path d="M15 5.88 14 10h5.83a2 2 0 0 1 1.92 2.56l-2.33 8A2 2 0 0 1 17.5 22H4a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2h2.76a2 2 0 0 0 1.79-1.11L12 2h0a3.13 3.13 0 0 1 3 3.88Z"/></svg>`,
+  thumbDown: `<svg class="w-5 h-5 inline mr-1 -mt-0.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 14V2"/><path d="M9 18.12 10 14H4.17a2 2 0 0 1-1.92-2.56l2.33-8A2 2 0 0 1 6.5 2H20a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-2.76a2 2 0 0 0-1.79 1.11L12 22h0a3.13 3.13 0 0 1-3-3.88Z"/></svg>`,
+  navHome: `<svg class="w-6 h-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>`,
+  navHistory: `<svg class="w-6 h-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect width="8" height="4" x="8" y="2" rx="1" ry="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="M12 11h4"/><path d="M12 16h4"/><path d="M8 11h.01"/><path d="M8 16h.01"/></svg>`,
+  navWallet: `<svg class="w-6 h-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1"/><path d="M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4"/></svg>`,
+  navProfile: `<svg class="w-6 h-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>`,
   qris: `<svg class="w-5 h-5 inline mr-1 -mt-0.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect width="5" height="5" x="3" y="3" rx="1"/><rect width="5" height="5" x="16" y="3" rx="1"/><rect width="5" height="5" x="3" y="16" rx="1"/><path d="M21 16h-3a2 2 0 0 0-2 2v3"/><path d="M21 21v.01"/><path d="M12 7v3a2 2 0 0 1-2 2H7"/><path d="M3 12h.01"/><path d="M12 3h.01"/><path d="M12 16v.01"/><path d="M16 12h1"/><path d="M21 12v.01"/><path d="M12 21v-1"/></svg>`,
   bell: `<svg class="w-4 h-4 inline mr-1 -mt-0.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>`
 };
+
+// Kartu Identitas, Saldo & Wilayah yang Menyatu di Dalam Menu (Pengganti Header)
+function renderEmbeddedUserStrip() {
+  const st = window.DOPEN_STATE;
+  const p = st.profile;
+  if (!p) return '';
+  const roleLabel = p.role === 'merchant' ? 'MITRA UMKM' : p.role.toUpperCase();
+  const zoneOptions = (st.allZones || []).map(z =>
+    `<option value="${z.id}" ${st.activeZone?.id === z.id ? 'selected' : ''}>${z.zone_name}</option>`
+  ).join('');
+
+  return `
+    <div class="bg-dopen-hero text-white rounded-2xl p-3.5 mb-4 border-2 border-amber-400 shadow-md">
+      <div class="flex justify-between items-center">
+        <div class="flex items-center gap-2.5">
+          <div class="w-10 h-10 rounded-xl bg-white text-dopen border-2 border-amber-400 font-black flex items-center justify-center text-lg shrink-0">
+            ${p.full_name.charAt(0).toUpperCase()}
+          </div>
+          <div>
+            <div class="font-extrabold text-sm leading-tight">${p.full_name}</div>
+            <span class="inline-block mt-0.5 px-2 py-0.5 rounded-md bg-amber-400 text-slate-900 font-extrabold text-[10px] tracking-wide">
+              ${roleLabel}
+            </span>
+          </div>
+        </div>
+        <div class="text-right">
+          <div class="text-[11px] text-amber-200 font-semibold">Saldo Dopen</div>
+          <div class="text-base font-black text-white">Rp ${Number(p.wallet_balance).toLocaleString('id-ID')}</div>
+        </div>
+      </div>
+
+      ${p.role === 'customer' ? `
+        <div class="mt-2.5 pt-2 border-t border-blue-400/40 flex justify-between items-center text-xs">
+          <span class="text-blue-100 font-medium">Wilayah Layanan:</span>
+          <select onchange="changeCustomerZone(this.value)" class="bg-white/15 text-amber-300 font-extrabold px-2.5 py-1 rounded-lg border border-amber-400/60 text-xs focus:outline-none">
+            ${zoneOptions || '<option>Kota Kupang</option>'}
+          </select>
+        </div>
+      ` : ''}
+    </div>
+  `;
+}
 
 function getDriverTierBadge(trips, ratingScore) {
   const t = Number(trips) || 0;
@@ -96,10 +138,10 @@ function toggleDesktopSidebar() {
 function toggleAuthMode() {
   isRegisterMode = !isRegisterMode;
   document.getElementById('registerFields').classList.toggle('hidden', !isRegisterMode);
-  document.getElementById('authTitle').innerText = isRegisterMode ? 'Daftar Akun Dopen' : 'Selamat Datang di Dopen';
-  document.getElementById('btnSubmitAuth').innerText = isRegisterMode ? 'Daftar Sekarang' : 'Masuk Sekarang';
+  document.getElementById('authTitle').innerText = isRegisterMode ? 'Daftar Akun Baru' : 'Masuk Akun';
+  document.getElementById('btnSubmitAuth').innerText = isRegisterMode ? 'Daftar Sekarang' : 'Masuk';
   document.getElementById('toggleText').innerText = isRegisterMode ? 'Sudah punya akun?' : 'Belum punya akun?';
-  document.getElementById('toggleBtn').innerText = isRegisterMode ? 'Masuk di sini' : 'Daftar di sini';
+  document.getElementById('toggleBtn').innerText = isRegisterMode ? 'Masuk' : 'Daftar Baru';
   document.getElementById('authMessage').classList.add('hidden');
 }
 
@@ -150,7 +192,7 @@ async function handleAuth() {
     }
   } finally {
     btn.disabled = false;
-    btn.innerText = isRegisterMode ? 'Daftar Sekarang' : 'Masuk Sekarang';
+    btn.innerText = isRegisterMode ? 'Daftar Sekarang' : 'Masuk';
   }
 }
 
@@ -164,15 +206,7 @@ async function refreshProfile() {
   const st = window.DOPEN_STATE;
   if (!st.user) return;
   const { data: profile } = await window.sb.from('profiles').select('*').eq('id', st.user.id).single();
-  if (profile) {
-    st.profile = profile;
-    document.getElementById('userNameDisplay').innerText = profile.full_name;
-    const roleLabel = profile.role === 'merchant' ? 'MITRA PASAR / UMKM' : profile.role;
-    document.getElementById('userRoleBadge').innerText = roleLabel;
-    const walletEl = document.getElementById('userWalletDisplay');
-    walletEl.className = 'text-dopen font-bold';
-    walletEl.innerText = 'Rp ' + Number(profile.wallet_balance).toLocaleString('id-ID');
-  }
+  if (profile) st.profile = profile;
 }
 
 async function checkSession() {
@@ -199,6 +233,9 @@ async function checkSession() {
   subscribeRealtime();
 }
 
+// =========================================================================
+// NAVIGASI BAWAH & SIDEBAR BESAR DENGAN EFEK EMAS
+// =========================================================================
 function renderNavigation() {
   const role = window.DOPEN_STATE.profile?.role || 'customer';
   const nav = document.getElementById('bottomNav');
@@ -208,34 +245,34 @@ function renderNavigation() {
     { id: 'home', icon: DOPEN_ICONS.navHome, label: 'Radar' },
     { id: 'history', icon: DOPEN_ICONS.navHistory, label: 'Riwayat' },
     { id: 'wallet', icon: DOPEN_ICONS.navWallet, label: 'Dompet' },
-    { id: 'profile', icon: DOPEN_ICONS.navProfile, label: 'Akun & SOP' }
+    { id: 'profile', icon: DOPEN_ICONS.navProfile, label: 'Akun' }
   ] : role === 'merchant' ? [
     { id: 'home', icon: DOPEN_ICONS.pasar, label: 'Pesanan' },
     { id: 'history', icon: DOPEN_ICONS.navHistory, label: 'Dagangan' },
-    { id: 'wallet', icon: DOPEN_ICONS.navWallet, label: 'Lapak Saya' },
-    { id: 'profile', icon: DOPEN_ICONS.navProfile, label: 'Akun & SOP' }
+    { id: 'wallet', icon: DOPEN_ICONS.navWallet, label: 'Lapak' },
+    { id: 'profile', icon: DOPEN_ICONS.navProfile, label: 'Akun' }
   ] : role === 'admin' ? [
-    { id: 'home', icon: DOPEN_ICONS.navHome, label: 'Pantau Live' },
-    { id: 'history', icon: DOPEN_ICONS.navHistory, label: 'Audit & Order' },
-    { id: 'wallet', icon: DOPEN_ICONS.navWallet, label: 'Dopen Kit & Mitra' },
-    { id: 'profile', icon: DOPEN_ICONS.navProfile, label: 'Wilayah & Promo' }
+    { id: 'home', icon: DOPEN_ICONS.navHome, label: 'Pantau' },
+    { id: 'history', icon: DOPEN_ICONS.navHistory, label: 'Audit' },
+    { id: 'wallet', icon: DOPEN_ICONS.navWallet, label: 'Mitra' },
+    { id: 'profile', icon: DOPEN_ICONS.navProfile, label: 'Wilayah' }
   ] : [
     { id: 'home', icon: DOPEN_ICONS.navHome, label: 'Pesan' },
     { id: 'history', icon: DOPEN_ICONS.navHistory, label: 'Aktivitas' },
     { id: 'wallet', icon: DOPEN_ICONS.navWallet, label: 'Promo' },
-    { id: 'profile', icon: DOPEN_ICONS.navProfile, label: 'Akun & Aman' }
+    { id: 'profile', icon: DOPEN_ICONS.navProfile, label: 'Akun' }
   ];
 
   nav.innerHTML = menus.map(m => `
-    <button onclick="switchTab('${m.id}')" id="nav-${m.id}" class="flex-1 py-2.5 flex flex-col items-center justify-center text-xs transition text-slate-400">
-      <div class="mb-0.5">${m.icon}</div>
-      <span class="font-semibold text-[11px]">${m.label}</span>
+    <button onclick="switchTab('${m.id}')" id="nav-${m.id}" class="flex-1 py-3 flex flex-col items-center justify-center transition text-slate-400 border-t-4 border-transparent">
+      <div class="mb-1">${m.icon}</div>
+      <span class="font-extrabold text-xs tracking-wide">${m.label}</span>
     </button>
   `).join('');
 
   if (desktopNav) {
     desktopNav.innerHTML = menus.map(m => `
-      <button onclick="switchTab('${m.id}')" id="dnav-${m.id}" class="w-full px-3 py-2.5 rounded-xl flex items-center gap-3 text-xs font-semibold transition text-slate-600 hover:bg-slate-50">
+      <button onclick="switchTab('${m.id}')" id="dnav-${m.id}" class="w-full px-4 py-3.5 rounded-2xl flex items-center gap-3.5 text-sm font-bold transition text-blue-100 hover:bg-white/10 border-2 border-transparent">
         ${m.icon}
         <span>${m.label}</span>
       </button>
@@ -252,13 +289,18 @@ function switchTab(tabId) {
     const el = document.getElementById(`nav-${id}`);
     if (el) {
       el.classList.toggle('text-dopen', id === tabId);
+      el.classList.toggle('bg-blue-50/70', id === tabId);
+      el.classList.toggle('border-amber-400', id === tabId);
       el.classList.toggle('text-slate-400', id !== tabId);
+      el.classList.toggle('border-transparent', id !== tabId);
     }
     const del = document.getElementById(`dnav-${id}`);
     if (del) {
-      del.classList.toggle('bg-blue-50', id === tabId);
+      del.classList.toggle('bg-white', id === tabId);
       del.classList.toggle('text-dopen', id === tabId);
-      del.classList.toggle('text-slate-600', id !== tabId);
+      del.classList.toggle('border-amber-400', id === tabId);
+      del.classList.toggle('text-blue-100', id !== tabId);
+      del.classList.toggle('border-transparent', id !== tabId);
     }
   });
 
@@ -303,7 +345,7 @@ function subscribeRealtime() {
 }
 
 // =========================================================================
-// TAB 1: HOME
+// TAB 1: HOME (5 MENU BESAR BERBINGKAI EMAS)
 // =========================================================================
 async function renderHomeTab() {
   const st = window.DOPEN_STATE;
@@ -344,7 +386,6 @@ function changeCustomerZone(zoneId) {
   const found = (st.allZones || []).find(z => z.id === zoneId);
   if (found) {
     st.activeZone = found;
-    document.getElementById('headerZoneBadge').innerText = found.zone_name;
     st.pickupCoords = { lat: Number(found.center_lat), lng: Number(found.center_lng) };
     if (dopenMap) {
       dopenMap.setView([st.pickupCoords.lat, st.pickupCoords.lng], 14);
@@ -357,38 +398,34 @@ function changeCustomerZone(zoneId) {
 async function renderCustomerForm() {
   const st = window.DOPEN_STATE;
   const panel = document.getElementById('rolePanel');
-  const zoneOptions = (st.allZones || []).map(z =>
-    `<option value="${z.id}" ${st.activeZone?.id === z.id ? 'selected' : ''}>${z.zone_name}</option>`
-  ).join('');
 
   panel.innerHTML = `
-    <div class="flex justify-between items-center mb-3">
-      <h3 class="font-bold text-sm text-slate-800">Layanan Dopen</h3>
-      <select onchange="changeCustomerZone(this.value)" class="text-[11px] bg-blue-50 text-dopen px-2.5 py-1 rounded-full font-bold border border-blue-100 focus:outline-none">
-        ${zoneOptions || '<option>Kota Kupang</option>'}
-      </select>
-    </div>
+    ${renderEmbeddedUserStrip()}
 
-    <div class="grid grid-cols-5 gap-1 mb-3">
-      <button onclick="selectService('ojek_motor')" class="p-1.5 rounded-xl text-center border-2 transition ${st.selectedService === 'ojek_motor' ? 'border-dopen bg-blue-50 text-dopen' : 'border-slate-200 bg-white text-slate-500'}">
+    <!-- 5 MENU LAYANAN BESAR DENGAN EFEK EMAS -->
+    <div class="grid grid-cols-3 gap-2.5 mb-4">
+      <button onclick="selectService('ojek_motor')" class="p-3 rounded-2xl text-center border-2 transition ${st.selectedService === 'ojek_motor' ? 'gold-active text-dopen' : 'border-slate-200 bg-white text-slate-600 hover:border-amber-300'}">
         ${DOPEN_ICONS.motor}
-        <div class="text-[9px] font-bold mt-1">Motor</div>
+        <div class="text-xs font-extrabold mt-1.5">Motor</div>
       </button>
-      <button onclick="selectService('mobil')" class="p-1.5 rounded-xl text-center border-2 transition ${st.selectedService === 'mobil' ? 'border-dopen bg-blue-50 text-dopen' : 'border-slate-200 bg-white text-slate-500'}">
+      <button onclick="selectService('mobil')" class="p-3 rounded-2xl text-center border-2 transition ${st.selectedService === 'mobil' ? 'gold-active text-dopen' : 'border-slate-200 bg-white text-slate-600 hover:border-amber-300'}">
         ${DOPEN_ICONS.mobil}
-        <div class="text-[9px] font-bold mt-1">Mobil</div>
+        <div class="text-xs font-extrabold mt-1.5">Mobil</div>
       </button>
-      <button onclick="selectService('kurir_barang')" class="p-1.5 rounded-xl text-center border-2 transition ${st.selectedService === 'kurir_barang' ? 'border-dopen bg-blue-50 text-dopen' : 'border-slate-200 bg-white text-slate-500'}">
+      <button onclick="selectService('kurir_barang')" class="p-3 rounded-2xl text-center border-2 transition ${st.selectedService === 'kurir_barang' ? 'gold-active text-dopen' : 'border-slate-200 bg-white text-slate-600 hover:border-amber-300'}">
         ${DOPEN_ICONS.barang}
-        <div class="text-[9px] font-bold mt-1">Kurir</div>
+        <div class="text-xs font-extrabold mt-1.5">Kurir</div>
       </button>
-      <button onclick="selectService('dopen_food')" class="p-1.5 rounded-xl text-center border-2 transition ${st.selectedService === 'dopen_food' ? 'border-dopen bg-blue-50 text-dopen' : 'border-slate-200 bg-white text-slate-500'}">
+      <button onclick="selectService('dopen_food')" class="p-3 rounded-2xl text-center border-2 transition ${st.selectedService === 'dopen_food' ? 'gold-active text-dopen' : 'border-slate-200 bg-white text-slate-600 hover:border-amber-300'}">
         ${DOPEN_ICONS.pasar}
-        <div class="text-[9px] font-bold mt-1">Pasar</div>
+        <div class="text-xs font-extrabold mt-1.5">Pasar & UMKM</div>
       </button>
-      <button onclick="selectService('isi_galon')" class="p-1.5 rounded-xl text-center border-2 transition ${st.selectedService === 'isi_galon' ? 'border-dopen bg-blue-50 text-dopen' : 'border-slate-200 bg-white text-slate-500'}">
-        ${DOPEN_ICONS.galon}
-        <div class="text-[9px] font-bold mt-1">Galon PP</div>
+      <button onclick="selectService('isi_galon')" class="col-span-2 p-3 rounded-2xl text-center border-2 transition flex items-center justify-center gap-2.5 ${st.selectedService === 'isi_galon' ? 'gold-active text-dopen' : 'border-slate-200 bg-white text-slate-600 hover:border-amber-300'}">
+        <div class="shrink-0">${DOPEN_ICONS.galon}</div>
+        <div class="text-left">
+          <div class="text-xs font-extrabold leading-tight">Isi Galon PP</div>
+          <div class="text-[10px] text-amber-600 font-bold">Ambil & Antar</div>
+        </div>
       </button>
     </div>
 
@@ -415,56 +452,44 @@ function renderDopenGalonForm() {
   const grandTotal = totalDeliveryFee + refillEstimate;
 
   area.innerHTML = `
-    <div class="bg-blue-50/70 border border-blue-200 rounded-2xl p-3 mb-3 text-xs space-y-3">
-      <div>
-        <div class="font-bold text-dopen">Isi Ulang Air Galon (Pulang-Pergi)</div>
-        <div class="text-[11px] text-slate-600">Ambil galon kosong → Isi di depot → Antar kembali</div>
-      </div>
+    <div class="bg-blue-50/70 border-2 border-amber-300 rounded-2xl p-3.5 mb-3 text-sm space-y-3">
+      <div class="font-extrabold text-dopen">Isi Galon Pulang-Pergi</div>
 
-      <div class="bg-white p-2.5 rounded-xl border border-slate-200 flex justify-between items-center">
-        <div>
-          <div class="font-bold text-slate-800">Jumlah Galon Kosong</div>
-          <div class="text-[10px] text-slate-500">Maks. 3 galon per pengantaran</div>
-        </div>
+      <div class="bg-white p-3 rounded-xl border border-slate-200 flex justify-between items-center">
+        <span class="font-bold text-slate-800">Jumlah Galon</span>
         <div class="flex items-center gap-3">
-          <button onclick="updateGallonQty(-1)" class="w-7 h-7 rounded-lg bg-slate-200 font-extrabold text-slate-700">-</button>
-          <span class="font-extrabold text-sm text-dopen">${gallonQty}</span>
-          <button onclick="updateGallonQty(1)" class="w-7 h-7 rounded-lg bg-dopen text-white font-extrabold">+</button>
+          <button onclick="updateGallonQty(-1)" class="w-8 h-8 rounded-xl bg-slate-200 font-black text-base">-</button>
+          <span class="font-black text-lg text-dopen">${gallonQty}</span>
+          <button onclick="updateGallonQty(1)" class="w-8 h-8 rounded-xl bg-dopen text-white font-black text-base border border-amber-400">+</button>
         </div>
       </div>
 
-      <div class="space-y-1.5">
-        <label class="block font-bold text-slate-700">Pilihan Depot Air Isi Ulang:</label>
-        <div class="grid grid-cols-2 gap-1.5">
-          <button onclick="gallonDepotMode='nearest'; renderDopenGalonForm();" class="py-2 px-2 rounded-xl border font-bold text-[11px] ${gallonDepotMode === 'nearest' ? 'bg-dopen text-white border-dopen' : 'bg-white text-slate-600 border-slate-200'}">
-            Depot Terdekat
-          </button>
-          <button onclick="gallonDepotMode='custom'; renderDopenGalonForm();" class="py-2 px-2 rounded-xl border font-bold text-[11px] ${gallonDepotMode === 'custom' ? 'bg-dopen text-white border-dopen' : 'bg-white text-slate-600 border-slate-200'}">
-            Depot Langganan
-          </button>
-        </div>
-        ${gallonDepotMode === 'custom' ? `<input id="customDepotInput" type="text" placeholder="Ketik nama & alamat depot langganan..." class="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl mt-1" />` : ''}
+      <div class="grid grid-cols-2 gap-2">
+        <button onclick="gallonDepotMode='nearest'; renderDopenGalonForm();" class="py-2.5 px-2 rounded-xl border-2 font-bold text-xs ${gallonDepotMode === 'nearest' ? 'bg-dopen text-white border-amber-400' : 'bg-white text-slate-600 border-slate-200'}">
+          Depot Terdekat
+        </button>
+        <button onclick="gallonDepotMode='custom'; renderDopenGalonForm();" class="py-2.5 px-2 rounded-xl border-2 font-bold text-xs ${gallonDepotMode === 'custom' ? 'bg-dopen text-white border-amber-400' : 'bg-white text-slate-600 border-slate-200'}">
+          Depot Langganan
+        </button>
       </div>
+      ${gallonDepotMode === 'custom' ? `<input id="customDepotInput" type="text" placeholder="Nama & alamat depot..." class="w-full px-3.5 py-2.5 bg-white border border-slate-200 rounded-xl text-sm" />` : ''}
 
-      <div>
-        <label class="block font-bold text-slate-700 mb-1">Alamat Rumah Jemput & Antar Kembali:</label>
-        <input id="gallonHomeAddr" type="text" value="Rumah Saya (${st.pickupCoords.lat.toFixed(4)}, ${st.pickupCoords.lng.toFixed(4)})" class="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl" />
-      </div>
+      <input id="gallonHomeAddr" type="text" value="Rumah Saya (${st.pickupCoords.lat.toFixed(4)}, ${st.pickupCoords.lng.toFixed(4)})" class="w-full px-3.5 py-2.5 bg-white border border-slate-200 rounded-xl text-sm" />
     </div>
 
-    <div class="bg-slate-50 border border-slate-200 rounded-2xl p-3 mb-3 text-xs space-y-1">
-      <div class="flex justify-between"><span class="text-slate-500">Ongkir Pulang-Pergi (${gallonQty} galon):</span><strong>Rp ${totalDeliveryFee.toLocaleString('id-ID')}</strong></div>
-      <div class="flex justify-between"><span class="text-slate-500">Est. Isi Ulang Air (${gallonQty} x Rp 6.000):</span><strong>Rp ${refillEstimate.toLocaleString('id-ID')}</strong></div>
-      <div class="flex justify-between text-sm font-extrabold text-dopen border-t border-slate-200 pt-1.5"><span>Total Bayar:</span><span>Rp ${grandTotal.toLocaleString('id-ID')}</span></div>
+    <div class="bg-slate-50 border border-slate-200 rounded-2xl p-3.5 mb-3 text-sm space-y-1.5">
+      <div class="flex justify-between"><span class="text-slate-500">Ongkir PP (${gallonQty} galon)</span><strong>Rp ${totalDeliveryFee.toLocaleString('id-ID')}</strong></div>
+      <div class="flex justify-between"><span class="text-slate-500">Est. Isi Air</span><strong>Rp ${refillEstimate.toLocaleString('id-ID')}</strong></div>
+      <div class="flex justify-between text-base font-black text-dopen border-t border-slate-200 pt-2"><span>Total Bayar</span><span>Rp ${grandTotal.toLocaleString('id-ID')}</span></div>
 
-      <select id="paymentMethodSelect" class="w-full mt-2 px-3 py-2 border border-slate-200 rounded-xl text-xs bg-white font-semibold text-slate-700">
-        <option value="cash">Tunai (Serahkan saat driver ambil galon kosong)</option>
+      <select id="paymentMethodSelect" class="w-full mt-2 px-3.5 py-2.5 border border-slate-200 rounded-xl text-sm bg-white font-bold text-slate-700">
+        <option value="cash">Tunai</option>
         <option value="qris">QRIS Dopen</option>
       </select>
     </div>
 
-    <button onclick="submitGallonOrder(${totalDeliveryFee}, ${refillEstimate})" class="w-full bg-dopen hover:bg-blue-700 text-white font-bold py-3 rounded-xl shadow-md text-sm">
-      Pesan Dopen Galon Sekarang
+    <button onclick="submitGallonOrder(${totalDeliveryFee}, ${refillEstimate})" class="w-full bg-dopen hover:bg-blue-700 text-white font-extrabold py-3.5 rounded-2xl border-2 border-amber-400 shadow-lg text-base">
+      Pesan Galon Sekarang
     </button>
   `;
 }
@@ -474,7 +499,7 @@ async function submitGallonOrder(deliveryFee, refillEstimate) {
   const homeAddr = document.getElementById('gallonHomeAddr').value.trim();
   const depotName = gallonDepotMode === 'custom'
     ? (document.getElementById('customDepotInput')?.value.trim() || 'Depot Air Langganan')
-    : 'Depot Air Isi Ulang Higienis Terdekat';
+    : 'Depot Air Terdekat';
 
   const commPct = st.activeZone ? Number(st.activeZone.commission_pct) : 15;
   const platformFee = Math.round((deliveryFee * commPct) / 100);
@@ -487,13 +512,13 @@ async function submitGallonOrder(deliveryFee, refillEstimate) {
     zone_id: st.activeZone.id,
     service_type: 'isi_galon',
     gallon_count: gallonQty,
-    pickup_address: `${homeAddr} (Jemput ${gallonQty} Galon Kosong)`,
+    pickup_address: `${homeAddr} (${gallonQty} Galon Kosong)`,
     pickup_lat: st.pickupCoords.lat,
     pickup_lng: st.pickupCoords.lng,
-    dropoff_address: `${depotName} → Kembali ke ${homeAddr}`,
+    dropoff_address: `${depotName} → ${homeAddr}`,
     dropoff_lat: st.pickupCoords.lat,
     dropoff_lng: st.pickupCoords.lng,
-    item_description: `Isi Ulang ${gallonQty} Galon PP di ${depotName} (Est. Isi Air: Rp ${refillEstimate.toLocaleString('id-ID')})`,
+    item_description: `Isi ${gallonQty} Galon PP di ${depotName}`,
     distance_km: 2.0,
     shopping_budget: refillEstimate,
     gross_fare: deliveryFee,
@@ -505,7 +530,7 @@ async function submitGallonOrder(deliveryFee, refillEstimate) {
     status: 'searching'
   }]).select().single();
 
-  if (error) alert('Gagal pesan galon: ' + error.message);
+  if (error) alert('Gagal pesan: ' + error.message);
   else { st.activeOrder = data; renderCustomerActiveOrder(); }
 }
 
@@ -513,56 +538,58 @@ function renderTransportAndCourierArea() {
   const st = window.DOPEN_STATE;
   const area = document.getElementById('serviceDynamicArea');
   area.innerHTML = `
-    <div class="space-y-2 mb-3 relative">
+    <div class="space-y-2.5 mb-3 relative">
       <div class="flex gap-2 items-center">
-        <span class="w-6 h-6 rounded-full bg-dopen text-white text-[11px] font-extrabold flex items-center justify-center shrink-0">J</span>
-        <input id="pickupText" oninput="searchLocation(this.value, 'pickup')" type="text" placeholder="Ketik lokasi jemput..." class="w-full px-3 py-2 border border-slate-200 rounded-xl text-xs focus:outline-none focus:border-dopen" />
-        <button onclick="mapClickMode='pickup'; alert('Klik titik jemput baru di peta!');" class="text-[11px] bg-slate-100 text-slate-700 px-2.5 py-2 rounded-xl font-semibold shrink-0">Peta</button>
+        <span class="w-7 h-7 rounded-full bg-dopen text-white border border-amber-400 text-xs font-black flex items-center justify-center shrink-0">J</span>
+        <input id="pickupText" oninput="searchLocation(this.value, 'pickup')" type="text" placeholder="Lokasi jemput..." class="w-full px-3.5 py-2.5 border-2 border-slate-200 focus:border-amber-500 rounded-xl text-sm focus:outline-none" />
+        <button onclick="mapClickMode='pickup'; alert('Klik titik jemput di peta!');" class="text-xs bg-slate-100 text-slate-700 px-3 py-2.5 rounded-xl font-bold shrink-0">Peta</button>
       </div>
       <div class="flex gap-2 items-center">
-        <span class="w-6 h-6 rounded-full bg-white text-dopen border-2 border-dopen text-[11px] font-extrabold flex items-center justify-center shrink-0">T</span>
-        <input id="dropoffText" oninput="searchLocation(this.value, 'dropoff')" type="text" placeholder="Ketik tujuan (cth: Lippo Plaza, El Tari)..." class="w-full px-3 py-2 border border-slate-200 rounded-xl text-xs focus:outline-none focus:border-dopen" />
-        <button onclick="mapClickMode='dropoff'; alert('Klik titik tujuan di peta!');" class="text-[11px] bg-blue-50 text-dopen px-2.5 py-2 rounded-xl font-semibold shrink-0">Peta</button>
+        <span class="w-7 h-7 rounded-full bg-white text-dopen border-2 border-amber-500 text-xs font-black flex items-center justify-center shrink-0">T</span>
+        <input id="dropoffText" oninput="searchLocation(this.value, 'dropoff')" type="text" placeholder="Ketik tujuan (cth: Lippo, El Tari)..." class="w-full px-3.5 py-2.5 border-2 border-slate-200 focus:border-amber-500 rounded-xl text-sm focus:outline-none" />
+        <button onclick="mapClickMode='dropoff'; alert('Klik titik tujuan di peta!');" class="text-xs bg-blue-50 text-dopen border border-amber-300 px-3 py-2.5 rounded-xl font-bold shrink-0">Peta</button>
       </div>
-      <div id="addressSuggestions" class="hidden bg-white border border-slate-200 rounded-xl shadow-lg max-h-44 overflow-y-auto z-30"></div>
+      <div id="addressSuggestions" class="hidden bg-white border-2 border-amber-400 rounded-xl shadow-lg max-h-44 overflow-y-auto z-30"></div>
     </div>
 
     ${st.selectedService === 'kurir_barang' ? `
-      <div class="bg-slate-50 border border-slate-200 p-2.5 rounded-xl mb-3 space-y-2">
-        <p class="text-[11px] font-bold text-dopen">Detail Paket Barang (Garansi Perlindungan hingga Rp 250rb)</p>
-        <input id="itemDescInput" type="text" placeholder="Jenis barang (cth: Dokumen, Makanan)" class="w-full px-3 py-1.5 bg-white border border-slate-200 rounded-lg text-xs" />
+      <div class="bg-slate-50 border border-slate-200 p-3 rounded-2xl mb-3 space-y-2">
+        <input id="itemDescInput" type="text" placeholder="Jenis barang..." class="w-full px-3.5 py-2 bg-white border border-slate-200 rounded-xl text-sm" />
         <div class="grid grid-cols-2 gap-2">
-          <input id="recipientNameInput" type="text" placeholder="Nama Penerima" class="w-full px-3 py-1.5 bg-white border border-slate-200 rounded-lg text-xs" />
-          <input id="recipientPhoneInput" type="tel" placeholder="No. HP Penerima" class="w-full px-3 py-1.5 bg-white border border-slate-200 rounded-lg text-xs" />
+          <input id="recipientNameInput" type="text" placeholder="Nama Penerima" class="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-sm" />
+          <input id="recipientPhoneInput" type="tel" placeholder="No. HP Penerima" class="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-sm" />
         </div>
       </div>
     ` : ''}
 
-    <div id="fareSummaryBox" class="${st.distanceKm > 0 ? '' : 'hidden'} bg-slate-50 border border-slate-200 rounded-2xl p-3 mb-3 text-xs">
-      <div class="flex justify-between mb-1"><span class="text-slate-500">Jarak Rute:</span><strong id="distDisplay">${st.distanceKm} km</strong></div>
-      <div class="flex justify-between mb-1"><span class="text-slate-500">Tarif Normal:</span><span id="grossFareDisplay">Rp ${st.grossFare.toLocaleString('id-ID')}</span></div>
-      <div class="flex justify-between text-dopen mb-2"><span>Diskon Promo:</span><span id="discountDisplay">- Rp ${st.discount.toLocaleString('id-ID')}</span></div>
-      <div class="flex justify-between text-sm font-extrabold text-dopen border-t border-slate-200 pt-2"><span>Total Bayar:</span><span id="finalFareDisplay">Rp ${st.finalFare.toLocaleString('id-ID')}</span></div>
+    <div id="fareSummaryBox" class="${st.distanceKm > 0 ? '' : 'hidden'} bg-slate-50 border-2 border-amber-300 rounded-2xl p-3.5 mb-3 text-sm">
+      <div class="flex justify-between mb-1"><span class="text-slate-500">Jarak Rute</span><strong id="distDisplay">${st.distanceKm} km</strong></div>
+      <div class="flex justify-between mb-1"><span class="text-slate-500">Tarif Normal</span><span id="grossFareDisplay">Rp ${st.grossFare.toLocaleString('id-ID')}</span></div>
+      <div class="flex justify-between text-amber-700 font-semibold mb-2"><span>Diskon Promo</span><span id="discountDisplay">- Rp ${st.discount.toLocaleString('id-ID')}</span></div>
+      <div class="flex justify-between text-base font-black text-dopen border-t border-slate-200 pt-2"><span>Total Bayar</span><span id="finalFareDisplay">Rp ${st.finalFare.toLocaleString('id-ID')}</span></div>
 
       <div class="flex gap-2 mt-2.5">
-        <input id="promoInput" type="text" placeholder="Kode promo (DOPENKUPANG)" class="w-full px-3 py-1.5 border border-slate-200 rounded-lg text-xs uppercase bg-white" />
-        <button onclick="applyPromoCode()" class="bg-slate-800 text-white text-xs px-3 py-1.5 rounded-lg font-semibold">Pakai</button>
+        <input id="promoInput" type="text" placeholder="Kode promo..." class="w-full px-3 py-2 border border-slate-200 rounded-xl text-xs uppercase bg-white font-bold" />
+        <button onclick="applyPromoCode()" class="bg-slate-800 text-white text-xs px-3.5 py-2 rounded-xl font-bold">Pakai</button>
       </div>
       <p id="promoMsg" class="hidden"></p>
 
-      <select id="paymentMethodSelect" class="w-full mt-2.5 px-3 py-2 border border-slate-200 rounded-xl text-xs bg-white font-semibold text-slate-700">
-        <option value="cash">Tunai (Bayar langsung ke Pengantar)</option>
-        <option value="qris">QRIS / Pembayaran Digital</option>
+      <select id="paymentMethodSelect" class="w-full mt-2.5 px-3.5 py-2.5 border border-slate-200 rounded-xl text-sm bg-white font-bold text-slate-700">
+        <option value="cash">Tunai</option>
+        <option value="qris">QRIS Dopen</option>
       </select>
     </div>
 
-    <button onclick="submitOrder()" class="w-full bg-dopen hover:bg-blue-700 text-white font-bold py-3 rounded-xl shadow-md text-sm transition">
+    <button onclick="submitOrder()" class="w-full bg-dopen hover:bg-blue-700 text-white font-extrabold py-3.5 rounded-2xl border-2 border-amber-400 shadow-lg text-base transition">
       Pesan Dopen Sekarang
     </button>
   `;
   syncAddressInputs();
 }
 
+// =========================================================================
+// ETALASE PASAR & UMKM
+// =========================================================================
 async function renderDopenPasarCatalog() {
   const st = window.DOPEN_STATE;
   const area = document.getElementById('serviceDynamicArea');
@@ -578,43 +605,41 @@ async function renderDopenPasarCatalog() {
       : [];
 
     area.innerHTML = `
-      <div class="grid grid-cols-2 gap-1.5 bg-slate-100 p-1 rounded-xl mb-3 text-xs">
-        <button onclick="marketSubTab='etalase'; renderDopenPasarCatalog();" class="py-1.5 rounded-lg font-bold transition ${marketSubTab === 'etalase' ? 'bg-dopen text-white shadow-sm' : 'text-slate-600'}">
+      <div class="grid grid-cols-2 gap-2 bg-slate-100 p-1.5 rounded-2xl mb-3 text-xs">
+        <button onclick="marketSubTab='etalase'; renderDopenPasarCatalog();" class="py-2 rounded-xl font-extrabold transition ${marketSubTab === 'etalase' ? 'bg-dopen text-white border border-amber-400 shadow' : 'text-slate-600'}">
           Lapak & UMKM
         </button>
-        <button onclick="marketSubTab='titip'; renderDopenPasarCatalog();" class="py-1.5 rounded-lg font-bold transition ${marketSubTab === 'titip' ? 'bg-dopen text-white shadow-sm' : 'text-slate-600'}">
-          Titip Belanja Pasar
+        <button onclick="marketSubTab='titip'; renderDopenPasarCatalog();" class="py-2 rounded-xl font-extrabold transition ${marketSubTab === 'titip' ? 'bg-dopen text-white border border-amber-400 shadow' : 'text-slate-600'}">
+          Titip Belanja
         </button>
       </div>
 
       ${marketSubTab === 'titip' ? `
-        <div class="bg-blue-50/70 border border-blue-200 rounded-2xl p-3 space-y-2.5 text-xs">
-          <div class="font-bold text-dopen">Titip Belanja ke Mama Pedagang Pasar</div>
-          <p class="text-[11px] text-slate-600">Maksimal talangan tunai driver Rp 100.000 per order demi keamanan bersama.</p>
-          <input id="titipMarketName" type="text" placeholder="Nama Pasar / Lokasi Beli (cth: Pasar Oebobo)" class="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl" />
-          <textarea id="titipListInput" rows="3" placeholder="Daftar belanjaan (cth: Kangkung 2 ikat, Tomat 1 tumpuk)" class="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl"></textarea>
-          <input id="titipBudgetInput" type="number" placeholder="Perkiraan total belanja Rp (maks. 100.000)" class="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl" />
-          <button onclick="submitTitipBelanjaOrder()" class="w-full bg-dopen text-white font-bold py-2.5 rounded-xl shadow">
-            Panggil Mitra Belanja & Antar
+        <div class="bg-blue-50/70 border-2 border-amber-300 rounded-2xl p-3.5 space-y-2.5 text-sm">
+          <div class="font-extrabold text-dopen">Titip Belanja Pasar</div>
+          <input id="titipMarketName" type="text" placeholder="Nama Pasar (cth: Pasar Oebobo)" class="w-full px-3.5 py-2.5 bg-white border border-slate-200 rounded-xl" />
+          <textarea id="titipListInput" rows="3" placeholder="Daftar belanjaan..." class="w-full px-3.5 py-2 bg-white border border-slate-200 rounded-xl"></textarea>
+          <input id="titipBudgetInput" type="number" placeholder="Est. belanja Rp (maks. 100.000)" class="w-full px-3.5 py-2.5 bg-white border border-slate-200 rounded-xl" />
+          <button onclick="submitTitipBelanjaOrder()" class="w-full bg-dopen text-white font-extrabold py-3 rounded-2xl border-2 border-amber-400 shadow">
+            Pesan Titip Belanja
           </button>
         </div>
       ` : `
         <div class="mb-2.5">
           <input type="text" value="${productSearchQuery}" oninput="productSearchQuery=this.value; renderDopenPasarCatalog();"
-            placeholder="Cari sayur, buah, ikan, atau makanan..."
-            class="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs focus:outline-none focus:border-dopen" />
+            placeholder="Cari sayur, buah, ikan, makanan..."
+            class="w-full px-3.5 py-2.5 bg-slate-50 border-2 border-slate-200 rounded-xl text-sm focus:outline-none focus:border-amber-500" />
         </div>
 
         ${productSearchQuery.trim().length >= 2 ? `
           <div class="space-y-2 mb-3 max-h-56 overflow-y-auto">
-            <div class="text-[11px] font-bold text-dopen">Hasil Pencarian "${productSearchQuery}":</div>
             ${searchedProducts.map(p => `
-              <button onclick="openMerchantShop('${p.merchant.id}')" class="w-full text-left p-2.5 bg-white border border-slate-200 hover:border-dopen rounded-xl flex gap-2.5 items-center text-xs">
-                ${p.image_url ? `<img src="${p.image_url}" class="w-12 h-12 rounded-lg object-cover border shrink-0" />` : `<div class="w-12 h-12 rounded-lg bg-slate-100 flex items-center justify-center text-dopen shrink-0">${DOPEN_ICONS.pasar}</div>`}
+              <button onclick="openMerchantShop('${p.merchant.id}')" class="w-full text-left p-2.5 bg-white border-2 border-slate-200 hover:border-amber-400 rounded-xl flex gap-3 items-center text-sm">
+                ${p.image_url ? `<img src="${p.image_url}" class="w-14 h-14 rounded-xl object-cover border shrink-0" />` : `<div class="w-14 h-14 rounded-xl bg-slate-100 flex items-center justify-center text-dopen shrink-0">${DOPEN_ICONS.pasar}</div>`}
                 <div class="flex-1 min-w-0">
                   <div class="font-bold text-slate-800 truncate">${p.name}</div>
-                  <div class="text-dopen font-bold">Rp ${Number(p.price).toLocaleString('id-ID')} / ${p.unit || 'porsi'}</div>
-                  <div class="text-[10px] text-slate-500">Lapak: ${p.merchant.shop_name}</div>
+                  <div class="text-dopen font-extrabold">Rp ${Number(p.price).toLocaleString('id-ID')} / ${p.unit || 'porsi'}</div>
+                  <div class="text-xs text-slate-500">${p.merchant.shop_name}</div>
                 </div>
               </button>
             `).join('') || '<p class="text-xs text-slate-400 text-center py-4">Produk tidak ditemukan.</p>'}
@@ -622,7 +647,7 @@ async function renderDopenPasarCatalog() {
         ` : `
           <div class="flex gap-1.5 overflow-x-auto pb-2 mb-2">
             ${categories.map(c => `
-              <button onclick="selectedShopCategory='${c}'; renderDopenPasarCatalog();" class="px-2.5 py-1 rounded-full text-[11px] font-semibold shrink-0 border transition ${selectedShopCategory === c ? 'bg-dopen text-white border-dopen' : 'bg-white text-slate-600 border-slate-200'}">
+              <button onclick="selectedShopCategory='${c}'; renderDopenPasarCatalog();" class="px-3 py-1.5 rounded-full text-xs font-bold shrink-0 border-2 transition ${selectedShopCategory === c ? 'bg-dopen text-white border-amber-400' : 'bg-white text-slate-600 border-slate-200'}">
                 ${c}
               </button>
             `).join('')}
@@ -630,13 +655,13 @@ async function renderDopenPasarCatalog() {
 
           <div class="space-y-2 max-h-56 overflow-y-auto">
             ${filteredShops.map(s => `
-              <button onclick="openMerchantShop('${s.id}')" class="w-full text-left p-3 bg-white border border-slate-200 hover:border-dopen rounded-xl flex justify-between items-center transition">
+              <button onclick="openMerchantShop('${s.id}')" class="w-full text-left p-3.5 bg-white border-2 border-slate-200 hover:border-amber-400 rounded-2xl flex justify-between items-center transition">
                 <div>
-                  <div class="font-bold text-xs text-slate-800">${s.shop_name}</div>
-                  <div class="text-[10px] text-dopen font-semibold">${s.category}</div>
-                  <div class="text-[11px] text-slate-500">${s.address}</div>
+                  <div class="font-extrabold text-sm text-slate-800">${s.shop_name}</div>
+                  <div class="text-xs text-amber-600 font-bold">${s.category}</div>
+                  <div class="text-xs text-slate-500">${s.address}</div>
                 </div>
-                <span class="text-[11px] font-bold text-dopen bg-blue-50 px-2.5 py-1 rounded-lg border border-blue-100 shrink-0">Lihat Lapak</span>
+                <span class="text-xs font-extrabold text-dopen bg-blue-50 px-3 py-1.5 rounded-xl border border-amber-300 shrink-0">Buka</span>
               </button>
             `).join('') || '<p class="text-xs text-slate-400 text-center py-6 bg-slate-50 rounded-xl">Belum ada lapak di kategori ini.</p>'}
           </div>
@@ -652,12 +677,12 @@ async function renderDopenPasarCatalog() {
   const grandTotal = foodSubtotal + deliveryFee;
 
   area.innerHTML = `
-    <div class="bg-blue-50 border border-blue-200 rounded-xl p-2.5 mb-3 flex justify-between items-center">
+    <div class="bg-blue-50 border-2 border-amber-300 rounded-2xl p-3 mb-3 flex justify-between items-center">
       <div>
-        <div class="font-bold text-xs text-dopen">${selectedMerchant.shop_name}</div>
-        <div class="text-[10px] text-slate-600">${selectedMerchant.category} • ${selectedMerchant.address}</div>
+        <div class="font-extrabold text-sm text-dopen">${selectedMerchant.shop_name}</div>
+        <div class="text-xs text-slate-600">${selectedMerchant.address}</div>
       </div>
-      <button onclick="selectedMerchant=null; renderDopenPasarCatalog();" class="text-[11px] bg-white text-slate-700 px-2.5 py-1 rounded-lg border border-slate-200 font-semibold">Kembali</button>
+      <button onclick="selectedMerchant=null; renderDopenPasarCatalog();" class="text-xs bg-white text-slate-700 px-3 py-1.5 rounded-xl border border-slate-200 font-bold">Kembali</button>
     </div>
 
     <div class="space-y-2.5 mb-3 max-h-52 overflow-y-auto">
@@ -665,37 +690,34 @@ async function renderDopenPasarCatalog() {
         const qty = foodCart[p.id]?.qty || 0;
         const unitLabel = p.unit || 'porsi';
         return `
-          <div class="p-2.5 bg-white border border-slate-200 rounded-xl flex gap-3 items-center text-xs">
-            ${p.image_url ? `<img src="${p.image_url}" class="w-16 h-16 rounded-lg object-cover border shrink-0" />` : `<div class="w-16 h-16 rounded-lg bg-slate-100 flex items-center justify-center text-dopen shrink-0">${DOPEN_ICONS.pasar}</div>`}
+          <div class="p-2.5 bg-white border border-slate-200 rounded-2xl flex gap-3 items-center text-sm">
+            ${p.image_url ? `<img src="${p.image_url}" class="w-16 h-16 rounded-xl object-cover border shrink-0" />` : `<div class="w-16 h-16 rounded-xl bg-slate-100 flex items-center justify-center text-dopen shrink-0">${DOPEN_ICONS.pasar}</div>`}
             <div class="flex-1 min-w-0">
               <div class="font-bold text-slate-800 truncate">${p.name}</div>
-              <div class="text-dopen font-bold mt-0.5">Rp ${Number(p.price).toLocaleString('id-ID')} <span class="text-slate-400 font-normal">/ ${unitLabel}</span></div>
+              <div class="text-dopen font-extrabold">Rp ${Number(p.price).toLocaleString('id-ID')} <span class="text-slate-400 font-normal text-xs">/ ${unitLabel}</span></div>
               <div class="flex items-center gap-2 mt-1.5">
-                ${qty > 0 ? `<button onclick="updateFoodCart('${p.id}', '${p.name.replace(/'/g, "\\'")}', ${p.price}, '${unitLabel}', -1)" class="w-6 h-6 rounded-lg bg-slate-200 font-bold">-</button><span class="font-bold">${qty}</span>` : ''}
-                <button onclick="updateFoodCart('${p.id}', '${p.name.replace(/'/g, "\\'")}', ${p.price}, '${unitLabel}', 1)" class="px-2.5 h-6 rounded-lg bg-dopen text-white font-bold text-[11px]">+ Tambah</button>
+                ${qty > 0 ? `<button onclick="updateFoodCart('${p.id}', '${p.name.replace(/'/g, "\\'")}', ${p.price}, '${unitLabel}', -1)" class="w-7 h-7 rounded-lg bg-slate-200 font-bold">-</button><span class="font-bold">${qty}</span>` : ''}
+                <button onclick="updateFoodCart('${p.id}', '${p.name.replace(/'/g, "\\'")}', ${p.price}, '${unitLabel}', 1)" class="px-3 h-7 rounded-lg bg-dopen text-white font-bold text-xs border border-amber-400">+ Tambah</button>
               </div>
             </div>
           </div>
         `;
-      }).join('') || '<p class="text-xs text-slate-400 text-center py-4">Pedagang belum mengunggah foto dagangan hari ini.</p>'}
+      }).join('') || '<p class="text-xs text-slate-400 text-center py-4">Belum ada produk tersedia.</p>'}
     </div>
 
-    <div class="mb-3">
-      <label class="block text-[11px] font-bold text-slate-600 mb-1">Alamat Antar ke Rumah Anda:</label>
-      <input id="foodDeliveryAddr" type="text" value="Lokasi Saya (${st.pickupCoords.lat.toFixed(4)}, ${st.pickupCoords.lng.toFixed(4)})" class="w-full px-3 py-2 border border-slate-200 rounded-xl text-xs" />
-    </div>
+    <input id="foodDeliveryAddr" type="text" value="Lokasi Saya (${st.pickupCoords.lat.toFixed(4)}, ${st.pickupCoords.lng.toFixed(4)})" class="w-full px-3.5 py-2.5 border border-slate-200 rounded-xl text-sm mb-3" />
 
-    <div class="bg-slate-50 border border-slate-200 rounded-2xl p-3 mb-3 text-xs space-y-1">
-      <div class="flex justify-between"><span class="text-slate-500">Total Belanja:</span><strong>Rp ${foodSubtotal.toLocaleString('id-ID')}</strong></div>
-      <div class="flex justify-between"><span class="text-slate-500">Ongkir Dopen (${st.distanceKm || 1} km):</span><strong>Rp ${deliveryFee.toLocaleString('id-ID')}</strong></div>
-      <div class="flex justify-between text-sm font-extrabold text-dopen border-t border-slate-200 pt-1.5"><span>Total Bayar:</span><span>Rp ${grandTotal.toLocaleString('id-ID')}</span></div>
-      <select id="paymentMethodSelect" class="w-full mt-2 px-3 py-2 border border-slate-200 rounded-xl text-xs bg-white font-semibold">
-        <option value="cash">Tunai (Bayar ke Driver saat barang tiba)</option>
+    <div class="bg-slate-50 border border-slate-200 rounded-2xl p-3.5 mb-3 text-sm space-y-1">
+      <div class="flex justify-between"><span class="text-slate-500">Total Belanja</span><strong>Rp ${foodSubtotal.toLocaleString('id-ID')}</strong></div>
+      <div class="flex justify-between"><span class="text-slate-500">Ongkir Dopen</span><strong>Rp ${deliveryFee.toLocaleString('id-ID')}</strong></div>
+      <div class="flex justify-between text-base font-black text-dopen border-t border-slate-200 pt-1.5"><span>Total Bayar</span><span>Rp ${grandTotal.toLocaleString('id-ID')}</span></div>
+      <select id="paymentMethodSelect" class="w-full mt-2 px-3 py-2 border border-slate-200 rounded-xl text-sm bg-white font-bold">
+        <option value="cash">Tunai</option>
         <option value="qris">QRIS Dopen</option>
       </select>
     </div>
 
-    <button onclick="submitFoodOrder(${foodSubtotal}, ${deliveryFee})" class="w-full bg-dopen text-white font-bold py-3 rounded-xl text-xs shadow">
+    <button onclick="submitFoodOrder(${foodSubtotal}, ${deliveryFee})" class="w-full bg-dopen text-white font-extrabold py-3.5 rounded-2xl border-2 border-amber-400 text-base shadow">
       Pesan & Antar Sekarang
     </button>
   `;
@@ -706,7 +728,6 @@ async function openMerchantShop(merchantId) {
   const { data: shop } = await window.sb.from('merchants').select('*').eq('id', merchantId).single();
   if (!shop) return;
   selectedMerchant = shop;
-
   const customerLoc = { ...st.pickupCoords };
   st.pickupCoords = { lat: Number(shop.lat), lng: Number(shop.lng) };
   setDropoffPin(customerLoc.lat, customerLoc.lng);
@@ -725,9 +746,9 @@ function updateFoodCart(id, name, price, unit, delta) {
 async function submitFoodOrder(foodSubtotal, deliveryFee) {
   const st = window.DOPEN_STATE;
   const itemsList = Object.values(foodCart);
-  if (itemsList.length === 0) return alert('Pilih minimal 1 dagangan/menu terlebih dahulu!');
+  if (itemsList.length === 0) return alert('Pilih minimal 1 produk terlebih dahulu!');
   if (foodSubtotal > 100000 && document.getElementById('paymentMethodSelect').value === 'cash') {
-    return alert('Untuk belanja di atas Rp 100.000, silakan pilih metode pembayaran QRIS demi perlindungan mitra pengantar.');
+    return alert('Belanja di atas Rp 100.000 wajib menggunakan QRIS.');
   }
 
   const summaryText = itemsList.map(i => `${i.qty} ${i.unit} ${i.name}`).join(', ');
@@ -786,10 +807,10 @@ async function submitTitipBelanjaOrder() {
     pickup_address: `Belanja di ${marketName}`,
     pickup_lat: st.pickupCoords.lat,
     pickup_lng: st.pickupCoords.lng,
-    dropoff_address: `Antar ke Lokasi Pembeli (${st.pickupCoords.lat.toFixed(4)}, ${st.pickupCoords.lng.toFixed(4)})`,
+    dropoff_address: `Antar ke Lokasi Pembeli`,
     dropoff_lat: st.pickupCoords.lat,
     dropoff_lng: st.pickupCoords.lng,
-    item_description: `${listText} (Est. Belanja: Rp ${budget.toLocaleString('id-ID')})`,
+    item_description: `${listText} (Est: Rp ${budget.toLocaleString('id-ID')})`,
     distance_km: 1.5,
     shopping_budget: budget,
     gross_fare: deliveryFee,
@@ -806,7 +827,7 @@ async function submitTitipBelanjaOrder() {
 }
 
 // =========================================================================
-// ORDER AKTIF CUSTOMER + SISTEM JEMPOL KEPUASAN & LENCANA (PENGGANTI BINTANG)
+// ORDER AKTIF CUSTOMER + JEMPOL KEPUASAN
 // =========================================================================
 function togglePraiseStatus(status) {
   selectedPraiseStatus = status;
@@ -831,14 +852,14 @@ async function renderCustomerActiveOrder() {
     if (drv) {
       const tier = getDriverTierBadge(drv.total_trips, drv.avg_rating);
       driverCardHtml = `
-        <div class="bg-white border border-slate-200 rounded-xl p-2.5 mt-2 flex justify-between items-center">
+        <div class="bg-white border-2 border-amber-300 rounded-xl p-3 mt-2.5 flex justify-between items-center">
           <div>
-            <div class="font-bold text-slate-800">${drv.full_name}</div>
-            <div class="text-[10px] text-dopen font-bold">${DOPEN_ICONS.shield} ${tier.tierName} • ${tier.pct}% Kepuasan</div>
+            <div class="font-extrabold text-sm text-slate-800">${drv.full_name}</div>
+            <div class="text-xs text-dopen font-bold">${DOPEN_ICONS.shield} ${tier.tierName} • ${tier.pct}%</div>
           </div>
           <div class="text-right">
-            <div class="text-xs font-extrabold text-slate-800">${loc?.plate_number || '-'}</div>
-            <div class="text-[10px] text-slate-500">${loc?.vehicle_brand || 'Mitra Dopen'}</div>
+            <div class="text-sm font-black text-slate-800">${loc?.plate_number || '-'}</div>
+            <div class="text-xs text-slate-500">${loc?.vehicle_brand || 'Mitra Dopen'}</div>
           </div>
         </div>
       `;
@@ -847,35 +868,35 @@ async function renderCustomerActiveOrder() {
 
   const isGalon = o.service_type === 'isi_galon';
   const labels = {
-    searching: 'Mencari Mitra Pengantar terdekat...',
-    accepted: isGalon ? 'Mitra menuju rumahmu menjemput galon kosong!' : 'Mitra Pengantar menuju lokasi jemput/lapak!',
-    arrived_pickup: isGalon ? 'Galon kosong dijemput, menuju depot air!' : 'Mitra Pengantar sudah tiba di lokasi!',
-    on_trip: isGalon ? 'Galon sedang diisi & diantar kembali ke rumahmu...' : 'Dalam perjalanan mengantar pesananmu...',
+    searching: 'Mencari Mitra terdekat...',
+    accepted: isGalon ? 'Mitra menjemput galon kosong...' : 'Mitra menuju titik jemput...',
+    arrived_pickup: isGalon ? 'Galon dijemput, menuju depot...' : 'Mitra sudah tiba di lokasi!',
+    on_trip: isGalon ? 'Galon terisi, diantar kembali...' : 'Dalam perjalanan ke tujuan...',
     completed: 'Pengantaran Selesai!',
-    disputed: 'Dalam Penanganan Posko Darurat Dopen'
+    disputed: 'Dalam Penanganan Posko Dopen'
   };
 
   const qrisImageUrl = `https://api.qrserver.com/v1/create-qr-code/?size=180x180&color=1264D8&bgcolor=FFFFFF&data=${encodeURIComponent(`DOPEN-QRIS|${o.order_code}|RP${o.final_fare}`)}`;
-  const shareText = encodeURIComponent(`Pantau perjalanan Dopen saya (${o.order_code}): ${o.pickup_address} -> ${o.dropoff_address}. Lokasi: https://maps.google.com/?q=${o.dropoff_lat},${o.dropoff_lng}`);
+  const shareText = encodeURIComponent(`Pantau perjalanan Dopen (${o.order_code}): https://maps.google.com/?q=${o.dropoff_lat},${o.dropoff_lng}`);
 
   const praiseTags = selectedPraiseStatus === 'puas'
     ? ['Tepat Waktu', 'Berkendara Aman', 'Ramah & Sopan', 'Barang/Galon Utuh']
     : ['Terlambat Jemput', 'Rute Kurang Tepat', 'Kurang Ramah', 'Barang Kurang Sesuai'];
 
   document.getElementById('rolePanel').innerHTML = `
-    <div class="bg-blue-50 border border-blue-200 rounded-2xl p-4 mb-3">
+    ${renderEmbeddedUserStrip()}
+    <div class="bg-blue-50 border-2 border-amber-400 rounded-2xl p-4 mb-3">
       <div class="flex justify-between items-center mb-1">
-        <span class="text-xs font-bold text-dopen">${o.order_code}</span>
-        <span class="text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-dopen text-white uppercase">${o.service_type.replace('_', ' ')}</span>
+        <span class="text-xs font-black text-dopen">${o.order_code}</span>
+        <span class="text-[11px] font-extrabold px-2.5 py-0.5 rounded-full bg-dopen text-white border border-amber-400 uppercase">${o.service_type.replace('_', ' ')}</span>
       </div>
-      <p class="text-sm font-bold text-slate-800 mb-2">${labels[o.status] || o.status}</p>
+      <p class="text-base font-extrabold text-slate-800 mb-2">${labels[o.status] || o.status}</p>
       <div class="text-xs text-slate-600 space-y-1 border-t border-blue-200 pt-2">
         <div><strong>Asal:</strong> ${o.pickup_address}</div>
         <div><strong>Tujuan:</strong> ${o.dropoff_address}</div>
-        ${o.item_description ? `<div><strong>Detail:</strong> ${o.item_description}</div>` : ''}
-        <div class="flex justify-between items-center pt-1">
-          <span><strong>Total:</strong> <strong class="text-dopen">Rp ${Number(o.final_fare).toLocaleString('id-ID')}</strong></span>
-          <span class="px-2 py-0.5 rounded text-[10px] font-bold ${o.payment_status === 'paid' ? 'bg-dopen text-white' : 'bg-white text-slate-600 border border-slate-200'}">
+        <div class="flex justify-between items-center pt-1.5">
+          <span class="text-sm"><strong>Total:</strong> <strong class="text-dopen">Rp ${Number(o.final_fare).toLocaleString('id-ID')}</strong></span>
+          <span class="px-2.5 py-0.5 rounded text-xs font-extrabold ${o.payment_status === 'paid' ? 'bg-dopen text-white' : 'bg-white text-slate-700 border border-slate-300'}">
             ${o.payment_status === 'paid' ? 'LUNAS' : 'BELUM BAYAR'}
           </span>
         </div>
@@ -884,10 +905,10 @@ async function renderCustomerActiveOrder() {
 
       ${o.status !== 'completed' && o.status !== 'cancelled' ? `
         <div class="grid grid-cols-2 gap-2 mt-3 pt-2.5 border-t border-blue-200">
-          <a href="https://wa.me/?text=${shareText}" target="_blank" class="text-center bg-white text-dopen border border-blue-200 py-2 rounded-xl text-[11px] font-bold">
+          <a href="https://wa.me/?text=${shareText}" target="_blank" class="text-center bg-white text-dopen border border-amber-400 py-2.5 rounded-xl text-xs font-extrabold">
             ${DOPEN_ICONS.share} Bagikan Rute
           </a>
-          <button onclick="triggerCustomerSOS('${o.id}')" class="bg-slate-800 text-white py-2 rounded-xl text-[11px] font-bold">
+          <button onclick="triggerCustomerSOS('${o.id}')" class="bg-slate-800 text-white py-2.5 rounded-xl text-xs font-extrabold">
             ${DOPEN_ICONS.shield} ${o.sos_alert ? 'SOS TERKIRIM' : 'Darurat SOS'}
           </button>
         </div>
@@ -896,50 +917,50 @@ async function renderCustomerActiveOrder() {
 
     ${o.proof_photo_url ? `
       <div class="bg-white border border-slate-200 rounded-2xl p-3 mb-3 text-center">
-        <div class="text-[11px] font-bold text-dopen mb-1.5">Bukti Foto Serah-Terima Pengantar</div>
-        <img src="${o.proof_photo_url}" alt="Bukti Pengantaran" class="w-full max-h-48 object-cover rounded-xl border border-slate-200" />
+        <div class="text-xs font-bold text-dopen mb-1.5">Bukti Serah-Terima</div>
+        <img src="${o.proof_photo_url}" class="w-full max-h-48 object-cover rounded-xl border" />
       </div>
     ` : ''}
 
     ${o.payment_method === 'qris' && o.payment_status !== 'paid' && o.status !== 'cancelled' ? `
-      <div class="bg-white border-2 border-dopen rounded-2xl p-4 mb-3 text-center">
-        <div class="text-xs font-extrabold text-dopen uppercase mb-2">${DOPEN_ICONS.qris} Scan QRIS Dopen</div>
-        <img src="${qrisImageUrl}" alt="QRIS" class="w-36 h-36 mx-auto border rounded-xl p-1.5 mb-2" />
-        <button onclick="confirmQrisPayment('${o.id}')" class="w-full bg-dopen text-white font-bold py-2 rounded-xl text-xs">Konfirmasi Sudah Bayar QRIS</button>
+      <div class="bg-white border-2 border-amber-400 rounded-2xl p-4 mb-3 text-center">
+        <div class="text-sm font-black text-dopen uppercase mb-2">${DOPEN_ICONS.qris} Scan QRIS Dopen</div>
+        <img src="${qrisImageUrl}" class="w-40 h-40 mx-auto border rounded-xl p-1.5 mb-2" />
+        <button onclick="confirmQrisPayment('${o.id}')" class="w-full bg-dopen text-white font-extrabold py-3 rounded-xl text-sm border border-amber-400">Konfirmasi Sudah Bayar</button>
       </div>
     ` : ''}
 
-    ${o.status === 'searching' ? `<button onclick="cancelOrder()" class="w-full bg-slate-200 text-slate-700 font-bold py-2.5 rounded-xl text-xs">Batalkan Pesanan</button>` : ''}
+    ${o.status === 'searching' ? `<button onclick="cancelOrder()" class="w-full bg-slate-200 text-slate-700 font-bold py-3 rounded-xl text-sm">Batalkan Pesanan</button>` : ''}
 
     ${o.status === 'completed' ? `
-      <div class="bg-white border border-slate-200 rounded-2xl p-3.5 text-xs space-y-2.5">
-        <div class="font-bold text-slate-800">Bagaimana pelayanan Mitra Dopen kali ini?</div>
+      <div class="bg-white border-2 border-amber-300 rounded-2xl p-4 text-sm space-y-3">
+        <div class="font-extrabold text-slate-800">Apresiasi Pelayanan Mitra:</div>
         <div class="grid grid-cols-2 gap-2">
-          <button onclick="togglePraiseStatus('puas')" class="py-2 rounded-xl font-bold border-2 transition ${selectedPraiseStatus === 'puas' ? 'bg-dopen text-white border-dopen' : 'bg-white text-slate-600 border-slate-200'}">
-            ${DOPEN_ICONS.thumbUp} Puas Sekali
+          <button onclick="togglePraiseStatus('puas')" class="py-2.5 rounded-xl font-extrabold border-2 transition ${selectedPraiseStatus === 'puas' ? 'bg-dopen text-white border-amber-400' : 'bg-white text-slate-600 border-slate-200'}">
+            ${DOPEN_ICONS.thumbUp} Puas
           </button>
-          <button onclick="togglePraiseStatus('kendala')" class="py-2 rounded-xl font-bold border-2 transition ${selectedPraiseStatus === 'kendala' ? 'bg-slate-800 text-white border-slate-800' : 'bg-white text-slate-600 border-slate-200'}">
-            ${DOPEN_ICONS.thumbDown} Perlu Perbaikan
+          <button onclick="togglePraiseStatus('kendala')" class="py-2.5 rounded-xl font-extrabold border-2 transition ${selectedPraiseStatus === 'kendala' ? 'bg-slate-800 text-white border-slate-800' : 'bg-white text-slate-600 border-slate-200'}">
+            ${DOPEN_ICONS.thumbDown} Kendala
           </button>
         </div>
 
         <div class="flex flex-wrap gap-1.5">
           ${praiseTags.map(tag => `
-            <button onclick="toggleBadgeTag('${tag}')" class="px-2.5 py-1 rounded-full text-[11px] font-semibold border transition ${selectedBadges.includes(tag) ? 'bg-blue-50 text-dopen border-dopen' : 'bg-slate-50 text-slate-600 border-slate-200'}">
+            <button onclick="toggleBadgeTag('${tag}')" class="px-3 py-1.5 rounded-full text-xs font-bold border-2 transition ${selectedBadges.includes(tag) ? 'bg-blue-50 text-dopen border-amber-400' : 'bg-slate-50 text-slate-600 border-slate-200'}">
               ${selectedBadges.includes(tag) ? '✓ ' : '+ '}${tag}
             </button>
           `).join('')}
         </div>
 
-        <input id="praiseComment" type="text" placeholder="${selectedPraiseStatus === 'kendala' ? 'Wajib jelaskan kendala secara singkat...' : 'Tulis ucapan terima kasih (opsional)...'}" class="w-full px-3 py-2 border border-slate-200 rounded-xl text-xs" />
+        <input id="praiseComment" type="text" placeholder="${selectedPraiseStatus === 'kendala' ? 'Jelaskan kendala...' : 'Catatan (opsional)...'}" class="w-full px-3.5 py-2.5 border border-slate-200 rounded-xl text-sm" />
 
-        <button onclick="submitPraiseAndFinish()" class="w-full bg-dopen text-white font-bold py-2.5 rounded-xl shadow">
-          Kirim Apresiasi & Selesai
+        <button onclick="submitPraiseAndFinish()" class="w-full bg-dopen text-white font-extrabold py-3.5 rounded-2xl border-2 border-amber-400 shadow">
+          Selesai
         </button>
       </div>
     ` : ''}
 
-    ${o.status === 'disputed' ? `<button onclick="finishReview()" class="w-full bg-dopen text-white font-bold py-2.5 rounded-xl text-xs">Kembali ke Beranda</button>` : ''}
+    ${o.status === 'disputed' ? `<button onclick="finishReview()" class="w-full bg-dopen text-white font-extrabold py-3 rounded-xl text-sm">Kembali ke Beranda</button>` : ''}
   `;
 }
 
@@ -947,34 +968,22 @@ async function submitPraiseAndFinish() {
   const st = window.DOPEN_STATE;
   const o = st.activeOrder;
   const commentText = document.getElementById('praiseComment')?.value.trim() || '';
-
   if (selectedPraiseStatus === 'kendala' && selectedBadges.length === 0 && !commentText) {
-    return alert('Pilih minimal 1 poin perbaikan atau tulis alasan singkat agar tim posko dapat menindaklanjuti dengan adil.');
+    return alert('Pilih minimal 1 poin kendala.');
   }
-
   if (o?.driver_id) {
     const scoreValue = selectedPraiseStatus === 'puas' ? 5 : 2;
     const combinedNote = `[${selectedPraiseStatus.toUpperCase()}] ${selectedBadges.join(', ')}${commentText ? ' — ' + commentText : ''}`;
-
-    await window.sb.from('reviews').insert([{
-      order_id: o.id, reviewer_id: st.user.id, target_id: o.driver_id,
-      rating: scoreValue, comment: combinedNote
-    }]);
+    await window.sb.from('reviews').insert([{ order_id: o.id, reviewer_id: st.user.id, target_id: o.driver_id, rating: scoreValue, comment: combinedNote }]);
   }
-
-  selectedPraiseStatus = 'puas';
-  selectedBadges = [];
+  selectedPraiseStatus = 'puas'; selectedBadges = [];
   await finishReview();
 }
 
 async function triggerCustomerSOS(orderId) {
-  if (!confirm('Kirim sinyal darurat SOS perjalanan ini ke Admin Dopen?')) return;
+  if (!confirm('Kirim sinyal darurat SOS ke Posko Admin Dopen?')) return;
   const { data } = await window.sb.from('orders').update({ sos_alert: true }).eq('id', orderId).select().single();
-  if (data) {
-    window.DOPEN_STATE.activeOrder = data;
-    alert('Sinyal SOS telah dikirim ke pusat pantau Admin Dopen!');
-    renderCustomerActiveOrder();
-  }
+  if (data) { window.DOPEN_STATE.activeOrder = data; alert('Sinyal SOS terkirim!'); renderCustomerActiveOrder(); }
 }
 
 async function confirmQrisPayment(orderId) {
@@ -1006,14 +1015,14 @@ async function applyPromoCode() {
   } else {
     st.discount = promo.discount_type === 'fixed' ? Number(promo.discount_value) : Math.min(Number(promo.max_discount), (st.grossFare * Number(promo.discount_value)) / 100);
     st.promoId = promo.id;
-    promoMsg.innerText = `Hemat Rp ${st.discount.toLocaleString('id-ID')}!`; promoMsg.className = 'text-xs text-dopen font-semibold mt-1';
+    promoMsg.innerText = `Hemat Rp ${st.discount.toLocaleString('id-ID')}!`; promoMsg.className = 'text-xs text-dopen font-bold mt-1';
   }
   recalculateFare();
 }
 
 async function submitOrder() {
   const st = window.DOPEN_STATE;
-  if (!st.dropoffCoords || st.distanceKm <= 0) return alert('Ketik atau klik titik tujuan di peta terlebih dahulu!');
+  if (!st.dropoffCoords || st.distanceKm <= 0) return alert('Tentukan titik tujuan terlebih dahulu!');
   const commPct = st.activeZone ? Number(st.activeZone.commission_pct) : 15;
   const platformFee = Math.round((st.grossFare * commPct) / 100);
   const driverNetIncome = st.grossFare - platformFee;
@@ -1039,7 +1048,7 @@ async function submitOrder() {
 }
 
 // =========================================================================
-// DRIVER HOME
+// DRIVER, MERCHANT & ADMIN (SEMUA DENGAN HEADER SALDO MENYATU)
 // =========================================================================
 async function renderDriverHome() {
   const st = window.DOPEN_STATE;
@@ -1047,17 +1056,12 @@ async function renderDriverHome() {
 
   if (!st.profile.dopen_kit_issued) {
     panel.innerHTML = `
-      <div class="bg-blue-50 border-2 border-dopen rounded-2xl p-4 text-xs space-y-2.5">
-        <div class="font-extrabold text-sm text-dopen">${DOPEN_ICONS.shield} Akun Mitra Menunggu Aktivasi Dopen Kit</div>
-        <p class="text-slate-700 leading-relaxed">
-          Untuk menjamin standar layanan dan keselamatan, akun Mitra Pengantar hanya diaktifkan setelah Anda mengambil <strong>Dopen Kit (Jaket, Helm & Jas Hujan)</strong> serta verifikasi KTP/SIM/STNK di Posko Dopen Kupang.
-        </p>
-        <div class="bg-white p-3 rounded-xl border border-blue-200 space-y-1 text-slate-600">
-          <div>• <strong>Perlindungan Keselamatan:</strong> Terdaftar dalam perlindungan kecelakaan kerja BPJS Ketenagakerjaan BPU.</div>
-          <div>• <strong>Saldo Deposit Kerja:</strong> Min. Rp 25.000 sebagai modal potongan komisi 15% (bukan biaya hangus).</div>
-        </div>
-        <button onclick="refreshProfile().then(() => renderDriverHome())" class="w-full bg-dopen text-white font-bold py-2.5 rounded-xl">
-          Cek Status Aktivasi Saya
+      ${renderEmbeddedUserStrip()}
+      <div class="bg-blue-50 border-2 border-amber-400 rounded-2xl p-4 text-sm space-y-3">
+        <div class="font-extrabold text-base text-dopen">${DOPEN_ICONS.shield} Menunggu Aktivasi Dopen Kit</div>
+        <p class="text-slate-700">Ambil <strong>Jaket, Helm & Jas Hujan Dopen</strong> di Posko Kupang untuk mengaktifkan akun.</p>
+        <button onclick="refreshProfile().then(() => renderDriverHome())" class="w-full bg-dopen text-white font-extrabold py-3 rounded-xl border border-amber-400">
+          Cek Status Aktivasi
         </button>
       </div>
     `;
@@ -1069,27 +1073,28 @@ async function renderDriverHome() {
   const tier = getDriverTierBadge(st.profile.total_trips, st.profile.avg_rating);
 
   panel.innerHTML = `
+    ${renderEmbeddedUserStrip()}
     <div class="flex justify-between items-center mb-3 pb-3 border-b border-slate-200">
       <div>
-        <h3 class="font-bold text-sm text-slate-800">${tier.tierName}</h3>
-        <p class="text-xs text-dopen font-semibold">${DOPEN_ICONS.thumbUp} ${tier.pct}% Kepuasan • ${st.profile.total_trips} Pengantaran</p>
+        <h3 class="font-extrabold text-base text-slate-800">${tier.tierName}</h3>
+        <p class="text-xs text-dopen font-bold">${DOPEN_ICONS.thumbUp} ${tier.pct}% Kepuasan • ${st.profile.total_trips} Trip</p>
       </div>
       <div class="flex items-center gap-1.5">
-        <button onclick="playDopenRingtone()" class="px-2.5 py-2 rounded-full bg-slate-100 text-dopen text-xs font-bold border border-slate-200">${DOPEN_ICONS.bell} Tes</button>
-        <button onclick="toggleDriverOnline()" class="px-3.5 py-2 rounded-full font-bold text-xs shadow ${st.isDriverOnline ? 'bg-dopen text-white' : 'bg-slate-200 text-slate-600'}">
+        <button onclick="playDopenRingtone()" class="px-3 py-2 rounded-xl bg-slate-100 text-dopen text-xs font-bold border border-slate-200">${DOPEN_ICONS.bell}</button>
+        <button onclick="toggleDriverOnline()" class="px-4 py-2 rounded-xl font-extrabold text-xs border-2 shadow ${st.isDriverOnline ? 'bg-dopen text-white border-amber-400' : 'bg-slate-200 text-slate-600 border-transparent'}">
           ${st.isDriverOnline ? 'ONLINE' : 'OFFLINE'}
         </button>
       </div>
     </div>
-    <div class="grid grid-cols-3 gap-2 mb-3 bg-slate-50 p-2 rounded-xl border border-slate-200">
-      <select id="drvVehicleType" class="px-2 py-1.5 border border-slate-200 rounded-lg text-xs bg-white">
+    <div class="grid grid-cols-3 gap-2 mb-3 bg-slate-50 p-2.5 rounded-2xl border border-slate-200">
+      <select id="drvVehicleType" class="px-2 py-2 border border-slate-200 rounded-xl text-xs bg-white font-bold">
         <option value="motor" ${loc?.vehicle_type === 'motor' ? 'selected' : ''}>Motor</option>
         <option value="mobil" ${loc?.vehicle_type === 'mobil' ? 'selected' : ''}>Mobil</option>
       </select>
-      <input id="drvBrand" type="text" value="${loc?.vehicle_brand || ''}" placeholder="Merk" class="px-2 py-1.5 border border-slate-200 rounded-lg text-xs bg-white" />
-      <input id="drvPlate" type="text" value="${loc?.plate_number || 'DH 1234 AA'}" placeholder="Plat" class="px-2 py-1.5 border border-slate-200 rounded-lg text-xs bg-white uppercase" />
+      <input id="drvBrand" type="text" value="${loc?.vehicle_brand || ''}" placeholder="Merk" class="px-2.5 py-2 border border-slate-200 rounded-xl text-xs bg-white" />
+      <input id="drvPlate" type="text" value="${loc?.plate_number || 'DH 1234 AA'}" placeholder="Plat" class="px-2.5 py-2 border border-slate-200 rounded-xl text-xs bg-white uppercase font-bold" />
     </div>
-    <div id="driverOrdersList" class="space-y-2"></div>
+    <div id="driverOrdersList" class="space-y-2.5"></div>
   `;
   if (st.isDriverOnline) startDriverGPS();
   loadDriverOrders();
@@ -1137,34 +1142,32 @@ async function loadDriverOrders() {
     .order('created_at', { ascending: false });
 
   if (!orders || orders.length === 0) {
-    listEl.innerHTML = `<p class="text-xs text-slate-400 text-center py-4 bg-slate-50 rounded-xl">Belum ada orderan masuk.</p>`;
+    listEl.innerHTML = `<p class="text-sm text-slate-400 text-center py-6 bg-slate-50 rounded-2xl">Menunggu orderan masuk...</p>`;
     return;
   }
 
   listEl.innerHTML = orders.map(o => {
     const isGalon = o.service_type === 'isi_galon';
     return `
-      <div class="border border-blue-200 bg-blue-50/70 rounded-xl p-3 text-xs">
-        <div class="flex justify-between font-bold mb-1">
+      <div class="border-2 border-amber-300 bg-blue-50/70 rounded-2xl p-3.5 text-sm">
+        <div class="flex justify-between font-extrabold mb-1">
           <span class="text-dopen">${o.order_code} • ${isGalon ? 'GALON PP' : o.service_type.replace('_', ' ').toUpperCase()}</span>
           <span>Rp ${Number(o.final_fare).toLocaleString('id-ID')}</span>
         </div>
-        <p class="text-slate-600"><strong>Asal:</strong> ${o.pickup_address}</p>
-        <p class="text-slate-600 mb-1"><strong>Rute:</strong> ${o.dropoff_address}</p>
-        ${o.item_description ? `<p class="text-dopen font-semibold mb-2">Detail: ${o.item_description}</p>` : ''}
-
-        ${o.status === 'searching' ? `<button onclick="driverUpdateOrder('${o.id}', 'accepted')" class="w-full bg-dopen text-white font-bold py-2 rounded-lg">Ambil Orderan</button>` : ''}
-        ${o.status === 'accepted' ? `<button onclick="driverUpdateOrder('${o.id}', 'arrived_pickup')" class="w-full bg-slate-800 text-white font-bold py-2 rounded-lg">${isGalon ? 'Sudah Ambil Galon Kosong' : 'Tiba di Lokasi Jemput/Pasar'}</button>` : ''}
-        ${o.status === 'arrived_pickup' ? `<button onclick="driverUpdateOrder('${o.id}', 'on_trip')" class="w-full bg-dopen text-white font-bold py-2 rounded-lg">${isGalon ? 'Galon Terisi, Antar Kembali' : 'Mulai Antar'}</button>` : ''}
+        <p class="text-xs text-slate-600"><strong>Asal:</strong> ${o.pickup_address}</p>
+        <p class="text-xs text-slate-600 mb-2"><strong>Rute:</strong> ${o.dropoff_address}</p>
+        ${o.status === 'searching' ? `<button onclick="driverUpdateOrder('${o.id}', 'accepted')" class="w-full bg-dopen text-white font-extrabold py-2.5 rounded-xl border border-amber-400">Ambil Orderan</button>` : ''}
+        ${o.status === 'accepted' ? `<button onclick="driverUpdateOrder('${o.id}', 'arrived_pickup')" class="w-full bg-slate-800 text-white font-extrabold py-2.5 rounded-xl">${isGalon ? 'Galon Diambil' : 'Tiba di Lokasi'}</button>` : ''}
+        ${o.status === 'arrived_pickup' ? `<button onclick="driverUpdateOrder('${o.id}', 'on_trip')" class="w-full bg-dopen text-white font-extrabold py-2.5 rounded-xl border border-amber-400">${isGalon ? 'Galon Terisi, Antar' : 'Mulai Antar'}</button>` : ''}
         ${o.status === 'on_trip' ? `
           <div class="space-y-2 mt-2 pt-2 border-t border-blue-200">
-            <label class="block bg-white border border-dashed border-dopen rounded-lg p-2 text-center cursor-pointer text-dopen font-semibold">
-              ${DOPEN_ICONS.camera} <span id="podLabel-${o.id}">${isGalon ? 'Foto Bukti Galon Penuh' : 'Foto Bukti Serah-Terima'}</span>
-              <input id="podInput-${o.id}" type="file" accept="image/*" capture="environment" onchange="document.getElementById('podLabel-${o.id}').innerText = 'Foto Bukti Siap'" class="hidden" />
+            <label class="block bg-white border-2 border-dashed border-amber-400 rounded-xl p-2.5 text-center cursor-pointer text-dopen font-bold text-xs">
+              ${DOPEN_ICONS.camera} <span id="podLabel-${o.id}">Foto Bukti Serah-Terima</span>
+              <input id="podInput-${o.id}" type="file" accept="image/*" capture="environment" onchange="document.getElementById('podLabel-${o.id}').innerText = 'Foto Siap'" class="hidden" />
             </label>
-            <div class="grid grid-cols-2 gap-1.5">
-              <button onclick="driverReportIncident('${o.id}')" class="bg-slate-200 text-slate-700 font-bold py-2 rounded-lg text-[11px]">Pembeli Tidak Ada</button>
-              <button onclick="driverCompleteWithProof('${o.id}')" class="bg-slate-900 text-white font-bold py-2 rounded-lg text-[11px]">Selesai Antar</button>
+            <div class="grid grid-cols-2 gap-2">
+              <button onclick="driverReportIncident('${o.id}')" class="bg-slate-200 text-slate-700 font-bold py-2.5 rounded-xl text-xs">Kendala</button>
+              <button onclick="driverCompleteWithProof('${o.id}')" class="bg-slate-900 text-white font-extrabold py-2.5 rounded-xl text-xs">Selesai Antar</button>
             </div>
           </div>
         ` : ''}
@@ -1174,11 +1177,10 @@ async function loadDriverOrders() {
 }
 
 async function driverReportIncident(orderId) {
-  const note = prompt('Jelaskan kendala (misal: Sudah menunggu 15 menit di lokasi tujuan & menelepon, pembeli tidak ditemukan):');
+  const note = prompt('Jelaskan kendala lapangan:');
   if (!note) return;
   await window.sb.from('orders').update({ status: 'disputed', incident_note: note, sos_alert: true }).eq('id', orderId);
-  alert('Laporan kendala dikirim ke Admin Dopen! Sesuai aturan perlindungan mitra, barang belanjaan menjadi hak kompensasi Anda setelah diverifikasi posko.');
-  loadDriverOrders();
+  alert('Laporan kendala dikirim ke Posko Admin!'); loadDriverOrders();
 }
 
 async function driverCompleteWithProof(orderId) {
@@ -1187,14 +1189,13 @@ async function driverCompleteWithProof(orderId) {
   const updates = { status: 'completed', completed_at: new Date().toISOString(), payment_status: 'paid' };
   if (proofUrl) updates.proof_photo_url = proofUrl;
   await window.sb.from('orders').update(updates).eq('id', orderId);
-  await refreshProfile();
-  loadDriverOrders();
+  await refreshProfile(); loadDriverOrders();
 }
 
 async function driverUpdateOrder(orderId, status) {
   const st = window.DOPEN_STATE;
   if (status === 'accepted' && Number(st.profile.wallet_balance) < 5000) {
-    return alert('Saldo deposit kerja minimal Rp 5.000 untuk menerima orderan.');
+    return alert('Saldo deposit kerja minimal Rp 5.000.');
   }
   const updates = { status };
   if (status === 'accepted') updates.driver_id = st.user.id;
@@ -1203,34 +1204,22 @@ async function driverUpdateOrder(orderId, status) {
 }
 
 // =========================================================================
-// TAB 2, 3, 4: AUDIT CSV, DOPEN KIT, MERCHANT & PROFIL
+// TAB 2, 3, 4
 // =========================================================================
 async function exportOrdersAuditCSV() {
   const { data: orders } = await window.sb.from('orders').select('*').order('created_at', { ascending: false });
-  if (!orders || orders.length === 0) return alert('Belum ada data transaksi untuk diekspor.');
-
-  const headers = ['Kode_Order', 'Tanggal', 'Layanan', 'Asal', 'Tujuan', 'Jarak_KM', 'Total_Bayar', 'Komisi_Dopen', 'Status', 'Status_Bayar', 'Catatan_Kendala'];
+  if (!orders || orders.length === 0) return alert('Belum ada data transaksi.');
+  const headers = ['Kode_Order', 'Tanggal', 'Layanan', 'Asal', 'Tujuan', 'Jarak_KM', 'Total_Bayar', 'Komisi_Dopen', 'Status', 'Catatan_Kendala'];
   const rows = orders.map(o => [
-    o.order_code,
-    new Date(o.created_at).toLocaleString('id-ID').replace(/,/g, ''),
-    o.service_type,
-    `"${(o.pickup_address || '').replace(/"/g, '')}"`,
-    `"${(o.dropoff_address || '').replace(/"/g, '')}"`,
-    o.distance_km,
-    o.final_fare,
-    o.platform_fee,
-    o.status,
-    o.payment_status,
-    `"${(o.incident_note || '-').replace(/"/g, '')}"`
+    o.order_code, new Date(o.created_at).toLocaleString('id-ID').replace(/,/g, ''), o.service_type,
+    `"${(o.pickup_address || '').replace(/"/g, '')}"`, `"${(o.dropoff_address || '').replace(/"/g, '')}"`,
+    o.distance_km, o.final_fare, o.platform_fee, o.status, `"${(o.incident_note || '-').replace(/"/g, '')}"`
   ]);
-
   const csvContent = 'data:text/csv;charset=utf-8,' + [headers.join(','), ...rows.map(e => e.join(','))].join('\n');
   const link = document.createElement('a');
   link.setAttribute('href', encodeURI(csvContent));
   link.setAttribute('download', `Laporan_Audit_Dopen_${new Date().toISOString().slice(0,10)}.csv`);
-  document.body.appendChild(link);
-  link.click();
-  document.body.removeChild(link);
+  document.body.appendChild(link); link.click(); document.body.removeChild(link);
 }
 
 async function renderHistoryTab() {
@@ -1243,38 +1232,39 @@ async function renderHistoryTab() {
 
     const { data: products } = await window.sb.from('merchant_products').select('*').eq('merchant_id', shop.id).order('created_at', { ascending: false });
     panel.innerHTML = `
-      <h3 class="font-bold text-base text-dopen mb-3">Unggah Foto & Stok Dagangan</h3>
-      <div class="bg-blue-50/70 border border-blue-200 rounded-2xl p-3 mb-4 space-y-2 text-xs">
-        <input id="prodNameInput" type="text" placeholder="Nama Barang (cth: Kangkung Segar, Mangga)" class="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg" />
+      ${renderEmbeddedUserStrip()}
+      <h3 class="font-extrabold text-base text-dopen mb-3">Unggah Dagangan</h3>
+      <div class="bg-blue-50/70 border-2 border-amber-300 rounded-2xl p-3.5 mb-4 space-y-2.5 text-sm">
+        <input id="prodNameInput" type="text" placeholder="Nama Barang..." class="w-full px-3.5 py-2.5 bg-white border border-slate-200 rounded-xl" />
         <div class="grid grid-cols-2 gap-2">
-          <input id="prodPriceInput" type="number" placeholder="Harga (Rp)" class="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg" />
-          <select id="prodUnitInput" class="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg">
+          <input id="prodPriceInput" type="number" placeholder="Harga (Rp)" class="w-full px-3.5 py-2.5 bg-white border border-slate-200 rounded-xl" />
+          <select id="prodUnitInput" class="w-full px-3 py-2.5 bg-white border border-slate-200 rounded-xl font-bold">
             <option value="ikat">per Ikat</option>
             <option value="tumpuk">per Tumpuk</option>
             <option value="kg">per Kg</option>
             <option value="bungkus">per Bungkus</option>
             <option value="porsi">per Porsi</option>
-            <option value="buah">per Buah / Ekor</option>
+            <option value="buah">per Buah</option>
           </select>
         </div>
-        <label class="block border-2 border-dashed border-blue-200 bg-white rounded-xl p-2.5 text-center cursor-pointer hover:border-dopen">
-          ${DOPEN_ICONS.camera} <span id="photoLabel" class="text-[11px] font-semibold text-slate-600">Ambil / Pilih Foto Produk dari HP</span>
+        <label class="block border-2 border-dashed border-amber-400 bg-white rounded-xl p-3 text-center cursor-pointer">
+          ${DOPEN_ICONS.camera} <span id="photoLabel" class="text-xs font-bold text-slate-700">Pilih Foto Produk</span>
           <input id="prodPhotoInput" type="file" accept="image/*" onchange="document.getElementById('photoLabel').innerText = this.files[0]?.name || 'Foto dipilih'" class="hidden" />
         </label>
-        <button id="btnAddProd" onclick="addMerchantProduct('${shop.id}')" class="w-full bg-dopen text-white font-bold py-2.5 rounded-xl">+ Tampilkan di Etalase Dopen</button>
+        <button id="btnAddProd" onclick="addMerchantProduct('${shop.id}')" class="w-full bg-dopen text-white font-extrabold py-3 rounded-xl border border-amber-400">+ Tampilkan</button>
       </div>
       <div class="space-y-2">
         ${(products || []).map(p => `
-          <div class="p-2.5 bg-white border border-slate-200 rounded-xl flex gap-2.5 items-center text-xs">
-            ${p.image_url ? `<img src="${p.image_url}" class="w-12 h-12 rounded-lg object-cover border shrink-0" />` : `<div class="w-12 h-12 rounded-lg bg-slate-100 flex items-center justify-center text-dopen shrink-0">${DOPEN_ICONS.pasar}</div>`}
+          <div class="p-3 bg-white border border-slate-200 rounded-2xl flex gap-3 items-center text-sm">
+            ${p.image_url ? `<img src="${p.image_url}" class="w-14 h-14 rounded-xl object-cover border shrink-0" />` : `<div class="w-14 h-14 rounded-xl bg-slate-100 flex items-center justify-center text-dopen shrink-0">${DOPEN_ICONS.pasar}</div>`}
             <div class="flex-1 min-w-0">
               <div class="font-bold text-slate-800 truncate">${p.name}</div>
-              <div class="text-dopen font-semibold">Rp ${Number(p.price).toLocaleString('id-ID')} / ${p.unit || 'porsi'}</div>
+              <div class="text-dopen font-extrabold">Rp ${Number(p.price).toLocaleString('id-ID')} / ${p.unit || 'porsi'}</div>
             </div>
-            <button onclick="toggleProductStock('${p.id}', ${p.is_available})" class="px-2 py-1 rounded-lg text-[10px] font-bold ${p.is_available ? 'bg-blue-50 text-dopen border border-blue-200' : 'bg-slate-200 text-slate-600'}">
-              ${p.is_available ? 'ADA STOK' : 'HABIS'}
+            <button onclick="toggleProductStock('${p.id}', ${p.is_available})" class="px-2.5 py-1.5 rounded-xl text-xs font-extrabold ${p.is_available ? 'bg-blue-50 text-dopen border border-amber-400' : 'bg-slate-200 text-slate-600'}">
+              ${p.is_available ? 'STOK ADA' : 'HABIS'}
             </button>
-            <button onclick="deleteMerchantProduct('${p.id}')" class="text-slate-400 font-bold px-1">×</button>
+            <button onclick="deleteMerchantProduct('${p.id}')" class="text-slate-400 font-bold text-lg px-1">×</button>
           </div>
         `).join('')}
       </div>
@@ -1288,22 +1278,22 @@ async function renderHistoryTab() {
   const { data: orders } = await query;
 
   panel.innerHTML = `
+    ${renderEmbeddedUserStrip()}
     <div class="flex justify-between items-center mb-3">
-      <h3 class="font-bold text-base text-slate-800">${st.profile.role === 'admin' ? 'Jejak Audit & Semua Order' : 'Riwayat Transaksi'}</h3>
-      ${st.profile.role === 'admin' ? `<button onclick="exportOrdersAuditCSV()" class="bg-dopen text-white text-[11px] font-bold px-3 py-1.5 rounded-lg">Unduh CSV / Excel</button>` : ''}
+      <h3 class="font-extrabold text-base text-slate-800">${st.profile.role === 'admin' ? 'Audit & Semua Order' : 'Riwayat Aktivitas'}</h3>
+      ${st.profile.role === 'admin' ? `<button onclick="exportOrdersAuditCSV()" class="bg-dopen text-white text-xs font-extrabold px-3 py-2 rounded-xl border border-amber-400">Ekspor CSV</button>` : ''}
     </div>
-    <div class="space-y-2">
+    <div class="space-y-2.5">
       ${(orders || []).map(o => `
-        <div class="p-3 bg-white border border-slate-200 rounded-xl text-xs">
-          <div class="flex justify-between font-bold mb-1">
+        <div class="p-3.5 bg-white border border-slate-200 rounded-2xl text-sm">
+          <div class="flex justify-between font-extrabold mb-1">
             <span class="text-dopen">${o.order_code}</span>
-            <span class="uppercase px-2 py-0.5 rounded bg-slate-100 text-[10px]">${o.status}</span>
+            <span class="uppercase px-2.5 py-0.5 rounded-lg bg-slate-100 text-xs">${o.status}</span>
           </div>
-          <p class="text-slate-600">${o.pickup_address} → ${o.dropoff_address}</p>
-          ${o.incident_note ? `<p class="text-slate-800 font-semibold mt-1 bg-slate-100 p-1.5 rounded">Catatan Kendala: ${o.incident_note}</p>` : ''}
-          <p class="font-bold text-slate-800 mt-1">Rp ${Number(o.final_fare).toLocaleString('id-ID')}</p>
+          <p class="text-xs text-slate-600">${o.pickup_address} → ${o.dropoff_address}</p>
+          <p class="font-black text-slate-800 mt-1">Rp ${Number(o.final_fare).toLocaleString('id-ID')}</p>
         </div>
-      `).join('') || '<p class="text-xs text-slate-400 text-center py-6">Belum ada riwayat transaksi.</p>'}
+      `).join('') || '<p class="text-sm text-slate-400 text-center py-6">Belum ada transaksi.</p>'}
     </div>
   `;
 }
@@ -1315,9 +1305,10 @@ async function renderWalletOrPromoTab() {
   if (st.profile.role === 'customer') {
     const { data: promos } = await window.sb.from('promos').select('*').eq('is_active', true);
     panel.innerHTML = `
-      <h3 class="font-bold text-base text-slate-800 mb-3">Voucher Promo Dopen</h3>
-      <div class="space-y-2">
-        ${(promos || []).map(p => `<div class="p-3 bg-blue-50 border border-blue-200 rounded-xl"><div class="font-extrabold text-dopen text-sm">${p.code}</div><p class="text-xs text-slate-600 mt-0.5">${p.description}</p></div>`).join('')}
+      ${renderEmbeddedUserStrip()}
+      <h3 class="font-extrabold text-base text-slate-800 mb-3">Voucher Promo</h3>
+      <div class="space-y-2.5">
+        ${(promos || []).map(p => `<div class="p-3.5 bg-blue-50 border-2 border-amber-400 rounded-2xl"><div class="font-black text-dopen text-base">${p.code}</div><p class="text-xs text-slate-600 mt-0.5">${p.description}</p></div>`).join('')}
       </div>
     `;
   } else if (st.profile.role === 'merchant') {
@@ -1325,43 +1316,41 @@ async function renderWalletOrPromoTab() {
   } else if (st.profile.role === 'driver') {
     const { data: txs } = await window.sb.from('wallet_transactions').select('*').eq('user_id', st.user.id).order('created_at', { ascending: false }).limit(15);
     panel.innerHTML = `
-      <div class="bg-dopen text-white p-4 rounded-2xl mb-4">
-        <div class="text-xs text-blue-100">Saldo Deposit Kerja Mitra</div>
-        <div class="text-2xl font-extrabold mt-1">Rp ${Number(st.profile.wallet_balance).toLocaleString('id-ID')}</div>
-      </div>
-      <div class="bg-slate-50 border border-slate-200 rounded-2xl p-3 mb-4 space-y-2 text-xs">
-        <div class="font-bold text-slate-800">Tarik Saldo ke Rekening / E-Wallet</div>
-        <input id="wdAmount" type="number" placeholder="Nominal penarikan (min. Rp 20.000)" class="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg" />
-        <input id="wdBank" type="text" placeholder="Bank/E-Wallet & No. Rek" class="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg" />
-        <button onclick="requestDriverWithdraw()" class="w-full bg-slate-800 text-white font-bold py-2.5 rounded-xl">Ajukan Penarikan Saldo</button>
+      ${renderEmbeddedUserStrip()}
+      <div class="bg-slate-50 border-2 border-amber-300 rounded-2xl p-3.5 mb-4 space-y-2.5 text-sm">
+        <div class="font-extrabold text-slate-800">Tarik Saldo</div>
+        <input id="wdAmount" type="number" placeholder="Nominal (min. Rp 20.000)" class="w-full px-3.5 py-2.5 bg-white border border-slate-200 rounded-xl" />
+        <input id="wdBank" type="text" placeholder="Bank / E-Wallet & No. Rek" class="w-full px-3.5 py-2.5 bg-white border border-slate-200 rounded-xl" />
+        <button onclick="requestDriverWithdraw()" class="w-full bg-dopen text-white font-extrabold py-3 rounded-xl border border-amber-400">Ajukan Penarikan</button>
       </div>
       <div class="space-y-2">
-        ${(txs || []).map(t => `<div class="p-2.5 border rounded-xl flex justify-between text-xs"><span>${t.notes || t.type}</span><strong class="text-dopen">${Number(t.amount) >= 0 ? '+' : ''}Rp ${Number(t.amount).toLocaleString('id-ID')}</strong></div>`).join('')}
+        ${(txs || []).map(t => `<div class="p-3 border rounded-xl flex justify-between text-xs"><span>${t.notes || t.type}</span><strong class="text-dopen">${Number(t.amount) >= 0 ? '+' : ''}Rp ${Number(t.amount).toLocaleString('id-ID')}</strong></div>`).join('')}
       </div>
     `;
   } else {
     const { data: drivers } = await window.sb.from('profiles').select('*').eq('role', 'driver');
     panel.innerHTML = `
-      <h3 class="font-bold text-sm text-dopen mb-2">Aktivasi Dopen Kit & Deposit Kerja Mitra</h3>
-      <div class="space-y-2 mb-4">
+      ${renderEmbeddedUserStrip()}
+      <h3 class="font-extrabold text-base text-dopen mb-3">Aktivasi Dopen Kit & Deposit Mitra</h3>
+      <div class="space-y-2.5 mb-4">
         ${(drivers || []).map(d => {
           const tier = getDriverTierBadge(d.total_trips, d.avg_rating);
           return `
-            <div class="p-3 border border-slate-200 rounded-xl text-xs space-y-2">
+            <div class="p-3.5 border-2 border-slate-200 rounded-2xl text-sm space-y-2">
               <div class="flex justify-between items-start">
                 <div>
-                  <strong>${d.full_name}</strong> <span class="text-[10px] text-dopen font-bold">(${tier.tierName} • ${tier.pct}%)</span>
-                  <div class="text-slate-500">HP: ${d.phone || '-'} • Saldo: <strong>Rp ${Number(d.wallet_balance).toLocaleString('id-ID')}</strong></div>
+                  <strong>${d.full_name}</strong> <span class="text-xs text-dopen font-bold">(${tier.tierName})</span>
+                  <div class="text-xs text-slate-500">HP: ${d.phone || '-'} • Saldo: <strong>Rp ${Number(d.wallet_balance).toLocaleString('id-ID')}</strong></div>
                 </div>
-                <span class="px-2 py-0.5 rounded text-[10px] font-bold ${d.dopen_kit_issued ? 'bg-blue-50 text-dopen border border-blue-200' : 'bg-slate-200 text-slate-600'}">
-                  ${d.dopen_kit_issued ? 'DOPEN KIT AKTIF' : 'BELUM AMBIL KIT'}
+                <span class="px-2.5 py-1 rounded-lg text-[10px] font-extrabold ${d.dopen_kit_issued ? 'bg-blue-50 text-dopen border border-amber-400' : 'bg-slate-200 text-slate-600'}">
+                  ${d.dopen_kit_issued ? 'KIT AKTIF' : 'BELUM KIT'}
                 </span>
               </div>
               <div class="flex gap-2">
-                <button onclick="toggleDopenKit('${d.id}', ${d.dopen_kit_issued})" class="flex-1 bg-slate-100 text-slate-700 py-1.5 rounded-lg font-semibold">
-                  ${d.dopen_kit_issued ? 'Nonaktifkan Kit' : 'Aktifkan Dopen Kit'}
+                <button onclick="toggleDopenKit('${d.id}', ${d.dopen_kit_issued})" class="flex-1 bg-slate-100 text-slate-700 py-2 rounded-xl font-bold text-xs">
+                  ${d.dopen_kit_issued ? 'Nonaktifkan' : 'Aktifkan Kit'}
                 </button>
-                <button onclick="topupDriver('${d.id}', ${d.wallet_balance})" class="flex-1 bg-dopen text-white py-1.5 rounded-lg font-bold">
+                <button onclick="topupDriver('${d.id}', ${d.wallet_balance})" class="flex-1 bg-dopen text-white py-2 rounded-xl font-extrabold text-xs border border-amber-400">
                   + Deposit Rp 50rb
                 </button>
               </div>
@@ -1382,16 +1371,16 @@ async function requestDriverWithdraw() {
   const st = window.DOPEN_STATE;
   const amount = Number(document.getElementById('wdAmount').value);
   const bankInfo = document.getElementById('wdBank').value.trim();
-  if (amount < 20000 || amount > Number(st.profile.wallet_balance) || !bankInfo) return alert('Periksa nominal dan rekening tujuan.');
+  if (amount < 20000 || amount > Number(st.profile.wallet_balance) || !bankInfo) return alert('Periksa nominal dan rekening.');
   await window.sb.from('withdrawals').insert([{ driver_id: st.user.id, amount, bank_info: bankInfo, status: 'pending' }]);
-  alert('Pengajuan penarikan saldo terkirim!'); renderWalletOrPromoTab();
+  alert('Pengajuan terkirim!'); renderWalletOrPromoTab();
 }
 
 async function topupDriver(id, bal) {
   const newBal = Number(bal) + 50000;
   await window.sb.from('profiles').update({ wallet_balance: newBal }).eq('id', id);
   await window.sb.from('wallet_transactions').insert([{ user_id: id, type: 'topup', amount: 50000, balance_after: newBal, notes: 'Setoran Deposit Kerja' }]);
-  alert('Deposit kerja mitra berhasil ditambah Rp 50.000!'); renderWalletOrPromoTab();
+  alert('Deposit kerja ditambah Rp 50.000!'); renderWalletOrPromoTab();
 }
 
 async function renderProfileTab() {
@@ -1401,66 +1390,62 @@ async function renderProfileTab() {
   if (p.role !== 'admin') {
     const tier = p.role === 'driver' ? getDriverTierBadge(p.total_trips, p.avg_rating) : null;
     document.getElementById('rolePanel').innerHTML = `
-      <div class="text-center py-2 mb-3">
-        <div class="w-14 h-14 bg-dopen text-white text-xl font-extrabold rounded-full flex items-center justify-center mx-auto mb-2">${p.full_name.charAt(0).toUpperCase()}</div>
-        <h3 class="font-bold text-base text-slate-800">${p.full_name}</h3>
-        <p class="text-xs text-slate-500 uppercase font-semibold">${p.role} • ${p.phone || '-'}</p>
-        ${tier ? `<div class="mt-1 inline-block px-3 py-0.5 rounded-full bg-blue-50 text-dopen border border-blue-200 text-[11px] font-bold">${DOPEN_ICONS.shield} ${tier.tierName} (${tier.pct}% Kepuasan)</div>` : ''}
-      </div>
+      ${renderEmbeddedUserStrip()}
+      ${tier ? `<div class="mb-3 text-center"><span class="inline-block px-3.5 py-1 rounded-full bg-blue-50 text-dopen border border-amber-400 text-xs font-extrabold">${DOPEN_ICONS.shield} ${tier.tierName} (${tier.pct}%)</span></div>` : ''}
 
-      <div class="bg-blue-50/70 border border-blue-200 rounded-2xl p-3 mb-3 text-xs space-y-2">
-        <div class="font-bold text-dopen">${DOPEN_ICONS.shield} Nomor Kontak Darurat (Keluarga)</div>
+      <div class="bg-blue-50/70 border-2 border-amber-300 rounded-2xl p-3.5 mb-3 text-sm space-y-2">
+        <div class="font-extrabold text-dopen">${DOPEN_ICONS.shield} Kontak Darurat Keluarga</div>
         <div class="flex gap-2">
-          <input id="emergencyContactInput" type="tel" value="${p.emergency_contact || ''}" placeholder="No. WA Keluarga / Wali" class="w-full px-3 py-1.5 bg-white border border-slate-200 rounded-lg" />
-          <button onclick="saveEmergencyContact()" class="bg-dopen text-white px-3 py-1.5 rounded-lg font-bold shrink-0">Simpan</button>
+          <input id="emergencyContactInput" type="tel" value="${p.emergency_contact || ''}" placeholder="No. WA Keluarga" class="w-full px-3.5 py-2 bg-white border border-slate-200 rounded-xl" />
+          <button onclick="saveEmergencyContact()" class="bg-dopen text-white px-4 py-2 rounded-xl font-extrabold border border-amber-400 shrink-0">Simpan</button>
         </div>
       </div>
 
-      <div class="bg-slate-50 border border-slate-200 rounded-2xl p-3 mb-4 text-[11px] text-slate-600 space-y-1.5">
-        <div class="font-bold text-slate-800 text-xs">Standar Perlindungan & Jalur Sanggahan Dopen:</div>
-        <div>• <strong>Perlindungan Pelanggan:</strong> Garansi penggantian kerusakan paket hingga Rp 250.000 & foto bukti serah-terima.</div>
-        <div>• <strong>Perlindungan Mitra Rider:</strong> Jaminan kecelakaan kerja BPJS Ketenagakerjaan BPU, batas talangan tunai Rp 100rb, & proteksi order fiktif.</div>
-        <div>• <strong>Jalur Komplain & Sanggahan:</strong> Mitra dapat menyanggah penilaian tidak adil atau kendala lapangan dengan mengirim <strong>Kode Order</strong> ke WhatsApp Posko Admin Dopen.</div>
+      <div class="bg-slate-50 border border-slate-200 rounded-2xl p-3.5 mb-4 text-xs text-slate-600 space-y-1.5">
+        <div class="font-extrabold text-slate-800 text-sm">Perlindungan & Keamanan:</div>
+        <div>• Garansi perlindungan paket hingga Rp 250.000.</div>
+        <div>• Mitra terlindungi BPJS Ketenagakerjaan BPU.</div>
+        <div>• Komplain & sanggahan via WhatsApp Posko Admin dengan Kode Order.</div>
       </div>
 
-      <button onclick="logoutUser()" class="w-full bg-slate-100 text-slate-700 font-bold py-3 rounded-xl border border-slate-200 text-xs">Keluar dari Akun Dopen</button>
+      <button onclick="logoutUser()" class="w-full bg-slate-800 text-white font-extrabold py-3.5 rounded-2xl text-sm">Keluar Akun</button>
     `;
     return;
   }
 
   const { data: zones } = await window.sb.from('service_zones').select('*').order('created_at', { ascending: true });
   document.getElementById('rolePanel').innerHTML = `
-    <h3 class="font-bold text-base text-dopen mb-3">Perluasan Wilayah & Tarif Dopen</h3>
+    ${renderEmbeddedUserStrip()}
+    <h3 class="font-extrabold text-base text-dopen mb-3">Wilayah Layanan Dopen</h3>
     <div class="space-y-2 mb-4">
-      ${(zones || []).map(z => `<div class="p-3 bg-slate-50 border rounded-xl text-xs"><strong>${z.zone_name}</strong> (Komisi ${z.commission_pct}%)</div>`).join('')}
+      ${(zones || []).map(z => `<div class="p-3 bg-slate-50 border rounded-xl text-sm"><strong>${z.zone_name}</strong> (Komisi ${z.commission_pct}%)</div>`).join('')}
     </div>
-    <div class="bg-blue-50/70 border border-blue-200 rounded-2xl p-3 mb-4 space-y-2 text-xs">
-      <div class="font-bold text-dopen">Buka Wilayah Layanan Baru</div>
-      <input id="newZoneName" type="text" placeholder="Nama Kota/Kab" class="w-full px-3 py-2 bg-white border rounded-lg" />
+    <div class="bg-blue-50/70 border-2 border-amber-300 rounded-2xl p-3.5 mb-4 space-y-2.5 text-sm">
+      <div class="font-extrabold text-dopen">Buka Wilayah Baru</div>
+      <input id="newZoneName" type="text" placeholder="Nama Kota/Kab" class="w-full px-3.5 py-2.5 bg-white border rounded-xl" />
       <div class="grid grid-cols-2 gap-2">
-        <input id="newZoneLat" type="number" step="any" placeholder="Latitude" class="w-full px-3 py-2 bg-white border rounded-lg" />
-        <input id="newZoneLng" type="number" step="any" placeholder="Longitude" class="w-full px-3 py-2 bg-white border rounded-lg" />
+        <input id="newZoneLat" type="number" step="any" placeholder="Latitude" class="w-full px-3.5 py-2.5 bg-white border rounded-xl" />
+        <input id="newZoneLng" type="number" step="any" placeholder="Longitude" class="w-full px-3.5 py-2.5 bg-white border rounded-xl" />
       </div>
-      <button onclick="createNewZone()" class="w-full bg-dopen text-white font-bold py-2.5 rounded-xl">Simpan Wilayah Baru</button>
+      <button onclick="createNewZone()" class="w-full bg-dopen text-white font-extrabold py-3 rounded-xl border border-amber-400">Simpan Wilayah</button>
     </div>
-    <button onclick="logoutUser()" class="w-full bg-slate-200 text-slate-700 font-bold py-2.5 rounded-xl text-xs">Keluar dari Akun Admin</button>
+    <button onclick="logoutUser()" class="w-full bg-slate-800 text-white font-extrabold py-3.5 rounded-2xl text-sm">Keluar Akun Admin</button>
   `;
 }
 
 async function saveEmergencyContact() {
   const val = document.getElementById('emergencyContactInput').value.trim();
   await window.sb.from('profiles').update({ emergency_contact: val }).eq('id', window.DOPEN_STATE.user.id);
-  await refreshProfile();
-  alert('Kontak darurat keluarga berhasil disimpan!');
+  await refreshProfile(); alert('Kontak darurat disimpan!');
 }
 
 async function createNewZone() {
   const name = document.getElementById('newZoneName').value.trim();
   const lat = Number(document.getElementById('newZoneLat').value);
   const lng = Number(document.getElementById('newZoneLng').value);
-  if (!name || !lat || !lng) return alert('Nama wilayah, Latitude, dan Longitude wajib diisi!');
+  if (!name || !lat || !lng) return alert('Isi nama wilayah, Latitude, dan Longitude.');
   await window.sb.from('service_zones').insert([{ zone_name: name, center_lat: lat, center_lng: lng, is_active: true }]);
-  alert(`Wilayah ${name} resmi dibuka!`); renderProfileTab();
+  alert(`Wilayah ${name} dibuka!`); renderProfileTab();
 }
 
 async function renderMerchantOrders() {
@@ -1470,19 +1455,19 @@ async function renderMerchantOrders() {
 
   if (!shop) {
     panel.innerHTML = `
-      <h3 class="font-bold text-sm text-dopen mb-2">Buka Lapak Pasar / UMKM Anda</h3>
-      <p class="text-xs text-slate-500 mb-3">0% potongan harga dagangan! Isi data lapak agar warga sekitar dapat memesan langsung.</p>
-      <div class="space-y-2 text-xs">
-        <input id="shopNameInput" type="text" placeholder="Nama Lapak / Warung" class="w-full px-3 py-2 border border-slate-200 rounded-xl" />
-        <select id="shopCatInput" class="w-full px-3 py-2 border border-slate-200 rounded-xl bg-white">
-          <option value="Sayur & Bumbu">Sayur & Bumbu Dapur</option>
+      ${renderEmbeddedUserStrip()}
+      <h3 class="font-extrabold text-base text-dopen mb-2">Buka Lapak Pasar / UMKM</h3>
+      <div class="space-y-2.5 text-sm">
+        <input id="shopNameInput" type="text" placeholder="Nama Lapak / Warung" class="w-full px-3.5 py-2.5 border border-slate-200 rounded-xl" />
+        <select id="shopCatInput" class="w-full px-3.5 py-2.5 border border-slate-200 rounded-xl bg-white font-bold">
+          <option value="Sayur & Bumbu">Sayur & Bumbu</option>
           <option value="Buah Segar">Buah Segar</option>
-          <option value="Ikan & Lauk">Ikan & Lauk Segar</option>
-          <option value="Kuliner">Kuliner & Makanan Siap Saji</option>
+          <option value="Ikan & Lauk">Ikan & Lauk</option>
+          <option value="Kuliner">Kuliner</option>
           <option value="Kios & Sembako">Kios & Sembako</option>
         </select>
-        <input id="shopAddrInput" type="text" placeholder="Lokasi Lapak" class="w-full px-3 py-2 border border-slate-200 rounded-xl" />
-        <button onclick="saveMerchantProfile()" class="w-full bg-dopen text-white font-bold py-2.5 rounded-xl">Simpan & Buka Lapak</button>
+        <input id="shopAddrInput" type="text" placeholder="Lokasi Lapak" class="w-full px-3.5 py-2.5 border border-slate-200 rounded-xl" />
+        <button onclick="saveMerchantProfile()" class="w-full bg-dopen text-white font-extrabold py-3 rounded-xl border border-amber-400">Buka Lapak</button>
       </div>
     `;
     return;
@@ -1491,23 +1476,24 @@ async function renderMerchantOrders() {
   const { data: orders } = await window.sb.from('orders').select('*').eq('merchant_id', shop.id).in('status', ['searching', 'accepted', 'arrived_pickup', 'on_trip']).order('created_at', { ascending: false });
 
   panel.innerHTML = `
+    ${renderEmbeddedUserStrip()}
     <div class="flex justify-between items-center mb-3 pb-2 border-b border-slate-200">
       <div>
-        <h3 class="font-bold text-sm text-slate-800">${shop.shop_name}</h3>
-        <p class="text-[11px] text-dopen font-semibold">${shop.category} • ${shop.address}</p>
+        <h3 class="font-extrabold text-base text-slate-800">${shop.shop_name}</h3>
+        <p class="text-xs text-amber-600 font-bold">${shop.category}</p>
       </div>
-      <button onclick="toggleMerchantOpen('${shop.id}', ${shop.is_open})" class="px-3 py-1.5 rounded-full text-xs font-bold ${shop.is_open ? 'bg-dopen text-white' : 'bg-slate-200 text-slate-600'}">
-        ${shop.is_open ? 'LAPAK BUKA' : 'TUTUP'}
+      <button onclick="toggleMerchantOpen('${shop.id}', ${shop.is_open})" class="px-3.5 py-2 rounded-xl text-xs font-extrabold border-2 ${shop.is_open ? 'bg-dopen text-white border-amber-400' : 'bg-slate-200 text-slate-600 border-transparent'}">
+        ${shop.is_open ? 'BUKA' : 'TUTUP'}
       </button>
     </div>
-    <div class="space-y-2">
+    <div class="space-y-2.5">
       ${(orders || []).map(o => `
-        <div class="p-3 bg-blue-50 border border-blue-200 rounded-xl text-xs">
-          <div class="flex justify-between font-bold mb-1"><span class="text-dopen">${o.order_code}</span><span>Belanja: Rp ${Number(o.food_subtotal).toLocaleString('id-ID')}</span></div>
-          <p class="font-semibold text-slate-800 mb-1">Pesanan: ${o.item_description}</p>
-          <p class="text-[11px] text-slate-500">Status Pengantar: <strong class="uppercase">${o.status}</strong></p>
+        <div class="p-3.5 bg-blue-50 border-2 border-amber-300 rounded-2xl text-sm">
+          <div class="flex justify-between font-extrabold mb-1"><span class="text-dopen">${o.order_code}</span><span>Rp ${Number(o.food_subtotal).toLocaleString('id-ID')}</span></div>
+          <p class="font-bold text-slate-800 mb-1">${o.item_description}</p>
+          <p class="text-xs text-slate-500 uppercase font-bold">Status: ${o.status}</p>
         </div>
-      `).join('') || '<p class="text-xs text-slate-400 text-center py-6 bg-slate-50 rounded-xl">Belum ada pesanan masuk.</p>'}
+      `).join('') || '<p class="text-sm text-slate-400 text-center py-6 bg-slate-50 rounded-2xl">Belum ada pesanan masuk.</p>'}
     </div>
   `;
 }
@@ -1518,10 +1504,7 @@ async function saveMerchantProfile() {
   const cat = document.getElementById('shopCatInput').value;
   const addr = document.getElementById('shopAddrInput').value.trim();
   if (!name || !addr) return alert('Nama lapak dan lokasi wajib diisi!');
-  await window.sb.from('merchants').insert([{
-    owner_id: st.user.id, shop_name: name, category: cat, address: addr,
-    lat: st.pickupCoords.lat, lng: st.pickupCoords.lng, is_open: true
-  }]);
+  await window.sb.from('merchants').insert([{ owner_id: st.user.id, shop_name: name, category: cat, address: addr, lat: st.pickupCoords.lat, lng: st.pickupCoords.lng, is_open: true }]);
   renderMerchantOrders();
 }
 
@@ -1537,7 +1520,7 @@ async function addMerchantProduct(merchantId) {
   const fileInput = document.getElementById('prodPhotoInput');
   const btn = document.getElementById('btnAddProd');
   if (!name || !price) return alert('Nama dagangan dan harga wajib diisi!');
-  btn.disabled = true; btn.innerText = 'Mengunggah foto...';
+  btn.disabled = true; btn.innerText = 'Mengunggah...';
   try {
     const compressedImg = fileInput.files[0] ? await compressProductImage(fileInput.files[0]) : null;
     await window.sb.from('merchant_products').insert([{ merchant_id: merchantId, name, price, unit, image_url: compressedImg, is_available: true }]);
@@ -1564,25 +1547,25 @@ async function renderAdminHome() {
   const komisi = completed.reduce((s, o) => s + Number(o.platform_fee), 0);
 
   document.getElementById('rolePanel').innerHTML = `
+    ${renderEmbeddedUserStrip()}
     ${sosOrders.length > 0 ? `
-      <div class="bg-slate-900 text-white p-3 rounded-2xl mb-3 text-xs">
-        <div class="font-extrabold mb-1">${DOPEN_ICONS.shield} PERINGATAN SOS / KENDALA (${sosOrders.length})</div>
+      <div class="bg-slate-900 text-amber-300 border-2 border-amber-400 p-3.5 rounded-2xl mb-3 text-xs">
+        <div class="font-black mb-1">${DOPEN_ICONS.shield} PERINGATAN SOS (${sosOrders.length})</div>
         ${sosOrders.map(s => `<div>Order <strong>${s.order_code}</strong> • ${s.incident_note || s.dropoff_address}</div>`).join('')}
       </div>
     ` : ''}
-    <h3 class="font-bold text-sm text-dopen mb-3">Ringkasan Operasional Dopen</h3>
     <div class="grid grid-cols-3 gap-2 text-center mb-3">
-      <div class="bg-blue-50 p-2.5 rounded-xl border border-blue-100">
-        <div class="text-[10px] text-slate-500">Omzet Ongkir</div>
-        <div class="font-extrabold text-xs text-dopen mt-0.5">Rp ${omzet.toLocaleString('id-ID')}</div>
+      <div class="bg-blue-50 p-3 rounded-2xl border-2 border-amber-300">
+        <div class="text-[11px] text-slate-500 font-bold">Omzet</div>
+        <div class="font-black text-sm text-dopen mt-0.5">Rp ${omzet.toLocaleString('id-ID')}</div>
       </div>
-      <div class="bg-slate-100 p-2.5 rounded-xl border border-slate-200">
-        <div class="text-[10px] text-slate-500">Komisi Dopen</div>
-        <div class="font-extrabold text-xs text-slate-800 mt-0.5">Rp ${komisi.toLocaleString('id-ID')}</div>
+      <div class="bg-slate-50 p-3 rounded-2xl border border-slate-200">
+        <div class="text-[11px] text-slate-500 font-bold">Komisi</div>
+        <div class="font-black text-sm text-slate-800 mt-0.5">Rp ${komisi.toLocaleString('id-ID')}</div>
       </div>
-      <div class="bg-white p-2.5 rounded-xl border border-slate-200">
-        <div class="text-[10px] text-slate-500">Mitra Online</div>
-        <div class="font-extrabold text-xs text-dopen mt-0.5">${(onlineDrivers || []).length} Aktif</div>
+      <div class="bg-blue-50 p-3 rounded-2xl border-2 border-amber-300">
+        <div class="text-[11px] text-slate-500 font-bold">Online</div>
+        <div class="font-black text-sm text-dopen mt-0.5">${(onlineDrivers || []).length}</div>
       </div>
     </div>
   `;

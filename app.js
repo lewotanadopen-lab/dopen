@@ -1,4 +1,4 @@
-// app.js - Dopen v1.4 (No Header, Info Saldo di Menu, Font Besar, Dominan Biru & Efek Emas)
+// app.js - Dopen v1.5 (Clean Mobile UI + Auto-Detect Wilayah Aktif via GPS)
 let isRegisterMode = false;
 let gpsInterval = null;
 let wakeLock = null;
@@ -11,6 +11,7 @@ let gallonQty = 1;
 let gallonDepotMode = 'nearest';
 let selectedPraiseStatus = 'puas';
 let selectedBadges = [];
+let isZoneAvailable = true;
 
 const DOPEN_ICONS = {
   motor: `<svg class="w-7 h-7 mx-auto" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18.5" cy="17.5" r="3.5"/><circle cx="5.5" cy="17.5" r="3.5"/><circle cx="15" cy="5" r="1"/><path d="M12 17.5V14l-3-3 4-3 2 3h2"/></svg>`,
@@ -31,15 +32,50 @@ const DOPEN_ICONS = {
   bell: `<svg class="w-4 h-4 inline mr-1 -mt-0.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>`
 };
 
-// Kartu Identitas, Saldo & Wilayah yang Menyatu di Dalam Menu (Pengganti Header)
+// =========================================================================
+// DETEKSI WILAYAH OTOMATIS BERDASARKAN KOORDINAT GPS PENGGUNA (RADIUS 45 KM)
+// =========================================================================
+function getDistanceKmBetween(lat1, lon1, lat2, lon2) {
+  const R = 6371;
+  const dLat = (lat2 - lat1) * Math.PI / 180;
+  const dLon = (lon2 - lon1) * Math.PI / 180;
+  const a = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) *
+    Math.sin(dLon / 2) * Math.sin(dLon / 2);
+  return R * (2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a)));
+}
+
+function autoDetectActiveZone(lat, lng) {
+  const st = window.DOPEN_STATE;
+  if (!st.allZones || st.allZones.length === 0) return;
+
+  let nearestZone = null;
+  let minDistance = Infinity;
+
+  st.allZones.forEach(z => {
+    const dist = getDistanceKmBetween(lat, lng, Number(z.center_lat), Number(z.center_lng));
+    if (dist < minDistance) {
+      minDistance = dist;
+      nearestZone = z;
+    }
+  });
+
+  // Jika pengguna berada dalam radius 45 km dari pusat kota/kabupaten yang diaktifkan Admin
+  if (nearestZone && minDistance <= 45) {
+    st.activeZone = nearestZone;
+    isZoneAvailable = true;
+  } else {
+    isZoneAvailable = false;
+  }
+}
+
+// Kartu Identitas & Saldo Menyatu di Dalam Menu (Tanpa Dropdown Wilayah)
 function renderEmbeddedUserStrip() {
   const st = window.DOPEN_STATE;
   const p = st.profile;
   if (!p) return '';
   const roleLabel = p.role === 'merchant' ? 'MITRA UMKM' : p.role.toUpperCase();
-  const zoneOptions = (st.allZones || []).map(z =>
-    `<option value="${z.id}" ${st.activeZone?.id === z.id ? 'selected' : ''}>${z.zone_name}</option>`
-  ).join('');
+  const zoneBadge = isZoneAvailable && st.activeZone ? st.activeZone.zone_name : 'Luar Area Layanan';
 
   return `
     <div class="bg-dopen-hero text-white rounded-2xl p-3.5 mb-4 border-2 border-amber-400 shadow-md">
@@ -50,9 +86,10 @@ function renderEmbeddedUserStrip() {
           </div>
           <div>
             <div class="font-extrabold text-sm leading-tight">${p.full_name}</div>
-            <span class="inline-block mt-0.5 px-2 py-0.5 rounded-md bg-amber-400 text-slate-900 font-extrabold text-[10px] tracking-wide">
-              ${roleLabel}
-            </span>
+            <div class="flex items-center gap-1.5 mt-1">
+              <span class="px-2 py-0.5 rounded-md bg-amber-400 text-slate-900 font-extrabold text-[10px] tracking-wide">${roleLabel}</span>
+              <span class="text-[10px] text-amber-200 font-semibold">• ${zoneBadge}</span>
+            </div>
           </div>
         </div>
         <div class="text-right">
@@ -60,15 +97,6 @@ function renderEmbeddedUserStrip() {
           <div class="text-base font-black text-white">Rp ${Number(p.wallet_balance).toLocaleString('id-ID')}</div>
         </div>
       </div>
-
-      ${p.role === 'customer' ? `
-        <div class="mt-2.5 pt-2 border-t border-blue-400/40 flex justify-between items-center text-xs">
-          <span class="text-blue-100 font-medium">Wilayah Layanan:</span>
-          <select onchange="changeCustomerZone(this.value)" class="bg-white/15 text-amber-300 font-extrabold px-2.5 py-1 rounded-lg border border-amber-400/60 text-xs focus:outline-none">
-            ${zoneOptions || '<option>Kota Kupang</option>'}
-          </select>
-        </div>
-      ` : ''}
     </div>
   `;
 }
@@ -77,7 +105,7 @@ function getDriverTierBadge(trips, ratingScore) {
   const t = Number(trips) || 0;
   const pct = Math.min(100, Math.round((Number(ratingScore || 5) / 5) * 100));
   let tierName = 'Mitra Baru';
-  if (t >= 50 && pct >= 90) tierName = 'Mitra Jawara Kupang';
+  if (t >= 50 && pct >= 90) tierName = 'Mitra Jawara';
   else if (t >= 10 && pct >= 80) tierName = 'Mitra Andalan';
   return { tierName, pct };
 }
@@ -219,12 +247,22 @@ async function checkSession() {
   document.getElementById('authSection').classList.add('hidden');
   document.getElementById('appSection').classList.remove('hidden');
   document.getElementById('bottomNav').classList.remove('hidden');
-  document.getElementById('btnToggleDesktopNav').classList.remove('hidden');
 
   const { data: zones } = await window.sb.from('service_zones').select('*').eq('is_active', true).order('created_at', { ascending: true });
   if (zones && zones.length > 0) {
     st.allZones = zones;
     st.activeZone = zones[0];
+  }
+
+  // Deteksi lokasi GPS perangkat saat ini untuk menentukan kota aktif otomatis (misal Maumere, Kupang, dll)
+  if (navigator.geolocation) {
+    navigator.geolocation.getCurrentPosition(pos => {
+      st.pickupCoords = { lat: pos.coords.latitude, lng: pos.coords.longitude };
+      autoDetectActiveZone(pos.coords.latitude, pos.coords.longitude);
+      if (st.currentTab === 'home') renderHomeTab();
+    }, () => {
+      autoDetectActiveZone(st.pickupCoords.lat, st.pickupCoords.lng);
+    });
   }
 
   await refreshProfile();
@@ -234,7 +272,7 @@ async function checkSession() {
 }
 
 // =========================================================================
-// NAVIGASI BAWAH & SIDEBAR BESAR DENGAN EFEK EMAS
+// NAVIGASI BAWAH & SIDEBAR
 // =========================================================================
 function renderNavigation() {
   const role = window.DOPEN_STATE.profile?.role || 'customer';
@@ -345,7 +383,7 @@ function subscribeRealtime() {
 }
 
 // =========================================================================
-// TAB 1: HOME (5 MENU BESAR BERBINGKAI EMAS)
+// TAB 1: HOME
 // =========================================================================
 async function renderHomeTab() {
   const st = window.DOPEN_STATE;
@@ -381,23 +419,21 @@ function selectService(type) {
   }
 }
 
-function changeCustomerZone(zoneId) {
-  const st = window.DOPEN_STATE;
-  const found = (st.allZones || []).find(z => z.id === zoneId);
-  if (found) {
-    st.activeZone = found;
-    st.pickupCoords = { lat: Number(found.center_lat), lng: Number(found.center_lng) };
-    if (dopenMap) {
-      dopenMap.setView([st.pickupCoords.lat, st.pickupCoords.lng], 14);
-      pickupMarker.setLatLng([st.pickupCoords.lat, st.pickupCoords.lng]);
-    }
-    if (st.dropoffCoords) calculateRouteAndFare();
-  }
-}
-
 async function renderCustomerForm() {
   const st = window.DOPEN_STATE;
   const panel = document.getElementById('rolePanel');
+
+  // Jika pengguna berada di kota yang belum diaktifkan oleh Admin Pusat
+  if (!isZoneAvailable) {
+    panel.innerHTML = `
+      ${renderEmbeddedUserStrip()}
+      <div class="bg-blue-50 border-2 border-amber-400 rounded-2xl p-5 text-center space-y-2">
+        <div class="text-base font-black text-dopen">Wilayah Belum Aktif</div>
+        <p class="text-sm text-slate-600">Layanan Dopen belum dibuka di lokasi Anda saat ini. Silakan tunggu pengumuman resmi pembukaan kota berikutnya.</p>
+      </div>
+    `;
+    return;
+  }
 
   panel.innerHTML = `
     ${renderEmbeddedUserStrip()}
@@ -546,7 +582,7 @@ function renderTransportAndCourierArea() {
       </div>
       <div class="flex gap-2 items-center">
         <span class="w-7 h-7 rounded-full bg-white text-dopen border-2 border-amber-500 text-xs font-black flex items-center justify-center shrink-0">T</span>
-        <input id="dropoffText" oninput="searchLocation(this.value, 'dropoff')" type="text" placeholder="Ketik tujuan (cth: Lippo, El Tari)..." class="w-full px-3.5 py-2.5 border-2 border-slate-200 focus:border-amber-500 rounded-xl text-sm focus:outline-none" />
+        <input id="dropoffText" oninput="searchLocation(this.value, 'dropoff')" type="text" placeholder="Ketik tujuan..." class="w-full px-3.5 py-2.5 border-2 border-slate-200 focus:border-amber-500 rounded-xl text-sm focus:outline-none" />
         <button onclick="mapClickMode='dropoff'; alert('Klik titik tujuan di peta!');" class="text-xs bg-blue-50 text-dopen border border-amber-300 px-3 py-2.5 rounded-xl font-bold shrink-0">Peta</button>
       </div>
       <div id="addressSuggestions" class="hidden bg-white border-2 border-amber-400 rounded-xl shadow-lg max-h-44 overflow-y-auto z-30"></div>
@@ -617,7 +653,7 @@ async function renderDopenPasarCatalog() {
       ${marketSubTab === 'titip' ? `
         <div class="bg-blue-50/70 border-2 border-amber-300 rounded-2xl p-3.5 space-y-2.5 text-sm">
           <div class="font-extrabold text-dopen">Titip Belanja Pasar</div>
-          <input id="titipMarketName" type="text" placeholder="Nama Pasar (cth: Pasar Oebobo)" class="w-full px-3.5 py-2.5 bg-white border border-slate-200 rounded-xl" />
+          <input id="titipMarketName" type="text" placeholder="Nama Pasar..." class="w-full px-3.5 py-2.5 bg-white border border-slate-200 rounded-xl" />
           <textarea id="titipListInput" rows="3" placeholder="Daftar belanjaan..." class="w-full px-3.5 py-2 bg-white border border-slate-200 rounded-xl"></textarea>
           <input id="titipBudgetInput" type="number" placeholder="Est. belanja Rp (maks. 100.000)" class="w-full px-3.5 py-2.5 bg-white border border-slate-200 rounded-xl" />
           <button onclick="submitTitipBelanjaOrder()" class="w-full bg-dopen text-white font-extrabold py-3 rounded-2xl border-2 border-amber-400 shadow">
@@ -1048,7 +1084,7 @@ async function submitOrder() {
 }
 
 // =========================================================================
-// DRIVER, MERCHANT & ADMIN (SEMUA DENGAN HEADER SALDO MENYATU)
+// DRIVER, MERCHANT & ADMIN
 // =========================================================================
 async function renderDriverHome() {
   const st = window.DOPEN_STATE;
@@ -1059,7 +1095,7 @@ async function renderDriverHome() {
       ${renderEmbeddedUserStrip()}
       <div class="bg-blue-50 border-2 border-amber-400 rounded-2xl p-4 text-sm space-y-3">
         <div class="font-extrabold text-base text-dopen">${DOPEN_ICONS.shield} Menunggu Aktivasi Dopen Kit</div>
-        <p class="text-slate-700">Ambil <strong>Jaket, Helm & Jas Hujan Dopen</strong> di Posko Kupang untuk mengaktifkan akun.</p>
+        <p class="text-slate-700">Ambil <strong>Jaket, Helm & Jas Hujan Dopen</strong> di Posko untuk mengaktifkan akun.</p>
         <button onclick="refreshProfile().then(() => renderDriverHome())" class="w-full bg-dopen text-white font-extrabold py-3 rounded-xl border border-amber-400">
           Cek Status Aktivasi
         </button>
@@ -1238,7 +1274,7 @@ async function renderHistoryTab() {
         <input id="prodNameInput" type="text" placeholder="Nama Barang..." class="w-full px-3.5 py-2.5 bg-white border border-slate-200 rounded-xl" />
         <div class="grid grid-cols-2 gap-2">
           <input id="prodPriceInput" type="number" placeholder="Harga (Rp)" class="w-full px-3.5 py-2.5 bg-white border border-slate-200 rounded-xl" />
-          <select id="prodUnitInput" class="w-full px-3 py-2.5 bg-white border border-slate-200 rounded-xl font-bold">
+          <select id="prodUnitInput" class="w-full px-3.5 py-2.5 bg-white border border-slate-200 rounded-xl font-bold">
             <option value="ikat">per Ikat</option>
             <option value="tumpuk">per Tumpuk</option>
             <option value="kg">per Kg</option>
@@ -1416,18 +1452,18 @@ async function renderProfileTab() {
   const { data: zones } = await window.sb.from('service_zones').select('*').order('created_at', { ascending: true });
   document.getElementById('rolePanel').innerHTML = `
     ${renderEmbeddedUserStrip()}
-    <h3 class="font-extrabold text-base text-dopen mb-3">Wilayah Layanan Dopen</h3>
+    <h3 class="font-extrabold text-base text-dopen mb-3">Wilayah Layanan Aktif Dopen</h3>
     <div class="space-y-2 mb-4">
       ${(zones || []).map(z => `<div class="p-3 bg-slate-50 border rounded-xl text-sm"><strong>${z.zone_name}</strong> (Komisi ${z.commission_pct}%)</div>`).join('')}
     </div>
     <div class="bg-blue-50/70 border-2 border-amber-300 rounded-2xl p-3.5 mb-4 space-y-2.5 text-sm">
-      <div class="font-extrabold text-dopen">Buka Wilayah Baru</div>
-      <input id="newZoneName" type="text" placeholder="Nama Kota/Kab" class="w-full px-3.5 py-2.5 bg-white border rounded-xl" />
+      <div class="font-extrabold text-dopen">Buka Wilayah Baru (Misal: Maumere, Soe)</div>
+      <input id="newZoneName" type="text" placeholder="Nama Kota/Kab (cth: Maumere)" class="w-full px-3.5 py-2.5 bg-white border rounded-xl" />
       <div class="grid grid-cols-2 gap-2">
-        <input id="newZoneLat" type="number" step="any" placeholder="Latitude" class="w-full px-3.5 py-2.5 bg-white border rounded-xl" />
-        <input id="newZoneLng" type="number" step="any" placeholder="Longitude" class="w-full px-3.5 py-2.5 bg-white border rounded-xl" />
+        <input id="newZoneLat" type="number" step="any" placeholder="Latitude (cth: -8.6199)" class="w-full px-3.5 py-2.5 bg-white border rounded-xl" />
+        <input id="newZoneLng" type="number" step="any" placeholder="Longitude (cth: 122.2111)" class="w-full px-3.5 py-2.5 bg-white border rounded-xl" />
       </div>
-      <button onclick="createNewZone()" class="w-full bg-dopen text-white font-extrabold py-3 rounded-xl border border-amber-400">Simpan Wilayah</button>
+      <button onclick="createNewZone()" class="w-full bg-dopen text-white font-extrabold py-3 rounded-xl border border-amber-400">Aktifkan Wilayah</button>
     </div>
     <button onclick="logoutUser()" class="w-full bg-slate-800 text-white font-extrabold py-3.5 rounded-2xl text-sm">Keluar Akun Admin</button>
   `;
@@ -1445,7 +1481,7 @@ async function createNewZone() {
   const lng = Number(document.getElementById('newZoneLng').value);
   if (!name || !lat || !lng) return alert('Isi nama wilayah, Latitude, dan Longitude.');
   await window.sb.from('service_zones').insert([{ zone_name: name, center_lat: lat, center_lng: lng, is_active: true }]);
-  alert(`Wilayah ${name} dibuka!`); renderProfileTab();
+  alert(`Wilayah ${name} resmi aktif!`); renderProfileTab();
 }
 
 async function renderMerchantOrders() {

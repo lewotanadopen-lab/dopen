@@ -5,127 +5,108 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <meta name="theme-color" content="#1264D8" />
   <link rel="manifest" href="manifest.json" />
-  <title>Dopen - Antar Cepat & Terpercaya</title>
-  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='20' fill='%231264D8'/><text x='50' y='70' font-size='60' font-family='Arial' font-weight='bold' fill='white' text-anchor='middle'>D</text></svg>" />
+  <title>Dopen</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='22' fill='%231264D8'/><text x='50' y='70' font-size='60' font-family='Arial' font-weight='bold' fill='%23FBBF24' text-anchor='middle'>D</text></svg>" />
   <script src="https://cdn.tailwindcss.com"></script>
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <style>
     .bg-dopen { background-color: #1264D8; }
+    .bg-dopen-hero { background: linear-gradient(155deg, #0B3E8C 0%, #1264D8 55%, #1D75F2 100%); }
     .text-dopen { color: #1264D8; }
     .border-dopen { border-color: #1264D8; }
-    #map { height: 44vh; width: 100%; z-index: 1; }
+    .gold-ring { border: 2px solid #F59E0B; box-shadow: 0 6px 20px rgba(245, 158, 11, 0.22); }
+    .gold-btn { background: linear-gradient(135deg, #F59E0B 0%, #D97706 100%); color: #FFFFFF; box-shadow: 0 6px 18px rgba(217, 119, 6, 0.35); }
+    .gold-active { border: 2px solid #F59E0B !important; background: linear-gradient(180deg, #EFF6FF 0%, #FFFBEB 100%) !important; box-shadow: 0 4px 14px rgba(245, 158, 11, 0.25); }
+    #map { height: 42vh; width: 100%; z-index: 1; }
     @media (min-width: 1024px) {
-      #map { height: calc(100vh - 96px); }
+      #map { height: 100vh; }
     }
   </style>
 </head>
-<body class="bg-slate-100 font-sans text-slate-800 pb-20 lg:pb-0">
+<body class="bg-slate-100 font-sans text-slate-800 pb-24 lg:pb-0">
 
-  <!-- HEADER ATAS -->
-  <header class="bg-dopen text-white px-4 lg:px-6 py-3 shadow-md flex justify-between items-center sticky top-0 z-50">
-    <div class="flex items-center gap-3">
-      <button id="btnToggleDesktopNav" onclick="toggleDesktopSidebar()" class="hidden lg:flex items-center justify-center w-8 h-8 rounded-lg bg-white/15 hover:bg-white/25 text-white font-bold">
-        ☰
-      </button>
-      <div class="w-8 h-8 bg-white text-dopen font-extrabold rounded-lg flex items-center justify-center text-lg">D</div>
-      <div>
-        <h1 class="font-bold text-base leading-none tracking-wide">DOPEN</h1>
-        <p class="text-[10px] text-blue-100">Antar Orang & Barang</p>
+  <!-- HALAMAN LOGIN DOMINAN BIRU DOPEN & AKSEN EMAS (MINIMALIS & BESAR) -->
+  <main id="authSection" class="min-h-screen bg-dopen-hero flex flex-col justify-center items-center px-5 py-8">
+    <div class="w-full max-w-md">
+      <!-- Identitas Utama -->
+      <div class="text-center mb-7">
+        <div class="w-20 h-20 mx-auto rounded-3xl bg-white gold-ring flex items-center justify-center mb-3">
+          <span class="text-4xl font-black text-dopen tracking-tighter">D</span>
+        </div>
+        <h1 class="text-3xl font-black text-white tracking-wider">DOPEN</h1>
+        <p class="text-sm font-semibold text-amber-300 mt-1 tracking-wide">Kupang • Antar & Belanja Lokal</p>
       </div>
-    </div>
-    <div class="flex items-center gap-2">
-      <span id="headerZoneBadge" class="text-[11px] bg-white/15 px-3 py-1 rounded-full font-medium">Kota Kupang</span>
-    </div>
-  </header>
 
-  <!-- HALAMAN LOGIN / DAFTAR -->
-  <main id="authSection" class="max-w-md mx-auto mt-8 p-4">
-    <div class="bg-white rounded-2xl shadow-lg p-6 border border-slate-200">
-      <h2 id="authTitle" class="text-xl font-bold text-slate-800 mb-1">Selamat Datang di Dopen</h2>
-      <p class="text-sm text-slate-500 mb-5">Masuk atau daftar akun baru untuk mulai menggunakan layanan.</p>
+      <!-- Kartu Form Masuk / Daftar -->
+      <div class="bg-white/95 backdrop-blur rounded-3xl p-6 shadow-2xl border-2 border-amber-400/80">
+        <h2 id="authTitle" class="text-2xl font-extrabold text-slate-800 text-center mb-5">Masuk Akun</h2>
 
-      <div id="registerFields" class="hidden space-y-3 mb-3">
-        <div>
-          <label class="block text-xs font-semibold text-slate-600 mb-1">Nama Lengkap</label>
-          <input id="regName" type="text" placeholder="Contoh: Budi Santoso" class="w-full px-3 py-2 border border-slate-200 rounded-xl text-sm" />
-        </div>
-        <div>
-          <label class="block text-xs font-semibold text-slate-600 mb-1">Nomor HP / WhatsApp</label>
-          <input id="regPhone" type="tel" placeholder="081234567890" class="w-full px-3 py-2 border border-slate-200 rounded-xl text-sm" />
-        </div>
-        <div>
-          <label class="block text-xs font-semibold text-slate-600 mb-1">Daftar Sebagai</label>
-          <select id="regRole" class="w-full px-3 py-2 border border-slate-200 rounded-xl text-sm bg-white">
-            <option value="customer">Masyarakat (Penumpang / Pembeli)</option>
-            <option value="driver">Mitra Pengantar (Driver Motor / Mobil)</option>
-            <option value="merchant">Mitra UMKM / Resto (Jual Makanan & Produk)</option>
+        <div id="registerFields" class="hidden space-y-3.5 mb-3.5">
+          <input id="regName" type="text" placeholder="Nama Lengkap" class="w-full px-4 py-3.5 border-2 border-slate-200 focus:border-amber-500 rounded-2xl text-base font-medium focus:outline-none" />
+          <input id="regPhone" type="tel" placeholder="Nomor WhatsApp (08...)" class="w-full px-4 py-3.5 border-2 border-slate-200 focus:border-amber-500 rounded-2xl text-base font-medium focus:outline-none" />
+          <select id="regRole" class="w-full px-4 py-3.5 border-2 border-slate-200 focus:border-amber-500 rounded-2xl text-base font-bold text-slate-700 bg-white focus:outline-none">
+            <option value="customer">Penumpang / Pembeli</option>
+            <option value="driver">Mitra Pengantar (Driver)</option>
+            <option value="merchant">Mitra Pasar / UMKM</option>
           </select>
         </div>
-      </div>
 
-      <div class="space-y-3">
-        <div>
-          <label class="block text-xs font-semibold text-slate-600 mb-1">Email</label>
-          <input id="emailInput" type="email" placeholder="nama@email.com" class="w-full px-3 py-2 border border-slate-200 rounded-xl text-sm" />
+        <div class="space-y-3.5">
+          <input id="emailInput" type="email" placeholder="Email" class="w-full px-4 py-3.5 border-2 border-slate-200 focus:border-amber-500 rounded-2xl text-base font-medium focus:outline-none" />
+          <input id="passwordInput" type="password" placeholder="Password" class="w-full px-4 py-3.5 border-2 border-slate-200 focus:border-amber-500 rounded-2xl text-base font-medium focus:outline-none" />
         </div>
-        <div>
-          <label class="block text-xs font-semibold text-slate-600 mb-1">Password</label>
-          <input id="passwordInput" type="password" placeholder="Minimal 6 karakter" class="w-full px-3 py-2 border border-slate-200 rounded-xl text-sm" />
+
+        <p id="authMessage" class="text-sm font-semibold text-amber-700 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2 mt-3 hidden"></p>
+
+        <button id="btnSubmitAuth" onclick="handleAuth()" class="w-full bg-dopen hover:bg-blue-700 text-white font-extrabold py-4 rounded-2xl mt-5 text-lg border-2 border-amber-400 shadow-lg transition active:scale-[0.99]">
+          Masuk
+        </button>
+
+        <div class="text-center mt-5 pt-4 border-t border-slate-100">
+          <span id="toggleText" class="text-sm text-slate-500">Belum punya akun?</span>
+          <button onclick="toggleAuthMode()" id="toggleBtn" class="text-base text-dopen font-extrabold ml-1.5 underline decoration-amber-400 decoration-2">Daftar Baru</button>
         </div>
       </div>
-
-      <p id="authMessage" class="text-xs text-slate-600 mt-3 hidden"></p>
-
-      <button id="btnSubmitAuth" onclick="handleAuth()" class="w-full bg-dopen hover:bg-blue-700 text-white font-semibold py-2.5 rounded-xl mt-5 shadow">
-        Masuk Sekarang
-      </button>
-
-      <p class="text-center text-xs text-slate-500 mt-4">
-        <span id="toggleText">Belum punya akun?</span>
-        <button onclick="toggleAuthMode()" id="toggleBtn" class="text-dopen font-bold ml-1 hover:underline">Daftar di sini</button>
-      </p>
     </div>
   </main>
 
-  <!-- HALAMAN UTAMA APLIKASI (RESPONSIF HP & LAPTOP FULL-SCREEN) -->
+  <!-- HALAMAN UTAMA APLIKASI (TANPA HEADER ATAS - FULL SCREEN) -->
   <section id="appSection" class="hidden">
-    <!-- Info Bar User -->
-    <div class="bg-white px-4 lg:px-6 py-2 border-b border-slate-200 flex justify-between items-center text-xs">
-      <div>
-        <span class="text-slate-500">Halo,</span>
-        <strong id="userNameDisplay" class="text-slate-800">-</strong>
-        <span id="userRoleBadge" class="ml-1.5 px-2 py-0.5 rounded-full bg-blue-50 text-dopen border border-blue-100 font-bold uppercase text-[10px]">-</span>
-      </div>
-      <div class="flex items-center gap-1.5">
-        <span class="text-slate-500">Saldo:</span>
-        <strong id="userWalletDisplay" class="text-dopen">Rp 0</strong>
-      </div>
-    </div>
+    <!-- Tombol Toggle Sidebar Mengambang Khusus Laptop -->
+    <button id="btnToggleDesktopNav" onclick="toggleDesktopSidebar()" class="hidden lg:flex fixed top-4 left-4 z-50 w-11 h-11 rounded-2xl bg-dopen text-white border-2 border-amber-400 shadow-lg items-center justify-center font-bold text-lg">
+      ☰
+    </button>
 
-    <!-- Layout Utama: Kolom Bawah di HP, Split Full-Screen di Laptop -->
-    <div class="lg:flex lg:h-[calc(100vh-96px)] lg:overflow-hidden">
-      <!-- Sidebar Navigasi Khusus Laptop (Auto-Hide) -->
-      <aside id="desktopSidebar" class="hidden lg:flex lg:flex-col lg:w-52 bg-white border-r border-slate-200 p-3 justify-between shrink-0 transition-all">
-        <div id="desktopNavItems" class="space-y-1"></div>
-        <div class="text-[10px] text-slate-400 px-2 pt-3 border-t border-slate-100">
-          Dopen Platform v1.0<br/>Biru • Putih • Abu-abu
+    <!-- Layout Utama -->
+    <div class="lg:flex lg:h-screen lg:overflow-hidden">
+      <!-- Sidebar Navigasi Laptop -->
+      <aside id="desktopSidebar" class="hidden lg:flex lg:flex-col lg:w-64 bg-dopen text-white p-4 pt-18 justify-between shrink-0 border-r-2 border-amber-400">
+        <div class="mt-12">
+          <div class="flex items-center gap-3 px-2 mb-6">
+            <div class="w-10 h-10 rounded-xl bg-white text-dopen border-2 border-amber-400 font-black flex items-center justify-center text-xl">D</div>
+            <span class="text-xl font-black tracking-wider">DOPEN</span>
+          </div>
+          <div id="desktopNavItems" class="space-y-2"></div>
+        </div>
+        <div class="text-xs text-amber-200/90 px-2 pt-3 border-t border-blue-400/40 font-medium">
+          Dopen Kupang • v1.4
         </div>
       </aside>
 
-      <!-- Panel Konten Kiri di Laptop / Bawah di HP -->
-      <div id="rolePanel" class="order-2 lg:order-1 w-full lg:w-[420px] lg:shrink-0 p-4 -mt-3 lg:mt-0 relative z-10 bg-white rounded-t-3xl lg:rounded-none shadow-lg lg:shadow-none border-t lg:border-t-0 lg:border-r border-slate-200 min-h-[45vh] lg:h-full lg:overflow-y-auto"></div>
+      <!-- Panel Konten Utama (Info Saldo & Profil Menyatu di Sini) -->
+      <div id="rolePanel" class="order-2 lg:order-1 w-full lg:w-[460px] lg:shrink-0 p-4 -mt-5 lg:mt-0 relative z-10 bg-white rounded-t-3xl lg:rounded-none shadow-2xl lg:shadow-none border-t-2 border-amber-400 lg:border-t-0 lg:border-r lg:border-slate-200 min-h-[58vh] lg:h-full lg:overflow-y-auto"></div>
 
-      <!-- Area Peta Live (Atas di HP, Kanan Luas di Laptop) -->
+      <!-- Area Peta Live Full-Bleed -->
       <div id="mapWrapper" class="order-1 lg:order-2 flex-1 relative">
         <div id="map"></div>
       </div>
     </div>
   </section>
 
-  <!-- MENU NAVIGASI BAWAH KHUSUS MOBILE (BOTTOM NAV) -->
-  <nav id="bottomNav" class="hidden lg:hidden fixed bottom-0 left-0 right-0 bg-white border-t border-slate-200 shadow-[0_-2px_10px_rgba(0,0,0,0.06)] z-50 flex justify-around"></nav>
+  <!-- MENU NAVIGASI BAWAH BESAR & AKSEN EMAS (KHUSUS MOBILE) -->
+  <nav id="bottomNav" class="hidden lg:hidden fixed bottom-0 left-0 right-0 bg-white border-t-2 border-amber-400 shadow-[0_-4px_16px_rgba(18,100,216,0.12)] z-50 flex justify-around"></nav>
 
   <!-- MEMANGGIL FILE MODULAR DOPEN -->
   <script src="config.js"></script>

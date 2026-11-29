@@ -1334,6 +1334,13 @@ async function renderHistoryTab() {
   `;
 }
 
+
+
+async function toggleDopenKit(id, current) {
+  await window.sb.from('profiles').update({ dopen_kit_issued: !current, is_verified: !current }).eq('id', id);
+  renderWalletOrPromoTab();
+}
+
 async function renderWalletOrPromoTab() {
   const st = window.DOPEN_STATE;
   const panel = document.getElementById('rolePanel');
@@ -1351,22 +1358,83 @@ async function renderWalletOrPromoTab() {
     renderMerchantOrders();
   } else if (st.profile.role === 'driver') {
     const { data: txs } = await window.sb.from('wallet_transactions').select('*').eq('user_id', st.user.id).order('created_at', { ascending: false }).limit(15);
+    const { data: myReqs } = await window.sb.from('withdrawals').select('*').eq('driver_id', st.user.id).eq('status', 'pending');
+
     panel.innerHTML = `
       ${renderEmbeddedUserStrip()}
-      <div class="bg-slate-50 border-2 border-amber-300 rounded-2xl p-3.5 mb-4 space-y-2.5 text-sm">
-        <div class="font-extrabold text-slate-800">Tarik Saldo</div>
-        <input id="wdAmount" type="number" placeholder="Nominal (min. Rp 20.000)" class="w-full px-3.5 py-2.5 bg-white border border-slate-200 rounded-xl" />
-        <input id="wdBank" type="text" placeholder="Bank / E-Wallet & No. Rek" class="w-full px-3.5 py-2.5 bg-white border border-slate-200 rounded-xl" />
-        <button onclick="requestDriverWithdraw()" class="w-full bg-dopen text-white font-extrabold py-3 rounded-xl border border-amber-400">Ajukan Penarikan</button>
+
+      <!-- FORM TOP-UP DEPOSIT KERJA DRIVER -->
+      <div class="bg-blue-50/80 border-2 border-amber-400 rounded-2xl p-3.5 mb-3 space-y-2.5 text-sm">
+        <div class="font-extrabold text-dopen">Isi Deposit Kerja (Top-Up)</div>
+        <div class="grid grid-cols-3 gap-1.5">
+          <button type="button" onclick="document.getElementById('topupAmount').value=25000" class="py-1.5 bg-white border border-amber-300 rounded-xl font-extrabold text-xs text-dopen">Rp 25rb</button>
+          <button type="button" onclick="document.getElementById('topupAmount').value=50000" class="py-1.5 bg-white border border-amber-300 rounded-xl font-extrabold text-xs text-dopen">Rp 50rb</button>
+          <button type="button" onclick="document.getElementById('topupAmount').value=100000" class="py-1.5 bg-white border border-amber-300 rounded-xl font-extrabold text-xs text-dopen">Rp 100rb</button>
+        </div>
+        <input id="topupAmount" type="number" placeholder="Nominal top-up (min. Rp 20.000)" class="w-full px-3.5 py-2.5 bg-white border border-slate-200 rounded-xl" />
+        <select id="topupMethod" class="w-full px-3.5 py-2.5 bg-white border border-slate-200 rounded-xl font-bold text-xs">
+          <option value="Setor Tunai di Posko Dopen">Setor Tunai di Posko Dopen</option>
+          <option value="Transfer Bank / QRIS Dopen">Transfer Bank / QRIS Dopen</option>
+        </select>
+        <label class="block border-2 border-dashed border-amber-400 bg-white rounded-xl p-2.5 text-center cursor-pointer text-xs font-bold text-slate-700">
+          ${DOPEN_ICONS.camera} <span id="topupProofLabel">Foto Bukti Transfer (Opsional)</span>
+          <input id="topupProofInput" type="file" accept="image/*" onchange="document.getElementById('topupProofLabel').innerText = this.files[0]?.name || 'Bukti dipilih'" class="hidden" />
+        </label>
+        <button onclick="requestDriverTopup()" class="w-full bg-dopen text-white font-extrabold py-3 rounded-xl border border-amber-400 shadow">
+          Ajukan Top-Up Deposit
+        </button>
       </div>
+
+      <!-- STATUS PENGAJUAN PENDING -->
+      ${(myReqs && myReqs.length > 0) ? `
+        <div class="bg-amber-50 border border-amber-300 rounded-2xl p-3 mb-3 text-xs space-y-1">
+          <div class="font-extrabold text-amber-800">Menunggu Konfirmasi Admin (${myReqs.length}):</div>
+          ${myReqs.map(r => `<div>• ${r.request_type === 'topup' ? 'Top-Up' : 'Tarik Saldo'} <strong>Rp ${Number(r.amount).toLocaleString('id-ID')}</strong> (${r.bank_info})</div>`).join('')}
+        </div>
+      ` : ''}
+
+      <!-- FORM TARIK SALDO -->
+      <div class="bg-slate-50 border border-slate-200 rounded-2xl p-3.5 mb-4 space-y-2.5 text-sm">
+        <div class="font-extrabold text-slate-800">Tarik Saldo ke Rekening / E-Wallet</div>
+        <input id="wdAmount" type="number" placeholder="Nominal tarik (min. Rp 20.000)" class="w-full px-3.5 py-2.5 bg-white border border-slate-200 rounded-xl" />
+        <input id="wdBank" type="text" placeholder="Bank / E-Wallet & No. Rek" class="w-full px-3.5 py-2.5 bg-white border border-slate-200 rounded-xl" />
+        <button onclick="requestDriverWithdraw()" class="w-full bg-slate-800 text-white font-extrabold py-3 rounded-xl">Ajukan Penarikan</button>
+      </div>
+
       <div class="space-y-2">
         ${(txs || []).map(t => `<div class="p-3 border rounded-xl flex justify-between text-xs"><span>${t.notes || t.type}</span><strong class="text-dopen">${Number(t.amount) >= 0 ? '+' : ''}Rp ${Number(t.amount).toLocaleString('id-ID')}</strong></div>`).join('')}
       </div>
     `;
   } else {
     const { data: drivers } = await window.sb.from('profiles').select('*').eq('role', 'driver');
+    const { data: pendingReqs } = await window.sb.from('withdrawals').select('*, driver:profiles!driver_id(full_name, wallet_balance)').eq('status', 'pending').order('created_at', { ascending: false });
+
     panel.innerHTML = `
       ${renderEmbeddedUserStrip()}
+
+      <!-- DAFTAR PENGAJUAN TOP-UP & TARIK SALDO DARI DRIVER -->
+      ${(pendingReqs && pendingReqs.length > 0) ? `
+        <h3 class="font-extrabold text-base text-dopen mb-2">Pengajuan Top-Up & Tarik Saldo (${pendingReqs.length})</h3>
+        <div class="space-y-2.5 mb-4">
+          ${pendingReqs.map(r => {
+            const isTopup = r.request_type === 'topup';
+            return `
+              <div class="p-3.5 bg-blue-50 border-2 border-amber-400 rounded-2xl text-xs space-y-2">
+                <div class="flex justify-between font-extrabold">
+                  <span class="text-dopen">${isTopup ? 'TOP-UP DEPOSIT' : 'TARIK SALDO'} • ${r.driver?.full_name}</span>
+                  <span class="text-sm text-slate-900">Rp ${Number(r.amount).toLocaleString('id-ID')}</span>
+                </div>
+                <div class="text-slate-600">Metode/Tujuan: <strong>${r.bank_info}</strong></div>
+                ${r.proof_url ? `<img src="${r.proof_url}" class="w-full max-h-40 object-cover rounded-xl border border-slate-300" />` : ''}
+                <button onclick="approveWalletRequest('${r.id}', '${r.driver_id}', ${r.amount}, ${r.driver?.wallet_balance || 0}, '${r.request_type || 'withdraw'}')" class="w-full bg-dopen text-white font-extrabold py-2.5 rounded-xl border border-amber-400">
+                  ${isTopup ? 'Setujui & Tambah Saldo Mitra' : 'Setujui & Potong Saldo Mitra'}
+                </button>
+              </div>
+            `;
+          }).join('')}
+        </div>
+      ` : ''}
+
       <h3 class="font-extrabold text-base text-dopen mb-3">Aktivasi Dopen Kit & Deposit Mitra</h3>
       <div class="space-y-2.5 mb-4">
         ${(drivers || []).map(d => {
@@ -1398,9 +1466,26 @@ async function renderWalletOrPromoTab() {
   }
 }
 
-async function toggleDopenKit(id, current) {
-  await window.sb.from('profiles').update({ dopen_kit_issued: !current, is_verified: !current }).eq('id', id);
-  renderWalletOrPromoTab();
+async function requestDriverTopup() {
+  const st = window.DOPEN_STATE;
+  const amount = Number(document.getElementById('topupAmount').value);
+  const method = document.getElementById('topupMethod').value;
+  const fileEl = document.getElementById('topupProofInput');
+
+  if (amount < 20000) return alert('Minimal top-up deposit Rp 20.000.');
+  const proofUrl = fileEl && fileEl.files[0] ? await compressProductImage(fileEl.files[0]) : null;
+
+  const { error } = await window.sb.from('withdrawals').insert([{
+    driver_id: st.user.id,
+    request_type: 'topup',
+    amount,
+    bank_info: method,
+    proof_url: proofUrl,
+    status: 'pending'
+  }]);
+
+  if (error) alert('Gagal mengajukan top-up: ' + error.message);
+  else { alert('Pengajuan top-up terkirim! Admin akan segera memverifikasi.'); renderWalletOrPromoTab(); }
 }
 
 async function requestDriverWithdraw() {
@@ -1408,9 +1493,31 @@ async function requestDriverWithdraw() {
   const amount = Number(document.getElementById('wdAmount').value);
   const bankInfo = document.getElementById('wdBank').value.trim();
   if (amount < 20000 || amount > Number(st.profile.wallet_balance) || !bankInfo) return alert('Periksa nominal dan rekening.');
-  await window.sb.from('withdrawals').insert([{ driver_id: st.user.id, amount, bank_info: bankInfo, status: 'pending' }]);
-  alert('Pengajuan terkirim!'); renderWalletOrPromoTab();
+  await window.sb.from('withdrawals').insert([{ driver_id: st.user.id, request_type: 'withdraw', amount, bank_info: bankInfo, status: 'pending' }]);
+  alert('Pengajuan tarik saldo terkirim!'); renderWalletOrPromoTab();
 }
+
+async function approveWalletRequest(reqId, driverId, amount, currentBal, reqType) {
+  const isTopup = reqType === 'topup';
+  const newBal = isTopup
+    ? Number(currentBal) + Number(amount)
+    : Math.max(0, Number(currentBal) - Number(amount));
+
+  await window.sb.from('withdrawals').update({ status: 'approved', processed_at: new Date().toISOString() }).eq('id', reqId);
+  await window.sb.from('profiles').update({ wallet_balance: newBal }).eq('id', driverId);
+  await window.sb.from('wallet_transactions').insert([{
+    user_id: driverId,
+    type: isTopup ? 'topup' : 'withdrawal',
+    amount: isTopup ? Number(amount) : -Number(amount),
+    balance_after: newBal,
+    notes: isTopup ? 'Top-Up Deposit Disetujui Admin' : 'Pencairan Saldo Disetujui Admin'
+  }]);
+
+  alert(isTopup ? 'Saldo deposit mitra berhasil ditambahkan!' : 'Penarikan saldo disetujui dan saldo dipotong!');
+  renderWalletOrPromoTab();
+}
+
+
 
 async function topupDriver(id, bal) {
   const newBal = Number(bal) + 50000;

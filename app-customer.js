@@ -1,4 +1,4 @@
-// app-customer.js - Modul Pelanggan Dopen (Anti-NaN, UI Kartu Modern, Deskripsi Singkat & Custom Selector)
+// app-customer.js - Modul Pelanggan (Compact Menu, Peta Luas, Pesan Orang Lain & Simpan Lokasi)
 let selectedMerchant = null;
 let selectedShopCategory = 'Semua';
 let productSearchQuery = '';
@@ -12,18 +12,55 @@ let extraStops = [];
 let selectedCarSubtype = 'mobil_kecil';
 let selectedCargoSubtype = 'motor_kurir';
 let selectedPaymentMethod = 'cash';
+let isServiceExpanded = false; // Saat menu dipilih, grid besar otomatis mengecil agar peta & input luas
+let isOrderForOther = false;
 
 function safeMoney(val) {
   const num = Number(val);
   return Number.isFinite(num) ? Math.max(0, num) : 0;
 }
 
+// Simpan & Muat Lokasi Favorit Pelanggan (Rumah, Kantor, Kos, dll)
+function getSavedPlaces() {
+  try {
+    return JSON.parse(localStorage.getItem('dopen_saved_places') || '[]');
+  } catch (e) { return []; }
+}
+
+function saveCustomPlace(targetType) {
+  const st = window.DOPEN_STATE;
+  const coords = targetType === 'pickup' ? st.pickupCoords : st.dropoffCoords;
+  if (!coords) return alert('Tentukan titik lokasi di peta terlebih dahulu!');
+  const labelName = prompt('Beri nama lokasi ini (cth: Rumah Naikolan, Kantor, Kos Adik):');
+  if (!labelName || !labelName.trim()) return;
+
+  const list = getSavedPlaces();
+  list.unshift({ name: labelName.trim(), lat: coords.lat, lng: coords.lng });
+  localStorage.setItem('dopen_saved_places', JSON.stringify(list.slice(0, 8)));
+  alert(`Lokasi "${labelName.trim()}" berhasil disimpan!`);
+  renderTransportAndCourierArea();
+}
+
+function applySavedPlace(targetType, idx) {
+  const place = getSavedPlaces()[idx];
+  if (!place) return;
+  selectSearchedPlace(targetType, place.lat, place.lng, place.name);
+}
+
 function selectService(type) {
   window.DOPEN_STATE.selectedService = type;
+  isServiceExpanded = true; // Kecilkan grid menu agar peta & kolom jemput/tujuan tampil utama
   selectedMerchant = null;
   productSearchQuery = '';
   foodCart = {};
   extraStops = [];
+
+  if (type === 'ojek_motor' || type === 'mobil' || type === 'kurir_barang') {
+    toggleCustomerMapPicker(true, 'dropoff');
+  } else {
+    toggleCustomerMapPicker(false);
+  }
+
   if (typeof resetMapRoute === 'function' && window.DOPEN_STATE.dropoffCoords) calculateRouteAndFare();
   renderCustomerForm();
 }
@@ -46,8 +83,20 @@ async function renderCustomerForm() {
     { id: 'isi_galon', icon: DOPEN_ICONS.galon3d, title: 'Galon PP', desc: 'Isi ulang air' }
   ];
 
-  panel.innerHTML = `
-    ${renderEmbeddedUserStrip()}
+  // Jika user sudah memilih layanan, tampilkan bar ikon ringkas (Compact) agar peta dan input alamat luas
+  const menuHtml = isServiceExpanded ? `
+    <div class="flex items-center gap-1.5 overflow-x-auto pb-2 mb-3 border-b border-slate-100">
+      ${services.map(s => `
+        <button onclick="selectService('${s.id}')" class="px-2.5 py-1.5 rounded-xl flex items-center gap-1.5 shrink-0 border transition ${st.selectedService === s.id ? 'bg-dopen text-white border-amber-400 shadow-sm' : 'bg-slate-50 text-slate-600 border-slate-200'}">
+          <span class="w-5 h-5 flex items-center justify-center scale-75">${s.icon}</span>
+          <span class="text-[11px] font-extrabold">${s.title}</span>
+        </button>
+      `).join('')}
+      <button onclick="isServiceExpanded=false; toggleCustomerMapPicker(false); renderCustomerForm();" class="px-2.5 py-1.5 rounded-xl bg-amber-100 text-amber-900 text-[10px] font-black shrink-0">
+        Semua Menu
+      </button>
+    </div>
+  ` : `
     <div class="grid grid-cols-2 sm:grid-cols-3 gap-2.5 mb-4">
       ${services.map(s => `
         <button onclick="selectService('${s.id}')" class="p-3 rounded-2xl flex flex-col items-center justify-center text-center menu-emboss ${st.selectedService === s.id ? 'menu-emboss-active text-dopen' : 'text-slate-700'}">
@@ -57,6 +106,11 @@ async function renderCustomerForm() {
         </button>
       `).join('')}
     </div>
+  `;
+
+  panel.innerHTML = `
+    ${isServiceExpanded ? '' : renderEmbeddedUserStrip()}
+    ${menuHtml}
     <div id="serviceDynamicArea"></div>
   `;
 
@@ -241,12 +295,15 @@ function renderTransportAndCourierArea() {
   const isDetour = safeMoney(st.detourKm) > 0.5;
   const extraStopFee = (validStopsCount > 0 && isDetour) ? (validStopsCount * 2500) : 0;
 
-  // Perhitungan aman anti-NaN
   const baseGross = safeMoney(st.grossFare);
   const discountVal = safeMoney(st.discount);
   const mult = getFleetFareMultiplier();
   const adjustedGross = Math.round((baseGross * mult) / 500) * 500;
   const totalWithStops = Math.max(0, adjustedGross - discountVal) + extraStopFee;
+  const savedPlaces = getSavedPlaces();
+
+  // Rincian tarif & tombol Pesan Sekarang BARU MUNCUL setelah titik tujuan ditentukan!
+  const isRouteReady = Boolean(st.dropoffCoords && safeMoney(st.distanceKm) > 0);
 
   const carOptions = [
     { id: 'mobil_kecil', title: 'Mobil Kecil', desc: '1-4 Penumpang • City Car' },
@@ -261,12 +318,15 @@ function renderTransportAndCourierArea() {
   ];
 
   document.getElementById('serviceDynamicArea').innerHTML = `
-    <div class="space-y-2.5 mb-3 relative">
-      <div class="flex gap-2 items-center">
+    <div class="space-y-2 mb-3 relative">
+      <!-- LOKASI JEMPUT + TOMBOL NAMAI LOKASI -->
+      <div class="flex gap-1.5 items-center">
         <span class="w-7 h-7 rounded-full bg-dopen text-white border border-amber-400 text-xs font-black flex items-center justify-center shrink-0">J</span>
-        <input id="pickupText" onfocus="toggleCustomerMapPicker(true, 'pickup')" oninput="searchLocation(this.value, 'pickup')" type="text" placeholder="Ketik atau tunjuk lokasi jemput..." class="w-full px-3.5 py-2.5 border-2 border-slate-200 focus:border-amber-500 rounded-xl text-xs font-semibold focus:outline-none" />
-        <button type="button" onclick="toggleCustomerMapPicker(true, 'pickup')" class="text-xs bg-slate-100 text-slate-700 px-3 py-2.5 rounded-xl font-bold shrink-0">Peta</button>
+        <input id="pickupText" onfocus="toggleCustomerMapPicker(true, 'pickup')" oninput="searchLocation(this.value, 'pickup')" type="text" placeholder="Ketik atau tunjuk lokasi jemput..." class="w-full px-3 py-2 border-2 border-slate-200 focus:border-amber-500 rounded-xl text-xs font-semibold focus:outline-none" />
+        <button type="button" onclick="saveCustomPlace('pickup')" title="Simpan & Namai Lokasi Jemput" class="text-[11px] bg-amber-100 text-amber-900 px-2.5 py-2 rounded-xl font-extrabold shrink-0">+ Namai</button>
+        <button type="button" onclick="toggleCustomerMapPicker(true, 'pickup')" class="text-[11px] bg-slate-100 text-slate-700 px-2.5 py-2 rounded-xl font-bold shrink-0">Peta</button>
       </div>
+
       ${extraStops.map((stopObj, idx) => `
         <div class="flex gap-1.5 items-center pl-2">
           <span class="w-6 h-6 rounded-full bg-amber-400 text-slate-900 text-[11px] font-black flex items-center justify-center shrink-0">${idx + 1}</span>
@@ -275,72 +335,97 @@ function renderTransportAndCourierArea() {
           <button type="button" onclick="removeExtraStop(${idx})" class="w-7 h-8 rounded-xl bg-slate-200 text-slate-700 font-bold text-xs shrink-0">✕</button>
         </div>
       `).join('')}
-      <div class="flex gap-2 items-center">
+
+      <!-- LOKASI TUJUAN + TOMBOL NAMAI LOKASI -->
+      <div class="flex gap-1.5 items-center">
         <span class="w-7 h-7 rounded-full bg-white text-dopen border-2 border-amber-500 text-xs font-black flex items-center justify-center shrink-0">T</span>
-        <input id="dropoffText" onfocus="toggleCustomerMapPicker(true, 'dropoff')" oninput="searchLocation(this.value, 'dropoff')" type="text" placeholder="Ketik atau tunjuk tujuan akhir..." class="w-full px-3.5 py-2.5 border-2 border-slate-200 focus:border-amber-500 rounded-xl text-xs font-semibold focus:outline-none" />
-        <button type="button" onclick="toggleCustomerMapPicker(true, 'dropoff')" class="text-xs bg-blue-50 text-dopen border border-amber-300 px-3 py-2.5 rounded-xl font-bold shrink-0">Peta</button>
+        <input id="dropoffText" onfocus="toggleCustomerMapPicker(true, 'dropoff')" oninput="searchLocation(this.value, 'dropoff')" type="text" placeholder="Ketik atau ketuk titik tujuan di peta..." class="w-full px-3 py-2 border-2 border-slate-200 focus:border-amber-500 rounded-xl text-xs font-semibold focus:outline-none" />
+        ${st.dropoffCoords ? `<button type="button" onclick="saveCustomPlace('dropoff')" title="Simpan & Namai Lokasi Tujuan" class="text-[11px] bg-amber-100 text-amber-900 px-2.5 py-2 rounded-xl font-extrabold shrink-0">+ Namai</button>` : ''}
+        <button type="button" onclick="toggleCustomerMapPicker(true, 'dropoff')" class="text-[11px] bg-blue-50 text-dopen border border-amber-300 px-2.5 py-2 rounded-xl font-bold shrink-0">Peta</button>
       </div>
 
-      <!-- PILIHAN MODERN KARTU MOBIL PENUMPANG (PENGGANTI DROPDOWN JADUL) -->
-      ${st.selectedService === 'mobil' ? `
-        <div class="bg-blue-50/60 border border-amber-300 p-2.5 rounded-2xl">
-          <div class="text-[11px] font-extrabold text-dopen mb-1.5">Pilih Kelas Mobil Penumpang:</div>
-          <div class="space-y-1.5">
-            ${carOptions.map(c => `
-              <button type="button" onclick="selectedCarSubtype='${c.id}'; renderTransportAndCourierArea();" class="w-full p-2.5 rounded-xl border-2 flex justify-between items-center text-left transition ${selectedCarSubtype === c.id ? 'bg-white border-amber-400 shadow-sm' : 'bg-white/70 border-slate-200'}">
-                <div>
-                  <div class="font-extrabold text-xs ${selectedCarSubtype === c.id ? 'text-dopen' : 'text-slate-800'}">${c.title}</div>
-                  <div class="text-[10px] text-slate-500">${c.desc}</div>
-                </div>
-                <span class="w-4 h-4 rounded-full border-2 flex items-center justify-center ${selectedCarSubtype === c.id ? 'border-amber-500 bg-dopen' : 'border-slate-300'}">
-                  ${selectedCarSubtype === c.id ? '<span class="w-1.5 h-1.5 rounded-full bg-white"></span>' : ''}
-                </span>
-              </button>
-            `).join('')}
-          </div>
+      <!-- PINTASAN LOKASI YANG SUDAH DINAMAI PELANGGAN -->
+      ${savedPlaces.length > 0 ? `
+        <div class="flex gap-1.5 overflow-x-auto py-1">
+          ${savedPlaces.map((pl, i) => `
+            <button type="button" onclick="applySavedPlace('dropoff', ${i})" class="px-2.5 py-1 rounded-full bg-blue-50 text-dopen border border-blue-200 text-[10px] font-extrabold shrink-0">
+              ★ ${pl.name}
+            </button>
+          `).join('')}
         </div>
       ` : ''}
 
-      <!-- PILIHAN MODERN ARMADA BARANG (PENGGANTI DROPDOWN JADUL) -->
-      ${st.selectedService === 'kurir_barang' ? `
-        <div class="bg-blue-50/60 border border-amber-300 p-2.5 rounded-2xl space-y-2">
-          <div class="text-[11px] font-extrabold text-dopen">Pilih Armada Angkut Barang / Material:</div>
-          <div class="space-y-1.5">
-            ${cargoOptions.map(cg => `
-              <button type="button" onclick="selectedCargoSubtype='${cg.id}'; renderTransportAndCourierArea();" class="w-full p-2.5 rounded-xl border-2 flex justify-between items-center text-left transition ${selectedCargoSubtype === cg.id ? 'bg-white border-amber-400 shadow-sm' : 'bg-white/70 border-slate-200'}">
-                <div>
-                  <div class="font-extrabold text-xs ${selectedCargoSubtype === cg.id ? 'text-dopen' : 'text-slate-800'}">${cg.title}</div>
-                  <div class="text-[10px] text-slate-500">${cg.desc}</div>
-                </div>
-                <span class="w-4 h-4 rounded-full border-2 flex items-center justify-center ${selectedCargoSubtype === cg.id ? 'border-amber-500 bg-dopen' : 'border-slate-300'}">
-                  ${selectedCargoSubtype === cg.id ? '<span class="w-1.5 h-1.5 rounded-full bg-white"></span>' : ''}
-                </span>
-              </button>
-            `).join('')}
+      <div id="addressSuggestions" class="hidden bg-white border-2 border-amber-400 rounded-xl shadow-lg max-h-44 overflow-y-auto z-30"></div>
+
+      <!-- OPSI PESAN JEMPUTAN UNTUK ORANG LAIN -->
+      <div class="pt-1">
+        <button type="button" onclick="isOrderForOther=!isOrderForOther; renderTransportAndCourierArea();" class="text-xs font-extrabold px-3 py-1.5 rounded-xl border transition ${isOrderForOther ? 'bg-dopen text-white border-amber-400' : 'bg-slate-50 text-slate-600 border-slate-200'}">
+          ${isOrderForOther ? '✓ Memesankan untuk Orang Lain' : '+ Pesankan Jemputan untuk Orang Lain'}
+        </button>
+        ${isOrderForOther ? `
+          <div class="grid grid-cols-2 gap-2 mt-2 bg-amber-50/70 p-2.5 rounded-xl border border-amber-300">
+            <input id="passengerNameInput" type="text" placeholder="Nama Penumpang..." class="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs font-semibold" />
+            <input id="passengerPhoneInput" type="tel" placeholder="No. WA Penumpang..." class="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs font-semibold" />
           </div>
-          <input id="itemDescInput" type="text" placeholder="Rincian barang / muatan (cth: Pasir 1 ret, Lemari, Dokumen)..." class="w-full px-3.5 py-2 bg-white border border-slate-200 rounded-xl text-xs" />
-          <div class="grid grid-cols-2 gap-2">
-            <input id="recipientNameInput" type="text" placeholder="Nama Penerima" class="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs" />
-            <input id="recipientPhoneInput" type="tel" placeholder="No. HP Penerima" class="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs" />
-          </div>
-        </div>
-      ` : ''}
+        ` : ''}
+      </div>
 
       ${(st.selectedService === 'ojek_motor' || st.selectedService === 'mobil') && extraStops.length < 3 ? `<button type="button" onclick="addExtraStop()" class="text-xs font-extrabold text-dopen bg-blue-50 hover:bg-blue-100 border border-amber-300 px-3 py-1.5 rounded-xl">+ Tambah Titik Singgah (Gratis Jika Searah!)</button>` : ''}
-      <div id="addressSuggestions" class="hidden bg-white border-2 border-amber-400 rounded-xl shadow-lg max-h-44 overflow-y-auto z-30"></div>
     </div>
 
-    <div id="fareSummaryBox" class="${safeMoney(st.distanceKm) > 0 ? '' : 'hidden'} bg-slate-50 border-2 border-amber-300 rounded-2xl p-3.5 mb-3 text-xs">
-      <div class="flex justify-between mb-1"><span class="text-slate-500">Total Jarak Rute</span><strong id="distDisplay">${safeMoney(st.distanceKm)} km</strong></div>
-      <div class="flex justify-between mb-1"><span class="text-slate-500">Tarif Armada</span><span id="grossFareDisplay">Rp ${adjustedGross.toLocaleString('id-ID')}</span></div>
-      ${validStopsCount > 0 ? `<div class="flex justify-between mb-1 ${extraStopFee === 0 ? 'text-dopen font-bold' : 'text-slate-700'}"><span>Singgah (${validStopsCount} titik • ${extraStopFee === 0 ? 'Searah' : 'Memutar'})</span><strong>${extraStopFee === 0 ? 'GRATIS (Rp 0)' : '+ Rp ' + extraStopFee.toLocaleString('id-ID')}</strong></div>` : ''}
-      <div class="flex justify-between text-amber-700 font-semibold mb-2"><span>Diskon Promo</span><span id="discountDisplay">- Rp ${discountVal.toLocaleString('id-ID')}</span></div>
-      <div class="flex justify-between text-base font-black text-dopen border-t border-slate-200 pt-2"><span>Total Bayar</span><span id="finalFareDisplay">Rp ${totalWithStops.toLocaleString('id-ID')}</span></div>
-      <div class="flex gap-2 mt-2.5"><input id="promoInput" type="text" placeholder="Kode promo..." class="w-full px-3 py-2 border border-slate-200 rounded-xl text-xs uppercase bg-white font-bold" /><button onclick="applyPromoCode()" class="bg-slate-800 text-white text-xs px-3.5 py-2 rounded-xl font-bold">Pakai</button></div>
-      <p id="promoMsg" class="hidden"></p>
-      ${renderModernPaymentSelector('renderTransportAndCourierArea')}
-    </div>
-    <button onclick="submitOrder()" class="w-full bg-dopen hover:bg-blue-700 text-white font-extrabold py-3.5 rounded-2xl border-2 border-amber-400 shadow-lg text-base transition">Pesan Dopen Sekarang</button>
+    <!-- PILIHAN KARTU MOBIL PENUMPANG -->
+    ${st.selectedService === 'mobil' ? `
+      <div class="bg-blue-50/60 border border-amber-300 p-2.5 rounded-2xl mb-3">
+        <div class="text-[11px] font-extrabold text-dopen mb-1.5">Pilih Kelas Mobil Penumpang:</div>
+        <div class="grid grid-cols-3 gap-1.5">
+          ${carOptions.map(c => `
+            <button type="button" onclick="selectedCarSubtype='${c.id}'; renderTransportAndCourierArea();" class="p-2 rounded-xl border-2 text-center transition ${selectedCarSubtype === c.id ? 'bg-white border-amber-400 shadow-sm' : 'bg-white/70 border-slate-200'}">
+              <div class="font-extrabold text-[11px] ${selectedCarSubtype === c.id ? 'text-dopen' : 'text-slate-800'}">${c.title}</div>
+              <div class="text-[9px] text-slate-500 mt-0.5">${c.desc}</div>
+            </button>
+          `).join('')}
+        </div>
+      </div>
+    ` : ''}
+
+    <!-- PILIHAN ARMADA ANGKUTAN BARANG -->
+    ${st.selectedService === 'kurir_barang' ? `
+      <div class="bg-blue-50/60 border border-amber-300 p-2.5 rounded-2xl mb-3 space-y-2">
+        <div class="text-[11px] font-extrabold text-dopen">Pilih Armada Angkut Barang / Material:</div>
+        <div class="grid grid-cols-3 gap-1.5">
+          ${cargoOptions.map(cg => `
+            <button type="button" onclick="selectedCargoSubtype='${cg.id}'; renderTransportAndCourierArea();" class="p-2 rounded-xl border-2 text-center transition ${selectedCargoSubtype === cg.id ? 'bg-white border-amber-400 shadow-sm' : 'bg-white/70 border-slate-200'}">
+              <div class="font-extrabold text-[11px] ${selectedCargoSubtype === cg.id ? 'text-dopen' : 'text-slate-800'}">${cg.title}</div>
+              <div class="text-[9px] text-slate-500 mt-0.5">${cg.desc}</div>
+            </button>
+          `).join('')}
+        </div>
+        <input id="itemDescInput" type="text" placeholder="Rincian barang / muatan (cth: Pasir 1 ret, Lemari, Dokumen)..." class="w-full px-3.5 py-2 bg-white border border-slate-200 rounded-xl text-xs" />
+        <div class="grid grid-cols-2 gap-2">
+          <input id="recipientNameInput" type="text" placeholder="Nama Penerima" class="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs" />
+          <input id="recipientPhoneInput" type="tel" placeholder="No. HP Penerima" class="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs" />
+        </div>
+      </div>
+    ` : ''}
+
+    <!-- INFO JARAK, TOTAL BAYAR & TOMBOL PESAN SEKARANG BARU MUNCUL SETELAH TITIK JEMPUT & TUJUAN DITENTUKAN -->
+    ${!isRouteReady ? `
+      <div class="bg-amber-50 border border-amber-300 rounded-2xl p-3 text-center text-xs font-bold text-amber-900">
+        Ketuk titik tujuan pada peta di atas atau ketik nama tujuan untuk melihat tarif & memesan.
+      </div>
+    ` : `
+      <div id="fareSummaryBox" class="bg-slate-50 border-2 border-amber-300 rounded-2xl p-3.5 mb-3 text-xs">
+        <div class="flex justify-between mb-1"><span class="text-slate-500">Total Jarak Rute</span><strong id="distDisplay">${safeMoney(st.distanceKm)} km</strong></div>
+        <div class="flex justify-between mb-1"><span class="text-slate-500">Tarif Armada</span><span id="grossFareDisplay">Rp ${adjustedGross.toLocaleString('id-ID')}</span></div>
+        ${validStopsCount > 0 ? `<div class="flex justify-between mb-1 ${extraStopFee === 0 ? 'text-dopen font-bold' : 'text-slate-700'}"><span>Singgah (${validStopsCount} titik • ${extraStopFee === 0 ? 'Searah' : 'Memutar'})</span><strong>${extraStopFee === 0 ? 'GRATIS (Rp 0)' : '+ Rp ' + extraStopFee.toLocaleString('id-ID')}</strong></div>` : ''}
+        <div class="flex justify-between text-amber-700 font-semibold mb-2"><span>Diskon Promo</span><span id="discountDisplay">- Rp ${discountVal.toLocaleString('id-ID')}</span></div>
+        <div class="flex justify-between text-base font-black text-dopen border-t border-slate-200 pt-2"><span>Total Bayar</span><span id="finalFareDisplay">Rp ${totalWithStops.toLocaleString('id-ID')}</span></div>
+        <div class="flex gap-2 mt-2.5"><input id="promoInput" type="text" placeholder="Kode promo..." class="w-full px-3 py-2 border border-slate-200 rounded-xl text-xs uppercase bg-white font-bold" /><button onclick="applyPromoCode()" class="bg-slate-800 text-white text-xs px-3.5 py-2 rounded-xl font-bold">Pakai</button></div>
+        <p id="promoMsg" class="hidden"></p>
+        ${renderModernPaymentSelector('renderTransportAndCourierArea')}
+      </div>
+      <button onclick="submitOrder()" class="w-full bg-dopen hover:bg-blue-700 text-white font-extrabold py-3.5 rounded-2xl border-2 border-amber-400 shadow-lg text-base transition">Pesan Dopen Sekarang</button>
+    `}
   `;
   syncAddressInputs();
 }
@@ -476,6 +561,7 @@ async function renderCustomerActiveOrder() {
         <div><strong>Asal:</strong> ${o.pickup_address}</div>
         ${o.stops_info ? `<div class="text-amber-800 font-bold"><strong>Singgah:</strong> ${o.stops_info}</div>` : ''}
         <div><strong>Tujuan:</strong> ${o.dropoff_address}</div>
+        ${o.recipient_name ? `<div class="text-dopen font-bold"><strong>Penumpang/Penerima:</strong> ${o.recipient_name} (${o.recipient_phone || '-'})</div>` : ''}
         <div class="flex justify-between items-center pt-1.5"><span class="text-sm"><strong>Total:</strong> <strong class="text-dopen">Rp ${safeMoney(o.final_fare).toLocaleString('id-ID')}</strong></span><span class="px-2.5 py-0.5 rounded text-xs font-extrabold ${o.payment_status === 'paid' ? 'bg-dopen text-white' : 'bg-white text-slate-700 border border-slate-300'}">${o.payment_status === 'paid' ? 'LUNAS' : 'BELUM BAYAR'}</span></div>
       </div>
       ${driverCardHtml}
@@ -521,7 +607,7 @@ async function confirmCustomerCancel(compensationAmount) {
   await window.sb.from('orders').update({ status: 'cancelled', cancel_reason: fullReason, cancel_compensation: finalComp }).eq('id', targetOrder.id);
   if (targetOrder.driver_id && finalComp > 0) await window.sb.rpc('grant_cancel_compensation', { p_order_id: targetOrder.id, p_driver_id: targetOrder.driver_id, p_amount: finalComp });
 
-  showCancelModal = false; st.activeOrder = null; alert('Pesanan dibatalkan.'); renderCustomerForm();
+  showCancelModal = false; st.activeOrder = null; isServiceExpanded = false; alert('Pesanan dibatalkan.'); renderCustomerForm();
 }
 
 async function submitPraiseAndFinish() {
@@ -542,7 +628,7 @@ async function triggerCustomerSOS(orderId) {
 
 async function finishReview() {
   const st = window.DOPEN_STATE;
-  st.activeOrder = null; st.dropoffCoords = null; st.distanceKm = 0; st.discount = 0; foodCart = {}; selectedMerchant = null; showCancelModal = false; extraStops = [];
+  st.activeOrder = null; st.dropoffCoords = null; st.distanceKm = 0; st.discount = 0; foodCart = {}; selectedMerchant = null; showCancelModal = false; extraStops = []; isServiceExpanded = false; isOrderForOther = false;
   resetMapRoute();
   toggleCustomerMapPicker(false);
   renderCustomerForm();
@@ -579,15 +665,22 @@ async function submitOrder() {
     ? selectedCarSubtype
     : (st.selectedService === 'kurir_barang' ? selectedCargoSubtype : 'motor_standar');
 
+  const passengerName = isOrderForOther
+    ? (document.getElementById('passengerNameInput')?.value.trim() || '')
+    : (document.getElementById('recipientNameInput')?.value.trim() || '');
+  const passengerPhone = isOrderForOther
+    ? (document.getElementById('passengerPhoneInput')?.value.trim() || '')
+    : (document.getElementById('recipientPhoneInput')?.value.trim() || '');
+
   const { data, error } = await window.sb.from('orders').insert([{
     order_code: 'DPN-' + Date.now().toString().slice(-6), customer_id: st.user.id, zone_id: st.activeZone.id, service_type: st.selectedService,
     vehicle_subtype: chosenSubtype,
     pickup_address: document.getElementById('pickupText').value.trim() || 'Titik Jemput', pickup_lat: st.pickupCoords.lat, pickup_lng: st.pickupCoords.lng,
     dropoff_address: document.getElementById('dropoffText').value.trim() || 'Titik Tujuan', dropoff_lat: st.dropoffCoords.lat, dropoff_lng: st.dropoffCoords.lng,
     stops_info: validStops.length > 0 ? `${validStops.join(' → ')} (${extraStopFee === 0 ? 'Searah' : 'Memutar'})` : null, stops_count: validStops.length,
-    item_description: st.selectedService === 'kurir_barang' ? (document.getElementById('itemDescInput')?.value || '') : null,
-    recipient_name: st.selectedService === 'kurir_barang' ? (document.getElementById('recipientNameInput')?.value || '') : null,
-    recipient_phone: st.selectedService === 'kurir_barang' ? (document.getElementById('recipientPhoneInput')?.value || '') : null,
+    item_description: st.selectedService === 'kurir_barang' ? (document.getElementById('itemDescInput')?.value || '') : (isOrderForOther ? `Jemput Tamu: ${passengerName}` : null),
+    recipient_name: passengerName || null,
+    recipient_phone: passengerPhone || null,
     distance_km: safeMoney(st.distanceKm), gross_fare: totalGross, promo_id: st.promoId, discount_amount: safeMoney(st.discount), final_fare: totalFinal,
     platform_fee: platformFee, driver_net_income: totalGross - platformFee, payment_method: selectedPaymentMethod,
     payment_status: 'unpaid', status: 'searching'

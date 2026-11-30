@@ -1,4 +1,4 @@
-// app-customer.js - Modul Khusus Pelanggan Dopen (5 Jenis Mobil, Fashion & Bahan Bangunan)
+// app-customer.js - Modul Pelanggan (Pemisahan Mobil Penumpang vs Armada Barang Pick Up & Dump Truck)
 let selectedMerchant = null;
 let selectedShopCategory = 'Semua';
 let productSearchQuery = '';
@@ -10,6 +10,7 @@ let selectedBadges = [];
 let showCancelModal = false;
 let extraStops = [];
 let selectedCarSubtype = 'mobil_kecil';
+let selectedCargoSubtype = 'motor_kurir';
 
 function selectService(type) {
   window.DOPEN_STATE.selectedService = type;
@@ -35,7 +36,7 @@ async function renderCustomerForm() {
     <div class="grid grid-cols-3 gap-2.5 mb-4">
       <button onclick="selectService('ojek_motor')" class="h-24 p-2 rounded-2xl flex flex-col items-center justify-center text-center menu-emboss ${st.selectedService === 'ojek_motor' ? 'menu-emboss-active text-dopen' : 'text-slate-700'}">${DOPEN_ICONS.motor3d}<div class="text-xs font-extrabold mt-1">Motor</div></button>
       <button onclick="selectService('mobil')" class="h-24 p-2 rounded-2xl flex flex-col items-center justify-center text-center menu-emboss ${st.selectedService === 'mobil' ? 'menu-emboss-active text-dopen' : 'text-slate-700'}">${DOPEN_ICONS.mobil3d}<div class="text-xs font-extrabold mt-1">Mobil</div></button>
-      <button onclick="selectService('kurir_barang')" class="h-24 p-2 rounded-2xl flex flex-col items-center justify-center text-center menu-emboss ${st.selectedService === 'kurir_barang' ? 'menu-emboss-active text-dopen' : 'text-slate-700'}">${DOPEN_ICONS.kurir3d}<div class="text-xs font-extrabold mt-1">Kurir</div></button>
+      <button onclick="selectService('kurir_barang')" class="h-24 p-2 rounded-2xl flex flex-col items-center justify-center text-center menu-emboss ${st.selectedService === 'kurir_barang' ? 'menu-emboss-active text-dopen' : 'text-slate-700'}">${DOPEN_ICONS.kurir3d}<div class="text-xs font-extrabold mt-1">Angkut Barang</div></button>
       <button onclick="selectService('dopen_food')" class="h-24 p-2 rounded-2xl flex flex-col items-center justify-center text-center menu-emboss ${st.selectedService === 'dopen_food' ? 'menu-emboss-active text-dopen' : 'text-slate-700'}">${DOPEN_ICONS.umkm3d}<div class="text-xs font-extrabold mt-1">UMKM</div></button>
       <button onclick="selectService('titip_belanja')" class="h-24 p-2 rounded-2xl flex flex-col items-center justify-center text-center menu-emboss ${st.selectedService === 'titip_belanja' ? 'menu-emboss-active text-dopen' : 'text-slate-700'}">${DOPEN_ICONS.titip3d}<div class="text-xs font-extrabold mt-1">Titip Belanja</div></button>
       <button onclick="selectService('isi_galon')" class="h-24 p-2 rounded-2xl flex flex-col items-center justify-center text-center menu-emboss ${st.selectedService === 'isi_galon' ? 'menu-emboss-active text-dopen' : 'text-slate-700'}">${DOPEN_ICONS.galon3d}<div class="text-xs font-extrabold mt-1">Galon PP</div></button>
@@ -176,12 +177,19 @@ async function setStopCoordsFromMap(idx, name, lat, lng) {
   else renderTransportAndCourierArea();
 }
 
-function getCarSubtypeMultiplier() {
-  if (window.DOPEN_STATE.selectedService !== 'mobil') return 1;
-  if (selectedCarSubtype === 'mobil_sedang') return 1.15;
-  if (selectedCarSubtype === 'mobil_besar') return 1.4;
-  if (selectedCarSubtype === 'pick_up') return 1.5;
-  if (selectedCarSubtype === 'dump_truck') return 2.5;
+// Pengali Tarif Sesuai Jenis Armada (Mobil Penumpang vs Armada Barang Pick Up / Dump Truck)
+function getFleetFareMultiplier() {
+  const svc = window.DOPEN_STATE.selectedService;
+  if (svc === 'mobil') {
+    if (selectedCarSubtype === 'mobil_sedang') return 1.15;
+    if (selectedCarSubtype === 'mobil_besar') return 1.4;
+    return 1; // mobil_kecil
+  }
+  if (svc === 'kurir_barang') {
+    if (selectedCargoSubtype === 'pick_up') return 2.2;
+    if (selectedCargoSubtype === 'dump_truck') return 4.0;
+    return 1; // motor_kurir
+  }
   return 1;
 }
 
@@ -191,7 +199,7 @@ function renderTransportAndCourierArea() {
   const isDetour = (st.detourKm || 0) > 0.5;
   const extraStopFee = (validStopsCount > 0 && isDetour) ? (validStopsCount * 2500) : 0;
 
-  const mult = getCarSubtypeMultiplier();
+  const mult = getFleetFareMultiplier();
   const adjustedGross = Math.round((st.grossFare * mult) / 500) * 500;
   const totalWithStops = Math.max(0, adjustedGross - st.discount) + extraStopFee;
 
@@ -216,24 +224,38 @@ function renderTransportAndCourierArea() {
         <button type="button" onclick="toggleCustomerMapPicker(true, 'dropoff')" class="text-xs bg-blue-50 text-dopen border border-amber-300 px-3 py-2.5 rounded-xl font-bold shrink-0">Peta</button>
       </div>
 
+      <!-- PILIHAN KHUSUS MOBIL PENUMPANG (TANPA PICK UP / DUMP TRUCK) -->
       ${st.selectedService === 'mobil' ? `
         <div class="bg-blue-50/80 border-2 border-amber-300 p-2.5 rounded-2xl">
-          <label class="block text-[11px] font-extrabold text-dopen mb-1">Pilih Jenis Armada Mobil:</label>
+          <label class="block text-[11px] font-extrabold text-dopen mb-1">Pilih Jenis Mobil Penumpang:</label>
           <select id="carSubtypeSelect" onchange="selectedCarSubtype=this.value; renderTransportAndCourierArea();" class="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-bold text-slate-800">
             <option value="mobil_kecil" ${selectedCarSubtype === 'mobil_kecil' ? 'selected' : ''}>Mobil Kecil (1-4 Penumpang / City Car)</option>
             <option value="mobil_sedang" ${selectedCarSubtype === 'mobil_sedang' ? 'selected' : ''}>Mobil Sedang (MPV 5-7 Penumpang)</option>
-            <option value="mobil_besar" ${selectedCarSubtype === 'mobil_besar' ? 'selected' : ''}>Mobil Agak Besar (Minibus / Box)</option>
-            <option value="pick_up" ${selectedCarSubtype === 'pick_up' ? 'selected' : ''}>Pick Up (Angkut Barang / Pindahan)</option>
-            <option value="dump_truck" ${selectedCarSubtype === 'dump_truck' ? 'selected' : ''}>Dump Truck (Angkut Material Proyek)</option>
+            <option value="mobil_besar" ${selectedCarSubtype === 'mobil_besar' ? 'selected' : ''}>Mobil Agak Besar (Minibus / Rombongan)</option>
           </select>
+        </div>
+      ` : ''}
+
+      <!-- PILIHAN ARMADA ANGKUTAN BARANG (MOTOR KURIR, PICK UP & DUMP TRUCK) -->
+      ${st.selectedService === 'kurir_barang' ? `
+        <div class="bg-blue-50/80 border-2 border-amber-300 p-3 rounded-2xl space-y-2">
+          <label class="block text-[11px] font-extrabold text-dopen">Pilih Armada Angkutan Barang / Material:</label>
+          <select id="cargoSubtypeSelect" onchange="selectedCargoSubtype=this.value; renderTransportAndCourierArea();" class="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-bold text-slate-800">
+            <option value="motor_kurir" ${selectedCargoSubtype === 'motor_kurir' ? 'selected' : ''}>Motor Kurir (Paket / Dokumen / Barang Ringan)</option>
+            <option value="pick_up" ${selectedCargoSubtype === 'pick_up' ? 'selected' : ''}>Mobil Pick Up (Pindahan / Kayu / Semen / Perabot)</option>
+            <option value="dump_truck" ${selectedCargoSubtype === 'dump_truck' ? 'selected' : ''}>Dump Truck (Pasir / Batu Sertu / Material Proyek)</option>
+          </select>
+          <input id="itemDescInput" type="text" placeholder="Rincian barang / muatan (cth: Pasir 1 ret, Lemari, Dokumen)..." class="w-full px-3.5 py-2 bg-white border border-slate-200 rounded-xl text-xs" />
+          <div class="grid grid-cols-2 gap-2">
+            <input id="recipientNameInput" type="text" placeholder="Nama Penerima" class="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs" />
+            <input id="recipientPhoneInput" type="tel" placeholder="No. HP Penerima" class="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs" />
+          </div>
         </div>
       ` : ''}
 
       ${(st.selectedService === 'ojek_motor' || st.selectedService === 'mobil') && extraStops.length < 3 ? `<button type="button" onclick="addExtraStop()" class="text-xs font-extrabold text-dopen bg-blue-50 hover:bg-blue-100 border border-amber-300 px-3 py-1.5 rounded-xl">+ Tambah Titik Singgah (Gratis Jika Searah!)</button>` : ''}
       <div id="addressSuggestions" class="hidden bg-white border-2 border-amber-400 rounded-xl shadow-lg max-h-44 overflow-y-auto z-30"></div>
     </div>
-
-    ${st.selectedService === 'kurir_barang' ? `<div class="bg-slate-50 border border-slate-200 p-3 rounded-2xl mb-3 space-y-2"><input id="itemDescInput" type="text" placeholder="Jenis barang..." class="w-full px-3.5 py-2 bg-white border border-slate-200 rounded-xl text-sm" /><div class="grid grid-cols-2 gap-2"><input id="recipientNameInput" type="text" placeholder="Nama Penerima" class="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-sm" /><input id="recipientPhoneInput" type="tel" placeholder="No. HP Penerima" class="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-sm" /></div></div>` : ''}
 
     <div id="fareSummaryBox" class="${st.distanceKm > 0 ? '' : 'hidden'} bg-slate-50 border-2 border-amber-300 rounded-2xl p-3.5 mb-3 text-sm">
       <div class="flex justify-between mb-1"><span class="text-slate-500">Total Jarak Rute</span><strong id="distDisplay">${st.distanceKm} km</strong></div>
@@ -460,7 +482,7 @@ async function submitOrder() {
   const validStops = extraStops.map(s => s.address.trim()).filter(Boolean);
   const extraStopFee = (validStops.length > 0 && (st.detourKm || 0) > 0.5) ? (validStops.length * 2500) : 0;
 
-  const mult = getCarSubtypeMultiplier();
+  const mult = getFleetFareMultiplier();
   const adjustedGross = Math.round((st.grossFare * mult) / 500) * 500;
   const totalGross = adjustedGross + extraStopFee;
   const totalFinal = Math.max(0, adjustedGross - st.discount) + extraStopFee;
@@ -468,9 +490,13 @@ async function submitOrder() {
   const commPct = st.activeZone ? Number(st.activeZone.commission_pct) : 15;
   const platformFee = Math.round((totalGross * commPct) / 100);
 
+  const chosenSubtype = st.selectedService === 'mobil'
+    ? selectedCarSubtype
+    : (st.selectedService === 'kurir_barang' ? selectedCargoSubtype : 'motor_standar');
+
   const { data, error } = await window.sb.from('orders').insert([{
     order_code: 'DPN-' + Date.now().toString().slice(-6), customer_id: st.user.id, zone_id: st.activeZone.id, service_type: st.selectedService,
-    vehicle_subtype: st.selectedService === 'mobil' ? selectedCarSubtype : 'motor_standar',
+    vehicle_subtype: chosenSubtype,
     pickup_address: document.getElementById('pickupText').value.trim() || 'Titik Jemput', pickup_lat: st.pickupCoords.lat, pickup_lng: st.pickupCoords.lng,
     dropoff_address: document.getElementById('dropoffText').value.trim() || 'Titik Tujuan', dropoff_lat: st.dropoffCoords.lat, dropoff_lng: st.dropoffCoords.lng,
     stops_info: validStops.length > 0 ? `${validStops.join(' → ')} (${extraStopFee === 0 ? 'Searah' : 'Memutar'})` : null, stops_count: validStops.length,

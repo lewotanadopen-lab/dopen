@@ -1,4 +1,4 @@
-// map.js - Logika Peta Leaflet, Multi-Stop Rute & Anti-Blank Resize
+// map.js - Logika Peta Leaflet, Multi-Stop Rute & Perhitungan Tarif Anti-Rp 0
 let dopenMap = null;
 let pickupMarker = null;
 let dropoffMarker = null;
@@ -20,9 +20,8 @@ function createPinIcon(label, bgColor) {
 
 function initDopenMap() {
   const mapEl = document.getElementById('map');
-  if (!mapEl || mapEl.offsetParent === null) return; // Jangan buat peta saat container masih hidden
+  if (!mapEl || mapEl.offsetParent === null) return;
 
-  // Jika peta sudah pernah dibuat, cukup segarkan ukurannya agar tidak blank
   if (dopenMap) {
     dopenMap.invalidateSize(true);
     return;
@@ -178,15 +177,19 @@ function searchLocation(query, targetType) {
 
 function selectSearchedPlace(targetType, lat, lng, label) {
   const st = window.DOPEN_STATE;
-  document.getElementById('addressSuggestions').classList.add('hidden');
+  const box = document.getElementById('addressSuggestions');
+  if (box) box.classList.add('hidden');
+
   if (targetType === 'pickup') {
     st.pickupCoords = { lat: Number(lat), lng: Number(lng) };
     if (pickupMarker) pickupMarker.setLatLng([lat, lng]);
-    document.getElementById('pickupText').value = label;
+    const pEl = document.getElementById('pickupText');
+    if (pEl) pEl.value = label;
     if (dopenMap) dopenMap.setView([lat, lng], 15);
   } else {
     setDropoffPin(Number(lat), Number(lng));
-    document.getElementById('dropoffText').value = label;
+    const dEl = document.getElementById('dropoffText');
+    if (dEl) dEl.value = label;
   }
   if (st.dropoffCoords) calculateRouteAndFare();
 }
@@ -208,7 +211,7 @@ async function calculateRouteAndFare() {
 
     if (data.routes && data.routes.length > 0) {
       const route = data.routes[0];
-      st.distanceKm = Number((route.distance / 1000).toFixed(2));
+      st.distanceKm = Math.max(0.5, Number((route.distance / 1000).toFixed(2)));
 
       st.detourKm = 0;
       if (stopPoints.length > 0) {
@@ -226,6 +229,8 @@ async function calculateRouteAndFare() {
         routePolyline = L.polyline(latLngs, { color: '#1264D8', weight: 5 }).addTo(dopenMap);
         dopenMap.fitBounds(routePolyline.getBounds(), { padding: [35, 35] });
       }
+    } else {
+      throw new Error('Fallback jarak lurus');
     }
   } catch (e) {
     const R = 6371;
@@ -234,7 +239,7 @@ async function calculateRouteAndFare() {
     const a = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
       Math.cos(st.pickupCoords.lat * Math.PI / 180) * Math.cos(st.dropoffCoords.lat * Math.PI / 180) *
       Math.sin(dLon / 2) * Math.sin(dLon / 2);
-    st.distanceKm = Number((R * (2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a))) * 1.3).toFixed(2));
+    st.distanceKm = Math.max(0.5, Number((R * (2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a))) * 1.3).toFixed(2)));
   }
 
   recalculateFare();
@@ -245,19 +250,27 @@ async function calculateRouteAndFare() {
 
 function recalculateFare() {
   const st = window.DOPEN_STATE;
-  const z = st.activeZone;
-  if (!z || st.distanceKm <= 0) return;
+  const z = st.activeZone || {};
+  const dist = Math.max(0.5, Number(st.distanceKm) || 1);
 
-  let base = Number(z.base_fare_bike), perKm = Number(z.per_km_bike), minFare = Number(z.min_fare_bike);
+  // Fallback tarif standar Kupang agar tidak pernah menghasilkan Rp 0
+  let base = Number(z.base_fare_bike) || 5000;
+  let perKm = Number(z.per_km_bike) || 2500;
+  let minFare = Number(z.min_fare_bike) || 8000;
+
   if (st.selectedService === 'mobil') {
-    base = Number(z.base_fare_car); perKm = Number(z.per_km_car); minFare = Number(z.min_fare_car);
+    base = Number(z.base_fare_car) || 10000;
+    perKm = Number(z.per_km_car) || 4500;
+    minFare = Number(z.min_fare_car) || 15000;
   } else if (st.selectedService === 'kurir_barang') {
-    base = Number(z.base_fare_courier); perKm = Number(z.per_km_courier); minFare = Number(z.min_fare_courier);
+    base = Number(z.base_fare_courier) || 6000;
+    perKm = Number(z.per_km_courier) || 3000;
+    minFare = Number(z.min_fare_courier) || 10000;
   }
 
-  const rawFare = base + (st.distanceKm * perKm);
+  const rawFare = base + (dist * perKm);
   st.grossFare = Math.max(minFare, Math.round(rawFare / 500) * 500);
-  st.finalFare = Math.max(0, st.grossFare - st.discount);
+  st.finalFare = Math.max(0, st.grossFare - (Number(st.discount) || 0));
 }
 
 function syncAddressInputs() {

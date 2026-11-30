@@ -1,0 +1,474 @@
+// app-core.js - Inti Dopen (Ikon 3D, Auth, Auto-Zone GPS, Navigasi Biru Soft & Dopen Pay QR)
+let isRegisterMode = false;
+let gpsInterval = null;
+let wakeLock = null;
+let isZoneAvailable = true;
+let pinnedAnnouncement = '';
+let html5QrScanner = null;
+
+function renderTransparentDigitekLogo() {
+  const img = document.getElementById('rawLogoSource');
+  const canvas = document.getElementById('cleanLogoCanvas');
+  if (!img || !canvas) return;
+
+  const drawClean = () => {
+    canvas.width = img.naturalWidth || 600;
+    canvas.height = img.naturalHeight || 260;
+    const ctx = canvas.getContext('2d');
+    ctx.drawImage(img, 0, 0);
+    try {
+      const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+      const data = imgData.data;
+      for (let i = 0; i < data.length; i += 4) {
+        const r = data[i], g = data[i + 1], b = data[i + 2];
+        if (r > 235 && g > 235 && b > 235) data[i + 3] = 0;
+        else if (r > 210 && g > 210 && b > 210) data[i + 3] = Math.max(0, 255 - ((r - 210) * 10));
+      }
+      ctx.putImageData(imgData, 0, 0);
+    } catch (e) {}
+  };
+
+  if (img.complete && img.naturalWidth > 0) drawClean();
+  else img.onload = drawClean;
+}
+
+const DOPEN_ICONS = {
+  motor3d: `<svg class="w-9 h-9 mx-auto drop-shadow-md" viewBox="0 0 64 64"><defs><linearGradient id="gBlue" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#38BDF8"/><stop offset="100%" stop-color="#1264D8"/></linearGradient></defs><circle cx="16" cy="46" r="9" fill="#1E293B" stroke="#94A3B8" stroke-width="2"/><circle cx="16" cy="46" r="4" fill="#CBD5E1"/><circle cx="48" cy="46" r="9" fill="#1E293B" stroke="#94A3B8" stroke-width="2"/><circle cx="48" cy="46" r="4" fill="#CBD5E1"/><path d="M16 46 L26 30 L40 30 L48 46" fill="none" stroke="url(#gBlue)" stroke-width="5" stroke-linecap="round"/><path d="M22 28 C28 22, 38 22, 42 28 L38 35 L20 35 Z" fill="url(#gBlue)"/><circle cx="41" cy="20" r="4" fill="#FBBF24"/></svg>`,
+  mobil3d: `<svg class="w-9 h-9 mx-auto drop-shadow-md" viewBox="0 0 64 64"><defs><linearGradient id="gCar" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#60A5FA"/><stop offset="100%" stop-color="#1264D8"/></linearGradient></defs><path d="M12 32 L18 20 C20 17, 23 16, 27 16 L37 16 C41 16, 44 17, 46 20 L52 32 Z" fill="#93C5FD"/><rect x="8" y="30" width="48" height="14" rx="6" fill="url(#gCar)"/><circle cx="18" cy="45" r="7" fill="#1E293B" stroke="#CBD5E1" stroke-width="2"/><circle cx="46" cy="45" r="7" fill="#1E293B" stroke="#CBD5E1" stroke-width="2"/><rect x="11" y="34" width="6" height="4" rx="2" fill="#FBBF24"/><rect x="47" y="34" width="6" height="4" rx="2" fill="#FBBF24"/></svg>`,
+  kurir3d: `<svg class="w-9 h-9 mx-auto drop-shadow-md" viewBox="0 0 64 64"><polygon points="32,10 54,21 32,32 10,21" fill="#FBBF24"/><polygon points="10,21 32,32 32,54 10,43" fill="#D97706"/><polygon points="54,21 32,32 32,54 54,43" fill="#F59E0B"/><polygon points="22,15 44,26 39,29 17,18" fill="#1264D8"/></svg>`,
+  umkm3d: `<svg class="w-9 h-9 mx-auto drop-shadow-md" viewBox="0 0 64 64"><rect x="12" y="28" width="40" height="24" rx="4" fill="#DBEAFE" stroke="#1264D8" stroke-width="2"/><path d="M8 28 L14 14 L50 14 L56 28 Z" fill="#1264D8"/><path d="M8 28 Q16 34 24 28 Q32 34 40 28 Q48 34 56 28" fill="#FBBF24"/><rect x="26" y="36" width="12" height="16" rx="2" fill="#1264D8"/></svg>`,
+  titip3d: `<svg class="w-9 h-9 mx-auto drop-shadow-md" viewBox="0 0 64 64"><path d="M16 24 L48 24 L44 50 C43 52, 41 54, 39 54 L25 54 C23 54, 21 52, 20 50 Z" fill="#1264D8"/><path d="M23 24 C23 14, 41 14, 41 24" fill="none" stroke="#FBBF24" stroke-width="4" stroke-linecap="round"/><circle cx="27" cy="36" r="4" fill="#4ADE80"/><circle cx="37" cy="38" r="4" fill="#F87171"/></svg>`,
+  galon3d: `<svg class="w-9 h-9 mx-auto drop-shadow-md" viewBox="0 0 64 64"><defs><linearGradient id="gWater" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#7DD3FC"/><stop offset="100%" stop-color="#0284C7"/></linearGradient></defs><rect x="25" y="8" width="14" height="6" rx="2" fill="#1264D8"/><path d="M22 14 L42 14 L46 24 L46 50 C46 53, 43 56, 40 56 L24 56 C21 56, 18 53, 18 50 L18 24 Z" fill="url(#gWater)" stroke="#BAE6FD" stroke-width="2"/><rect x="18" y="32" width="28" height="8" fill="#FFFFFF" opacity="0.55"/></svg>`,
+  scanQr: `<svg class="w-6 h-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><line x1="7" y1="12" x2="17" y2="12"/></svg>`,
+  camera: `<svg class="w-5 h-5 inline mr-1 -mt-0.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/></svg>`,
+  shield: `<svg class="w-4 h-4 inline mr-1 -mt-0.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>`,
+  share: `<svg class="w-4 h-4 inline mr-1 -mt-0.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>`,
+  pin: `<svg class="w-4 h-4 inline mr-1 -mt-0.5 text-amber-500" viewBox="0 0 24 24" fill="currentColor"><path d="M16 3H8v2h1v6l-2 2v2h4v6l1 1 1-1v-6h4v-2l-2-2V5h1V3z"/></svg>`,
+  thumbUp: `<svg class="w-5 h-5 inline mr-1 -mt-0.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M7 10v12"/><path d="M15 5.88 14 10h5.83a2 2 0 0 1 1.92 2.56l-2.33 8A2 2 0 0 1 17.5 22H4a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2h2.76a2 2 0 0 0 1.79-1.11L12 2h0a3.13 3.13 0 0 1 3 3.88Z"/></svg>`,
+  thumbDown: `<svg class="w-5 h-5 inline mr-1 -mt-0.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 14V2"/><path d="M9 18.12 10 14H4.17a2 2 0 0 1-1.92-2.56l2.33-8A2 2 0 0 1 6.5 2H20a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-2.76a2 2 0 0 0-1.79 1.11L12 22h0a3.13 3.13 0 0 1-3-3.88Z"/></svg>`,
+  navHome: `<svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>`,
+  navHistory: `<svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect width="8" height="4" x="8" y="2" rx="1" ry="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="M12 11h4"/><path d="M12 16h4"/><path d="M8 11h.01"/><path d="M8 16h.01"/></svg>`,
+  navWallet: `<svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1"/><path d="M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4"/></svg>`,
+  navProfile: `<svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>`,
+  qris: `<svg class="w-5 h-5 inline mr-1 -mt-0.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect width="5" height="5" x="3" y="3" rx="1"/><rect width="5" height="5" x="16" y="3" rx="1"/><rect width="5" height="5" x="3" y="16" rx="1"/><path d="M21 16h-3a2 2 0 0 0-2 2v3"/><path d="M21 21v.01"/><path d="M12 7v3a2 2 0 0 1-2 2H7"/><path d="M3 12h.01"/><path d="M12 3h.01"/><path d="M12 16v.01"/><path d="M16 12h1"/><path d="M21 12v.01"/><path d="M12 21v-1"/></svg>`,
+  bell: `<svg class="w-4 h-4 inline mr-1 -mt-0.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>`
+};
+
+async function openCustomerPayQrModal() {
+  const st = window.DOPEN_STATE;
+  const modal = document.getElementById('customerQrModal');
+  const content = document.getElementById('customerQrModalContent');
+  if (!modal || !content) return;
+
+  await refreshProfile();
+  const bal = Number(st.profile?.wallet_balance || 0);
+  const { data: activeOrders } = await window.sb.from('orders')
+    .select('*').eq('customer_id', st.user.id)
+    .in('status', ['searching', 'accepted', 'arrived_pickup', 'on_trip'])
+    .eq('payment_status', 'unpaid')
+    .order('created_at', { ascending: false }).limit(1);
+
+  const ord = activeOrders && activeOrders.length > 0 ? activeOrders[0] : null;
+  modal.classList.remove('hidden');
+
+  if (ord) {
+    st.activeOrder = ord;
+    const qrData = `DOPENPAY|${ord.id}|${ord.order_code}|${ord.final_fare}`;
+    const qrImg = `https://api.qrserver.com/v1/create-qr-code/?size=210x210&color=1264D8&bgcolor=FFFFFF&data=${encodeURIComponent(qrData)}`;
+    const isEnough = bal >= Number(ord.final_fare);
+
+    content.innerHTML = `
+      <div class="inline-block px-3 py-1 rounded-full bg-blue-50 text-dopen border border-amber-400 text-[11px] font-black uppercase mb-2">Dopen Pay QR • ${ord.order_code}</div>
+      <div class="text-2xl font-black text-slate-900 mb-1">Rp ${Number(ord.final_fare).toLocaleString('id-ID')}</div>
+      <p class="text-xs text-slate-500 mb-3">Tunjukkan QR ini ke Driver atau klik Setujui di bawah</p>
+      <div class="bg-blue-50/70 p-3 rounded-2xl border-2 border-amber-300 inline-block mb-3"><img src="${qrImg}" class="w-44 h-44 mx-auto rounded-xl" /></div>
+      <div class="text-xs font-bold mb-3 ${isEnough ? 'text-dopen' : 'text-amber-700'}">Saldo Anda: Rp ${bal.toLocaleString('id-ID')}</div>
+      ${isEnough ? `<button onclick="approveCustomerWalletQrPay('${ord.id}'); closeCustomerQrModal();" class="w-full bg-dopen text-white font-extrabold py-3.5 rounded-2xl border-2 border-amber-400 shadow mb-2 text-sm">Setujui Potong Saldo</button>` : `<div class="bg-amber-50 border border-amber-300 text-amber-900 text-[11px] p-2.5 rounded-xl mb-2 font-semibold">Saldo tidak mencukupi.</div>`}
+      <button onclick="closeCustomerQrModal()" class="w-full bg-slate-200 text-slate-700 font-bold py-2.5 rounded-2xl text-xs">Tutup</button>
+    `;
+  } else {
+    const userQrUrl = `https://api.qrserver.com/v1/create-qr-code/?size=190x190&color=1264D8&bgcolor=FFFFFF&data=${encodeURIComponent(`DOPENUSER|${st.user.id}`)}`;
+    content.innerHTML = `
+      <div class="text-base font-black text-dopen mb-1">Dompet Dopen Pay QR</div>
+      <div class="bg-dopen-hero text-white rounded-2xl p-3.5 my-3 border-2 border-amber-400">
+        <div class="text-[11px] text-amber-200 font-semibold">Saldo Tersedia</div>
+        <div class="text-xl font-black">Rp ${bal.toLocaleString('id-ID')}</div>
+      </div>
+      <img src="${userQrUrl}" class="w-36 h-36 mx-auto border-2 border-slate-200 rounded-2xl p-1.5 mb-3" />
+      <p class="text-[11px] text-slate-500 mb-3">Buat pesanan terlebih dahulu untuk membayar tagihan via QR.</p>
+      <button onclick="closeCustomerQrModal()" class="w-full bg-slate-800 text-white font-extrabold py-3 rounded-2xl text-xs">Tutup</button>
+    `;
+  }
+}
+
+function closeCustomerQrModal() {
+  const modal = document.getElementById('customerQrModal');
+  if (modal) modal.classList.add('hidden');
+}
+
+function startDopenQrScanner() {
+  const modal = document.getElementById('qrScannerModal');
+  if (!modal) return;
+  modal.classList.remove('hidden');
+  if (typeof Html5Qrcode === 'undefined') return alert('Kamera scanner belum siap.');
+
+  html5QrScanner = new Html5Qrcode('qrReaderBox');
+  html5QrScanner.start(
+    { facingMode: 'environment' },
+    { fps: 10, qrbox: { width: 220, height: 220 } },
+    async (decodedText) => {
+      await stopDopenQrScanner();
+      if (decodedText.startsWith('DOPENPAY|')) {
+        const [, orderId, orderCode, amount] = decodedText.split('|');
+        await window.sb.from('orders').update({ payment_method: 'wallet_qr_request' }).eq('id', orderId);
+        alert(`QR Order ${orderCode} (Rp ${Number(amount).toLocaleString('id-ID')}) terbaca! Menunggu Pelanggan menekan Setuju.`);
+      } else {
+        alert('Kode QR tidak valid.');
+      }
+    },
+    () => {}
+  ).catch(err => { alert('Kamera tidak tersedia: ' + err); stopDopenQrScanner(); });
+}
+
+async function stopDopenQrScanner() {
+  const modal = document.getElementById('qrScannerModal');
+  if (modal) modal.classList.add('hidden');
+  if (html5QrScanner) {
+    try { await html5QrScanner.stop(); html5QrScanner.clear(); } catch (e) {}
+    html5QrScanner = null;
+  }
+}
+
+async function approveCustomerWalletQrPay(orderId) {
+  const st = window.DOPEN_STATE;
+  const { data, error } = await window.sb.rpc('pay_order_with_wallet_qr', { p_order_id: orderId, p_customer_id: st.user.id });
+  if (error) alert('Gagal: ' + error.message);
+  else if (data && !data.success) alert(data.message);
+  else {
+    alert('Pembayaran Saldo QR Berhasil!');
+    await refreshProfile();
+    const { data: updatedOrder } = await window.sb.from('orders').select('*').eq('id', orderId).single();
+    if (updatedOrder) st.activeOrder = updatedOrder;
+    if (typeof renderCustomerActiveOrder === 'function') renderCustomerActiveOrder();
+  }
+}
+
+async function loadAppSettings() {
+  try {
+    const { data } = await window.sb.from('app_settings').select('*');
+    if (data) {
+      const bgRow = data.find(r => r.setting_key === 'login_bg_url');
+      const pinRow = data.find(r => r.setting_key === 'pinned_notice');
+      const authEl = document.getElementById('authSection');
+      if (bgRow && bgRow.setting_value && authEl) {
+        authEl.style.backgroundImage = `url('${bgRow.setting_value}')`;
+        authEl.classList.remove('bg-dopen-hero');
+      }
+      pinnedAnnouncement = pinRow?.setting_value || '';
+    }
+  } catch (e) {}
+}
+
+function getDistanceKmBetween(lat1, lon1, lat2, lon2) {
+  const R = 6371;
+  const dLat = (lat2 - lat1) * Math.PI / 180;
+  const dLon = (lon2 - lon1) * Math.PI / 180;
+  const a = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) * Math.sin(dLon / 2) * Math.sin(dLon / 2);
+  return R * (2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a)));
+}
+
+function autoDetectActiveZone(lat, lng) {
+  const st = window.DOPEN_STATE;
+  if (!st.allZones || st.allZones.length === 0) return;
+  let nearestZone = null, minDistance = Infinity;
+  st.allZones.forEach(z => {
+    const dist = getDistanceKmBetween(lat, lng, Number(z.center_lat), Number(z.center_lng));
+    if (dist < minDistance) { minDistance = dist; nearestZone = z; }
+  });
+  if (nearestZone && minDistance <= 45) { st.activeZone = nearestZone; isZoneAvailable = true; }
+  else isZoneAvailable = false;
+}
+
+function renderEmbeddedUserStrip() {
+  const st = window.DOPEN_STATE;
+  const p = st.profile;
+  if (!p) return '';
+  const roleLabel = p.role === 'merchant' ? 'MITRA UMKM' : p.role.toUpperCase();
+  const zoneBadge = isZoneAvailable && st.activeZone ? st.activeZone.zone_name : 'Luar Area';
+  const avatarSrc = p.avatar_url || 'icon-dopen.png?v=2';
+
+  return `
+    <div class="bg-dopen-hero text-white rounded-2xl p-3.5 mb-3 border-2 border-amber-400 shadow-md">
+      <div class="flex justify-between items-center">
+        <button onclick="switchTab('profile')" title="Klik untuk ubah profil" class="flex items-center gap-2.5 text-left group">
+          <div class="w-12 h-12 rounded-2xl bg-white p-0.5 border-2 border-amber-400 flex items-center justify-center shrink-0 overflow-hidden relative shadow">
+            <img src="${avatarSrc}" alt="Profil" class="w-full h-full object-cover rounded-xl" />
+            <span class="absolute bottom-0 right-0 bg-amber-400 text-slate-900 text-[8px] font-black px-1 rounded-tl">✎</span>
+          </div>
+          <div>
+            <div class="font-extrabold text-sm leading-tight">${p.full_name}</div>
+            <div class="flex items-center gap-1.5 mt-1">
+              <span class="px-2 py-0.5 rounded-md bg-amber-400 text-slate-900 font-extrabold text-[10px]">${roleLabel}</span>
+              <span class="text-[10px] text-amber-200 font-semibold">• ${zoneBadge}</span>
+            </div>
+          </div>
+        </button>
+        <div class="text-right">
+          <div class="text-[10px] text-amber-200 font-semibold">Saldo Dopen</div>
+          <div class="text-sm font-black text-white">Rp ${Number(p.wallet_balance).toLocaleString('id-ID')}</div>
+        </div>
+      </div>
+    </div>
+    ${pinnedAnnouncement ? `<div class="bg-amber-50 border-2 border-amber-400 rounded-2xl px-3.5 py-2.5 mb-3.5 flex items-start gap-2 text-xs text-slate-800 shadow-sm"><div class="shrink-0 mt-0.5">${DOPEN_ICONS.pin}</div><div class="font-semibold leading-snug">${pinnedAnnouncement}</div></div>` : ''}
+  `;
+}
+
+function getDriverTierBadge(trips, ratingScore) {
+  const t = Number(trips) || 0;
+  const pct = Math.min(100, Math.round((Number(ratingScore || 5) / 5) * 100));
+  let tierName = 'Mitra Baru';
+  if (t >= 50 && pct >= 90) tierName = 'Mitra Jawara';
+  else if (t >= 10 && pct >= 80) tierName = 'Mitra Andalan';
+  return { tierName, pct };
+}
+
+function compressProductImage(file, maxW = 420) {
+  return new Promise((resolve) => {
+    if (!file) return resolve(null);
+    const reader = new FileReader();
+    reader.onload = (e) => {
+      const img = new Image();
+      img.onload = () => {
+        const canvas = document.createElement('canvas');
+        const scale = Math.min(1, maxW / img.width);
+        canvas.width = img.width * scale;
+        canvas.height = img.height * scale;
+        canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+        resolve(canvas.toDataURL('image/jpeg', 0.75));
+      };
+      img.src = e.target.result;
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+function playDopenRingtone() {
+  try {
+    if (navigator.vibrate) navigator.vibrate([300, 150, 300]);
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    [587.33, 783.99, 987.77, 1174.66].forEach((freq, idx) => {
+      const osc = ctx.createOscillator(), gain = ctx.createGain();
+      osc.type = 'sine'; osc.frequency.setValueAtTime(freq, ctx.currentTime + idx * 0.14);
+      gain.gain.setValueAtTime(0.25, ctx.currentTime + idx * 0.14);
+      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + idx * 0.14 + 0.35);
+      osc.connect(gain); gain.connect(ctx.destination);
+      osc.start(ctx.currentTime + idx * 0.14); osc.stop(ctx.currentTime + idx * 0.14 + 0.36);
+    });
+  } catch (e) {}
+}
+
+function toggleDesktopSidebar() {
+  const sidebar = document.getElementById('desktopSidebar');
+  if (sidebar) {
+    sidebar.classList.toggle('lg:flex'); sidebar.classList.toggle('lg:hidden');
+    if (window.dopenMap) setTimeout(() => window.dopenMap.invalidateSize(), 200);
+  }
+}
+
+function toggleAuthMode() {
+  isRegisterMode = !isRegisterMode;
+  document.getElementById('registerFields').classList.toggle('hidden', !isRegisterMode);
+  document.getElementById('authTitle').innerText = isRegisterMode ? 'Daftar Akun Baru' : 'Masuk Akun';
+  document.getElementById('btnSubmitAuth').innerText = isRegisterMode ? 'Daftar Sekarang' : 'Masuk';
+  document.getElementById('toggleText').innerText = isRegisterMode ? 'Sudah punya akun?' : 'Belum punya akun?';
+  document.getElementById('toggleBtn').innerText = isRegisterMode ? 'Masuk' : 'Daftar Baru';
+  document.getElementById('authMessage').classList.add('hidden');
+}
+
+async function handleAuth() {
+  const email = document.getElementById('emailInput').value.trim();
+  const password = document.getElementById('passwordInput').value.trim();
+  const msgEl = document.getElementById('authMessage');
+  const btn = document.getElementById('btnSubmitAuth');
+  msgEl.classList.add('hidden');
+  if (!email || !password) { msgEl.innerText = 'Email dan password wajib diisi.'; msgEl.classList.remove('hidden'); return; }
+
+  btn.disabled = true; btn.innerText = 'Memproses...';
+  try {
+    if (isRegisterMode) {
+      const fullName = document.getElementById('regName').value.trim();
+      const phone = document.getElementById('regPhone').value.trim();
+      const role = document.getElementById('regRole').value;
+      if (!fullName) { msgEl.innerText = 'Nama lengkap wajib diisi.'; msgEl.classList.remove('hidden'); return; }
+      const { data, error } = await window.sb.auth.signUp({ email, password, options: { data: { full_name: fullName, role } } });
+      if (error) { msgEl.innerText = 'Gagal daftar: ' + error.message; msgEl.classList.remove('hidden'); }
+      else {
+        if (data.user && phone) await window.sb.from('profiles').update({ phone }).eq('id', data.user.id);
+        await checkSession();
+      }
+    } else {
+      const { error } = await window.sb.auth.signInWithPassword({ email, password });
+      if (error) { msgEl.innerText = 'Login gagal: ' + error.message; msgEl.classList.remove('hidden'); }
+      else await checkSession();
+    }
+  } finally { btn.disabled = false; btn.innerText = isRegisterMode ? 'Daftar Sekarang' : 'Masuk'; }
+}
+
+async function logoutUser() {
+  if (gpsInterval) clearInterval(gpsInterval);
+  await window.sb.auth.signOut();
+  location.reload();
+}
+
+async function refreshProfile() {
+  const st = window.DOPEN_STATE;
+  if (!st.user) return;
+  const { data: profile } = await window.sb.from('profiles').select('*').eq('id', st.user.id).single();
+  if (profile) st.profile = profile;
+}
+
+function renderNavigation() {
+  const role = window.DOPEN_STATE.profile?.role || 'customer';
+  const nav = document.getElementById('bottomNav');
+  const desktopNav = document.getElementById('desktopNavItems');
+
+  const menus = role === 'driver' ? [
+    { id: 'home', icon: DOPEN_ICONS.navHome, label: 'Radar' },
+    { id: 'history', icon: DOPEN_ICONS.navHistory, label: 'Riwayat' },
+    { id: 'scan_qr', icon: DOPEN_ICONS.scanQr, label: 'Scan QR', isCenter: true },
+    { id: 'wallet', icon: DOPEN_ICONS.navWallet, label: 'Dompet' },
+    { id: 'profile', icon: DOPEN_ICONS.navProfile, label: 'Identitas' }
+  ] : role === 'merchant' ? [
+    { id: 'home', icon: DOPEN_ICONS.navHome, label: 'Pesanan' },
+    { id: 'history', icon: DOPEN_ICONS.navHistory, label: 'Dagangan' },
+    { id: 'wallet', icon: DOPEN_ICONS.navWallet, label: 'Lapak' },
+    { id: 'profile', icon: DOPEN_ICONS.navProfile, label: 'Identitas' }
+  ] : role === 'admin' ? [
+    { id: 'home', icon: DOPEN_ICONS.navHome, label: 'Pantau' },
+    { id: 'history', icon: DOPEN_ICONS.navHistory, label: 'Audit' },
+    { id: 'wallet', icon: DOPEN_ICONS.navWallet, label: 'Mitra' },
+    { id: 'profile', icon: DOPEN_ICONS.navProfile, label: 'Pengaturan' }
+  ] : [
+    { id: 'home', icon: DOPEN_ICONS.navHome, label: 'Pesan' },
+    { id: 'history', icon: DOPEN_ICONS.navHistory, label: 'Aktivitas' },
+    { id: 'pay_qr', icon: DOPEN_ICONS.scanQr, label: 'Bayar QR', isCenter: true },
+    { id: 'wallet', icon: DOPEN_ICONS.navWallet, label: 'Promo' },
+    { id: 'profile', icon: DOPEN_ICONS.navProfile, label: 'Identitas' }
+  ];
+
+  nav.innerHTML = menus.map(m => {
+    if (m.isCenter) {
+      const action = m.id === 'scan_qr' ? 'startDopenQrScanner()' : 'openCustomerPayQrModal()';
+      return `<button onclick="${action}" class="mx-1 -mt-5 w-16 h-16 rounded-2xl bg-gradient-to-br from-[#1264D8] to-[#3B82F6] text-white border-2 border-amber-400 shadow-[0_6px_20px_rgba(18,100,216,0.35)] flex flex-col items-center justify-center transition active:scale-95 shrink-0">${m.icon}<span class="font-black text-[9px] mt-0.5 uppercase tracking-tight">${m.label}</span></button>`;
+    }
+    return `<button onclick="switchTab('${m.id}')" id="nav-${m.id}" class="flex-1 py-2 px-1 rounded-2xl flex flex-col items-center justify-center transition-all text-slate-600"><div class="mb-0.5">${m.icon}</div><span class="font-bold text-[10px] tracking-wide">${m.label}</span></button>`;
+  }).join('');
+
+  if (desktopNav) {
+    desktopNav.innerHTML = menus.filter(m => !m.isCenter).map(m => `<button onclick="switchTab('${m.id}')" id="dnav-${m.id}" class="w-full px-4 py-3.5 rounded-2xl flex items-center gap-3.5 text-sm font-bold transition text-blue-100 hover:bg-white/10 border-2 border-transparent">${m.icon}<span>${m.label}</span></button>`).join('');
+  }
+}
+
+function switchTab(tabId) {
+  const st = window.DOPEN_STATE;
+  st.currentTab = tabId;
+  const isDesktop = window.innerWidth >= 1024;
+
+  ['home', 'history', 'wallet', 'profile'].forEach(id => {
+    const el = document.getElementById(`nav-${id}`);
+    if (el) {
+      el.classList.toggle('nav-pill-active', id === tabId);
+      el.classList.toggle('text-slate-600', id !== tabId);
+    }
+    const del = document.getElementById(`dnav-${id}`);
+    if (del) {
+      del.classList.toggle('bg-white', id === tabId);
+      del.classList.toggle('text-dopen', id === tabId);
+      del.classList.toggle('border-amber-400', id === tabId);
+      del.classList.toggle('text-blue-100', id !== tabId);
+      del.classList.toggle('border-transparent', id !== tabId);
+    }
+  });
+
+  const mapWrapper = document.getElementById('mapWrapper');
+  if (tabId === 'home' || isDesktop) { mapWrapper.classList.remove('hidden'); initDopenMap(); }
+  else mapWrapper.classList.add('hidden');
+
+  if (tabId === 'home') renderHomeTab();
+  if (tabId === 'history') renderHistoryTab();
+  if (tabId === 'wallet') renderWalletOrPromoTab();
+  if (tabId === 'profile') renderProfileTab();
+}
+
+async function renderHomeTab() {
+  const st = window.DOPEN_STATE;
+  if (st.profile.role === 'customer') {
+    const { data: ongoing } = await window.sb.from('orders').select('*').eq('customer_id', st.user.id).in('status', ['searching', 'accepted', 'arrived_pickup', 'on_trip']).order('created_at', { ascending: false }).limit(1);
+    if (ongoing && ongoing.length > 0) { st.activeOrder = ongoing[0]; renderCustomerActiveOrder(); }
+    else renderCustomerForm();
+  } else if (st.profile.role === 'driver') renderDriverHome();
+  else if (st.profile.role === 'merchant') renderMerchantOrders();
+  else if (st.profile.role === 'admin') renderAdminHome();
+}
+
+function subscribeRealtime() {
+  const st = window.DOPEN_STATE;
+  window.sb.channel('live-drivers').on('postgres_changes', { event: '*', schema: 'public', table: 'driver_locations' }, payload => {
+    if (payload.new) renderDriverPin(payload.new);
+  }).subscribe();
+
+  window.sb.channel('live-orders').on('postgres_changes', { event: '*', schema: 'public', table: 'orders' }, async payload => {
+    if (!st.profile) return;
+    if (st.profile.role === 'customer' && st.activeOrder && payload.new.id === st.activeOrder.id) {
+      st.activeOrder = payload.new;
+      if (st.activeOrder.status === 'completed' || st.activeOrder.payment_status === 'paid') await refreshProfile();
+      if (st.currentTab === 'home') renderCustomerActiveOrder();
+    } else if (st.profile.role === 'driver') {
+      if (payload.eventType === 'INSERT' && payload.new.status === 'searching' && st.isDriverOnline) playDopenRingtone();
+      if (payload.eventType === 'UPDATE' && payload.new.payment_status === 'paid' && payload.new.driver_id === st.user.id) {
+        await refreshProfile();
+        if (st.currentTab === 'home') renderDriverHome();
+      }
+      if (payload.eventType === 'UPDATE' && payload.new.status === 'cancelled' && payload.new.driver_id === st.user.id) {
+        await refreshProfile();
+        if (st.currentTab === 'home') renderDriverHome();
+        if (Number(payload.new.cancel_compensation) > 0) alert(`Pesanan ${payload.new.order_code} dibatalkan. Kompensasi Rp ${Number(payload.new.cancel_compensation).toLocaleString('id-ID')} masuk ke saldo Anda!`);
+      } else if (st.currentTab === 'home') loadDriverOrders();
+    } else if (st.profile.role === 'merchant') {
+      if (payload.eventType === 'INSERT' && payload.new.service_type === 'dopen_food') playDopenRingtone();
+      if (st.currentTab === 'home') renderMerchantOrders();
+    } else if (st.profile.role === 'admin' && st.currentTab === 'home') renderAdminHome();
+  }).subscribe();
+}
+
+async function checkSession() {
+  renderTransparentDigitekLogo();
+  await loadAppSettings();
+  const { data: { session } } = await window.sb.auth.getSession();
+  if (!session) return;
+
+  const st = window.DOPEN_STATE;
+  st.user = session.user;
+  document.getElementById('authSection').classList.add('hidden');
+  document.getElementById('appSection').classList.remove('hidden');
+  document.getElementById('bottomNav').classList.remove('hidden');
+
+  const { data: zones } = await window.sb.from('service_zones').select('*').eq('is_active', true).order('created_at', { ascending: true });
+  if (zones && zones.length > 0) { st.allZones = zones; st.activeZone = zones[0]; }
+
+  if (navigator.geolocation) {
+    navigator.geolocation.getCurrentPosition(pos => {
+      st.pickupCoords = { lat: pos.coords.latitude, lng: pos.coords.longitude };
+      autoDetectActiveZone(pos.coords.latitude, pos.coords.longitude);
+      if (st.currentTab === 'home') renderHomeTab();
+    }, () => autoDetectActiveZone(st.pickupCoords.lat, st.pickupCoords.lng));
+  }
+
+  await refreshProfile();
+  renderNavigation();
+  switchTab('home');
+  subscribeRealtime();
+}

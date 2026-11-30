@@ -1,20 +1,20 @@
 {
   "name": "Dopen - Delivering Beyond Destinations",
   "short_name": "Dopen",
-  "start_url": "index.html",
+  "start_url": "index.html?v=2",
   "display": "standalone",
   "background_color": "#1264D8",
   "theme_color": "#1264D8",
   "orientation": "portrait",
   "icons": [
     {
-      "src": "icon-dopen.png",
+      "src": "icon-dopen.png?v=2",
       "sizes": "192x192",
       "type": "image/png",
       "purpose": "any maskable"
     },
     {
-      "src": "icon-dopen.png",
+      "src": "icon-dopen.png?v=2",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "any maskable"

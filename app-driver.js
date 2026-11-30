@@ -1,4 +1,4 @@
-// app-driver.js - Modul Khusus Mitra Driver Dopen
+// app-driver.js - Modul Khusus Mitra Driver Dopen (Motor, Mobil Kecil/Sedang/Besar, Pick Up & Dump Truck)
 async function renderDriverHome() {
   const st = window.DOPEN_STATE;
   const panel = document.getElementById('rolePanel');
@@ -20,6 +20,7 @@ async function renderDriverHome() {
   const { data: loc } = await window.sb.from('driver_locations').select('*').eq('driver_id', st.user.id).single();
   st.isDriverOnline = loc ? loc.is_online : false;
   const tier = getDriverTierBadge(st.profile.total_trips, st.profile.avg_rating);
+  const currentSubtype = loc?.vehicle_subtype || (loc?.vehicle_type === 'mobil' ? 'mobil_kecil' : 'motor_standar');
 
   panel.innerHTML = `
     ${renderEmbeddedUserStrip()}
@@ -36,9 +37,13 @@ async function renderDriverHome() {
       </div>
     </div>
     <div class="grid grid-cols-3 gap-2 mb-3 bg-slate-50 p-2.5 rounded-2xl border border-slate-200">
-      <select id="drvVehicleType" class="px-2 py-2 border border-slate-200 rounded-xl text-xs bg-white font-bold">
-        <option value="motor" ${loc?.vehicle_type === 'motor' ? 'selected' : ''}>Motor</option>
-        <option value="mobil" ${loc?.vehicle_type === 'mobil' ? 'selected' : ''}>Mobil</option>
+      <select id="drvVehicleSubtype" class="px-2 py-2 border border-slate-200 rounded-xl text-xs bg-white font-bold">
+        <option value="motor_standar" ${currentSubtype === 'motor_standar' ? 'selected' : ''}>Motor</option>
+        <option value="mobil_kecil" ${currentSubtype === 'mobil_kecil' ? 'selected' : ''}>Mobil Kecil</option>
+        <option value="mobil_sedang" ${currentSubtype === 'mobil_sedang' ? 'selected' : ''}>Mobil Sedang</option>
+        <option value="mobil_besar" ${currentSubtype === 'mobil_besar' ? 'selected' : ''}>Mobil Besar</option>
+        <option value="pick_up" ${currentSubtype === 'pick_up' ? 'selected' : ''}>Pick Up</option>
+        <option value="dump_truck" ${currentSubtype === 'dump_truck' ? 'selected' : ''}>Dump Truck</option>
       </select>
       <input id="drvBrand" type="text" value="${loc?.vehicle_brand || ''}" placeholder="Merk" class="px-2.5 py-2 border border-slate-200 rounded-xl text-xs bg-white" />
       <input id="drvPlate" type="text" value="${loc?.plate_number || 'DH 1234 AA'}" placeholder="Plat" class="px-2.5 py-2 border border-slate-200 rounded-xl text-xs bg-white uppercase font-bold" />
@@ -53,9 +58,13 @@ async function toggleDriverOnline() {
   const st = window.DOPEN_STATE;
   st.isDriverOnline = !st.isDriverOnline;
   if (st.isDriverOnline) playDopenRingtone();
+  const subtype = document.getElementById('drvVehicleSubtype').value;
+  const baseType = subtype === 'motor_standar' ? 'motor' : 'mobil';
+
   await window.sb.from('driver_locations').upsert({
     driver_id: st.user.id,
-    vehicle_type: document.getElementById('drvVehicleType').value,
+    vehicle_type: baseType,
+    vehicle_subtype: subtype,
     vehicle_brand: document.getElementById('drvBrand').value.trim() || 'Kendaraan Dopen',
     plate_number: document.getElementById('drvPlate').value.trim().toUpperCase() || 'DH 0000 XX',
     lat: st.pickupCoords.lat, lng: st.pickupCoords.lng,
@@ -97,10 +106,11 @@ async function loadDriverOrders() {
 
   listEl.innerHTML = orders.map(o => {
     const isGalon = o.service_type === 'isi_galon';
+    const serviceLabel = isGalon ? 'GALON PP' : (o.vehicle_subtype && o.service_type === 'mobil' ? o.vehicle_subtype : o.service_type).replace('_', ' ').toUpperCase();
     return `
       <div class="border-2 border-amber-300 bg-blue-50/70 rounded-2xl p-3.5 text-sm">
         <div class="flex justify-between font-extrabold mb-1">
-          <span class="text-dopen">${o.order_code} • ${isGalon ? 'GALON PP' : o.service_type.replace('_', ' ').toUpperCase()}</span>
+          <span class="text-dopen">${o.order_code} • ${serviceLabel}</span>
           <span class="${o.payment_status === 'paid' ? 'text-emerald-700' : 'text-slate-900'}">Rp ${Number(o.final_fare).toLocaleString('id-ID')} (${o.payment_status === 'paid' ? 'LUNAS QR' : 'TUNAI'})</span>
         </div>
         <p class="text-xs text-slate-600"><strong>Asal:</strong> ${o.pickup_address}</p>

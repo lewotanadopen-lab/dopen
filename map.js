@@ -306,7 +306,8 @@ function renderDriverPin(driverLoc) {
     return;
   }
 
-  const label = driverLoc.vehicle_type === 'mobil' ? 'M' : 'D';
+  // Gunakan simbol J (Jemput/Mitra) agar selaras dengan tab input Jemput
+  const label = driverLoc.vehicle_type === 'mobil' ? 'M' : 'J';
   const icon = createPinIcon(label, '#1E40AF');
 
   if (driverMarkers[driverLoc.driver_id]) {
@@ -314,6 +315,6 @@ function renderDriverPin(driverLoc) {
   } else {
     driverMarkers[driverLoc.driver_id] = L.marker([driverLoc.lat, driverLoc.lng], { icon })
       .addTo(dopenMap)
-      .bindPopup(`Mitra Dopen (${driverLoc.plate_number || 'Aktif'})`);
+      .bindPopup(`Mitra Jemput Dopen (${driverLoc.plate_number || 'Aktif'})`);
   }
 }

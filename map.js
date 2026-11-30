@@ -1,241 +1,211 @@
-// map.js - Peta Live Monokrom (Biru Dopen #1264D8, Putih & Abu-abu)
-let dopenMap, pickupMarker, dropoffMarker, routeLine;
-let driverMarkers = {};
-let mapClickMode = 'dropoff';
-let searchTimeout = null;
-
-function initDopenMap() {
-  if (dopenMap) {
-    setTimeout(() => dopenMap.invalidateSize(), 200);
-    return;
-  }
-
-  const st = window.DOPEN_STATE;
-  dopenMap = L.map('map', { zoomControl: false }).setView([st.pickupCoords.lat, st.pickupCoords.lng], 14);
-  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-    attribution: '&copy; OpenStreetMap'
-  }).addTo(dopenMap);
-
-  // Pin Jemput: Bulat Biru Dopen dengan huruf J Putih
-  const pickupIcon = L.divIcon({
-    html: `<div style="background:#1264D8;color:#FFFFFF;width:30px;height:30px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:12px;border:3px solid #FFFFFF;box-shadow:0 3px 8px rgba(18,100,216,0.4);">J</div>`,
-    className: '', iconSize: [30, 30], iconAnchor: [15, 15]
-  });
-
-  pickupMarker = L.marker([st.pickupCoords.lat, st.pickupCoords.lng], { icon: pickupIcon, draggable: true })
-    .addTo(dopenMap).bindPopup('Titik Jemput');
-
-  pickupMarker.on('dragend', () => {
-    const pos = pickupMarker.getLatLng();
-    st.pickupCoords = { lat: pos.lat, lng: pos.lng };
-    reverseGeocode(pos.lat, pos.lng, 'pickup');
-    if (st.dropoffCoords) calculateRouteAndFare();
-  });
-
-  if (navigator.geolocation) {
-    navigator.geolocation.getCurrentPosition(pos => {
-      st.pickupCoords = { lat: pos.coords.latitude, lng: pos.coords.longitude };
-      dopenMap.setView([st.pickupCoords.lat, st.pickupCoords.lng], 15);
-      pickupMarker.setLatLng([st.pickupCoords.lat, st.pickupCoords.lng]);
-      reverseGeocode(st.pickupCoords.lat, st.pickupCoords.lng, 'pickup');
-    });
-  }
-
-  dopenMap.on('click', (e) => {
-    if (!st.profile || st.profile.role !== 'customer' || st.activeOrder) return;
-    if (mapClickMode === 'pickup') {
-      st.pickupCoords = { lat: e.latlng.lat, lng: e.latlng.lng };
-      pickupMarker.setLatLng([st.pickupCoords.lat, st.pickupCoords.lng]);
-      reverseGeocode(e.latlng.lat, e.latlng.lng, 'pickup');
-      mapClickMode = 'dropoff';
-    } else {
-      setDropoffPin(e.latlng.lat, e.latlng.lng);
-      reverseGeocode(e.latlng.lat, e.latlng.lng, 'dropoff');
-    }
-    if (st.dropoffCoords) calculateRouteAndFare();
-  });
-
-  loadOnlineDrivers();
-}
-
-function setDropoffPin(lat, lng) {
-  const st = window.DOPEN_STATE;
-  st.dropoffCoords = { lat, lng };
-  // Pin Tujuan: Bulat Putih dengan Bingkai & Huruf T Biru Dopen
-  const dropIcon = L.divIcon({
-    html: `<div style="background:#FFFFFF;color:#1264D8;width:30px;height:30px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:12px;border:3px solid #1264D8;box-shadow:0 3px 8px rgba(15,23,42,0.25);">T</div>`,
-    className: '', iconSize: [30, 30], iconAnchor: [15, 15]
-  });
-
-  if (!dropoffMarker) {
-    dropoffMarker = L.marker([lat, lng], { icon: dropIcon, draggable: true }).addTo(dopenMap).bindPopup('Titik Tujuan');
-    dropoffMarker.on('dragend', () => {
-      const pos = dropoffMarker.getLatLng();
-      st.dropoffCoords = { lat: pos.lat, lng: pos.lng };
-      reverseGeocode(pos.lat, pos.lng, 'dropoff');
-      calculateRouteAndFare();
-    });
-  } else {
-    dropoffMarker.setLatLng([lat, lng]);
-  }
-}
-
-async function reverseGeocode(lat, lng, target) {
-  try {
-    const res = await fetch(`https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lng}`);
-    const data = await res.json();
-    const shortName = data.display_name ? data.display_name.split(',').slice(0, 3).join(', ') : `${lat.toFixed(4)}, ${lng.toFixed(4)}`;
-    const el = document.getElementById(target === 'pickup' ? 'pickupText' : 'dropoffText');
-    if (el) el.value = shortName;
-  } catch (e) {}
-}
-
-function searchLocation(query, target) {
-  clearTimeout(searchTimeout);
-  const resultBox = document.getElementById('addressSuggestions');
-  if (!resultBox) return;
-
-  if (!query || query.trim().length < 3) {
-    resultBox.classList.add('hidden');
-    return;
-  }
-
-  searchTimeout = setTimeout(async () => {
-    try {
-      const q = encodeURIComponent(query.trim() + ' Kupang');
-      const res = await fetch(`https://nominatim.openstreetmap.org/search?format=json&q=${q}&limit=5&countrycodes=id`);
-      const places = await res.json();
-
-      if (!places || places.length === 0) {
-        resultBox.innerHTML = `<div class="p-2.5 text-xs text-slate-400">Lokasi tidak ditemukan, coba nama jalan lain atau klik di peta.</div>`;
-        resultBox.classList.remove('hidden');
-        return;
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="theme-color" content="#1264D8" />
+  <link rel="manifest" href="manifest.json?v=2" />
+  <title>Dopen - Delivering Beyond Destinations</title>
+  <link rel="icon" type="image/png" href="icon-dopen.png?v=2" />
+  <link rel="apple-touch-icon" href="icon-dopen.png?v=2" />
+  
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@500;600;700;800;900&display=swap" rel="stylesheet">
+  
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+  
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Montserrat', 'sans-serif'],
+          }
+        }
       }
-
-      resultBox.innerHTML = places.map(p => {
-        const cleanName = p.display_name.split(',').slice(0, 3).join(', ');
-        return `
-          <button type="button" onclick="selectSearchedPlace(${p.lat}, ${p.lon}, '${cleanName.replace(/'/g, "\\'")}', '${target}')"
-            class="w-full text-left px-3 py-2.5 text-xs hover:bg-blue-50 border-b border-slate-100 last:border-none flex items-center gap-2.5">
-            <span class="w-2 h-2 rounded-full bg-dopen shrink-0"></span>
-            <span class="text-slate-700 font-medium">${cleanName}</span>
-          </button>
-        `;
-      }).join('');
-      resultBox.classList.remove('hidden');
-    } catch (e) {
-      console.error(e);
     }
-  }, 500);
-}
+  </script>
 
-function selectSearchedPlace(lat, lng, label, target) {
-  const st = window.DOPEN_STATE;
-  const resultBox = document.getElementById('addressSuggestions');
-  if (resultBox) resultBox.classList.add('hidden');
-
-  if (target === 'pickup') {
-    st.pickupCoords = { lat: Number(lat), lng: Number(lng) };
-    pickupMarker.setLatLng([st.pickupCoords.lat, st.pickupCoords.lng]);
-    document.getElementById('pickupText').value = label;
-    dopenMap.setView([st.pickupCoords.lat, st.pickupCoords.lng], 15);
-  } else {
-    setDropoffPin(Number(lat), Number(lng));
-    document.getElementById('dropoffText').value = label;
-  }
-
-  if (st.dropoffCoords) calculateRouteAndFare();
-}
-
-function syncAddressInputs() {
-  const st = window.DOPEN_STATE;
-  const pEl = document.getElementById('pickupText');
-  const dEl = document.getElementById('dropoffText');
-  if (pEl && !pEl.value) pEl.value = `Lokasi Saya (${st.pickupCoords.lat.toFixed(4)}, ${st.pickupCoords.lng.toFixed(4)})`;
-  if (dEl && st.dropoffCoords && !dEl.value) dEl.value = `Tujuan (${st.dropoffCoords.lat.toFixed(4)}, ${st.dropoffCoords.lng.toFixed(4)})`;
-}
-
-async function calculateRouteAndFare() {
-  const st = window.DOPEN_STATE;
-  if (!st.pickupCoords || !st.dropoffCoords || !st.activeZone) return;
-
-  const url = `https://router.project-osrm.org/route/v1/driving/${st.pickupCoords.lng},${st.pickupCoords.lat};${st.dropoffCoords.lng},${st.dropoffCoords.lat}?overview=full&geometries=geojson`;
-  try {
-    const res = await fetch(url);
-    const data = await res.json();
-    if (data.routes && data.routes.length > 0) {
-      const route = data.routes[0];
-      st.distanceKm = Math.max(0.5, Number((route.distance / 1000).toFixed(2)));
-
-      if (routeLine) dopenMap.removeLayer(routeLine);
-      const coords = route.geometry.coordinates.map(c => [c[1], c[0]]);
-      routeLine = L.polyline(coords, { color: '#1264D8', weight: 5, opacity: 0.9 }).addTo(dopenMap);
-      dopenMap.fitBounds(routeLine.getBounds(), { padding: [35, 35] });
-
-      recalculateFare();
+  <style>
+    body { font-family: 'Montserrat', sans-serif; }
+    .bg-dopen { background-color: #1264D8; }
+    .bg-dopen-hero { background: linear-gradient(155deg, #051E4A 0%, #1264D8 55%, #1E78F5 100%); }
+    .text-dopen { color: #1264D8; }
+    .border-dopen { border-color: #1264D8; }
+    
+    @keyframes digiFloat {
+      0%, 100% { transform: translateY(0px) scale(1); filter: drop-shadow(0 0 14px rgba(56, 189, 248, 0.75)) drop-shadow(0 12px 24px rgba(3, 15, 40, 0.8)); }
+      50% { transform: translateY(-5px) scale(1.02); filter: drop-shadow(0 0 22px rgba(251, 191, 36, 0.85)) drop-shadow(0 16px 28px rgba(3, 15, 40, 0.9)); }
     }
-  } catch (err) {
-    console.error('Error rute OSRM:', err);
-  }
-}
-
-function recalculateFare() {
-  const st = window.DOPEN_STATE;
-  if (!st.activeZone || st.distanceKm <= 0) return;
-
-  const isCar = st.selectedService === 'mobil';
-  const baseFare = Number(isCar ? st.activeZone.base_fare_car : st.activeZone.base_fare_bike);
-  const ratePerKm = Number(isCar ? st.activeZone.rate_per_km_car : st.activeZone.rate_per_km_bike);
-  const minFare = Number(isCar ? st.activeZone.min_fare_car : st.activeZone.min_fare_bike);
-
-  const rawFare = baseFare + (st.distanceKm * ratePerKm);
-  st.grossFare = Math.ceil(Math.max(minFare, rawFare) / 500) * 500;
-  st.finalFare = Math.max(0, st.grossFare - st.discount);
-
-  const box = document.getElementById('fareSummaryBox');
-  if (box) {
-    box.classList.remove('hidden');
-    document.getElementById('distDisplay').innerText = `${st.distanceKm} km`;
-    document.getElementById('grossFareDisplay').innerText = `Rp ${st.grossFare.toLocaleString('id-ID')}`;
-    document.getElementById('discountDisplay').innerText = `- Rp ${st.discount.toLocaleString('id-ID')}`;
-    document.getElementById('finalFareDisplay').innerText = `Rp ${st.finalFare.toLocaleString('id-ID')}`;
-  }
-}
-
-async function loadOnlineDrivers() {
-  const { data: drivers } = await window.sb.from('driver_locations').select('*').eq('is_online', true);
-  if (drivers) drivers.forEach(d => renderDriverPin(d));
-}
-
-function renderDriverPin(d) {
-  if (!dopenMap) return;
-  if (!d.is_online) {
-    if (driverMarkers[d.driver_id]) {
-      dopenMap.removeLayer(driverMarkers[d.driver_id]);
-      delete driverMarkers[d.driver_id];
+    .logo-digitek {
+      animation: digiFloat 3.6s ease-in-out infinite;
     }
-    return;
-  }
 
-  // Ikon SVG Monokrom Biru Dopen di atas lingkaran Putih
-  const svgVehicle = d.vehicle_type === 'mobil'
-    ? `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#1264D8" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 17h2c.6 0 1-.4 1-1v-3c0-.9-.7-1.7-1.5-1.9C18.7 10.6 16 10 16 10s-1.3-1.4-2.2-2.3c-.5-.4-1.1-.7-1.8-.7H5c-.6 0-1.1.4-1.4.9l-1.4 2.9A3.7 3.7 0 0 0 2 12v4c0 .6.4 1 1 1h2"/><circle cx="7" cy="17" r="2"/><path d="M9 17h6"/><circle cx="17" cy="17" r="2"/></svg>`
-    : `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#1264D8" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18.5" cy="17.5" r="3.5"/><circle cx="5.5" cy="17.5" r="3.5"/><circle cx="15" cy="5" r="1"/><path d="M12 17.5V14l-3-3 4-3 2 3h2"/></svg>`;
+    .glass-login-card {
+      background: rgba(8, 34, 84, 0.45);
+      backdrop-filter: blur(20px);
+      -webkit-backdrop-filter: blur(20px);
+      border: 1.5px solid rgba(251, 191, 36, 0.55);
+      box-shadow: 0 22px 50px rgba(3, 14, 38, 0.65), inset 0 1px 1px rgba(255, 255, 255, 0.35);
+    }
+    .glass-input {
+      background: rgba(255, 255, 255, 0.14);
+      border: 1.5px solid rgba(255, 255, 255, 0.3);
+      color: #FFFFFF;
+      backdrop-filter: blur(8px);
+    }
+    .glass-input::placeholder { color: rgba(226, 232, 240, 0.8); }
+    .glass-input:focus {
+      background: rgba(255, 255, 255, 0.22);
+      border-color: #FBBF24;
+      outline: none;
+    }
+    .glass-input option {
+      background-color: #0B3E8C;
+      color: #FFFFFF;
+    }
 
-  const icon = L.divIcon({
-    html: `<div style="background:#FFFFFF;border:2.5px solid #1264D8;border-radius:50%;width:34px;height:34px;display:flex;align-items:center;justify-content:center;box-shadow:0 3px 8px rgba(18,100,216,0.3);">${svgVehicle}</div>`,
-    className: '', iconSize: [34, 34], iconAnchor: [17, 17]
-  });
+    .menu-emboss {
+      background: linear-gradient(145deg, #ffffff, #f1f5f9);
+      border: 1.5px solid #e2e8f0;
+      box-shadow: 0 5px 12px rgba(15, 23, 42, 0.08), inset 0 2px 1px rgba(255, 255, 255, 0.95), inset 0 -2px 4px rgba(15, 23, 42, 0.05);
+      transition: all 0.18s cubic-bezier(0.4, 0, 0.2, 1);
+    }
+    .menu-emboss:hover {
+      transform: translateY(-3px);
+      border-color: #F59E0B;
+      box-shadow: 0 10px 20px rgba(18, 100, 216, 0.16), inset 0 2px 1px rgba(255, 255, 255, 1);
+    }
+    .menu-emboss:active {
+      transform: translateY(1px) scale(0.96);
+    }
+    .menu-emboss-active {
+      background: linear-gradient(145deg, #EFF6FF, #FFFBEB) !important;
+      border: 2px solid #F59E0B !important;
+      box-shadow: 0 8px 18px rgba(245, 158, 11, 0.26), inset 0 2px 2px rgba(255, 255, 255, 1) !important;
+      transform: translateY(-2px);
+    }
 
-  if (driverMarkers[d.driver_id]) {
-    driverMarkers[d.driver_id].setLatLng([d.lat, d.lng]);
-  } else {
-    driverMarkers[d.driver_id] = L.marker([d.lat, d.lng], { icon })
-      .addTo(dopenMap).bindPopup(`Mitra Dopen • ${d.plate_number}`);
-  }
-}
+    /* Floating Bottom Navigation Biru Soft Semi-Transparan */
+    .floating-nav-dock {
+      background: rgba(219, 234, 254, 0.78);
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+      border: 1.5px solid rgba(147, 197, 253, 0.85);
+      box-shadow: 0 10px 28px rgba(18, 100, 216, 0.16), inset 0 1px 1px rgba(255, 255, 255, 0.9);
+    }
+    .nav-pill-active {
+      background: rgba(18, 100, 216, 0.14);
+      color: #1264D8 !important;
+      border: 1.5px solid rgba(245, 158, 11, 0.85);
+      box-shadow: 0 4px 12px rgba(18, 100, 216, 0.15);
+      transform: translateY(-3px);
+    }
 
-function resetMapRoute() {
-  if (dropoffMarker) { dopenMap.removeLayer(dropoffMarker); dropoffMarker = null; }
-  if (routeLine) { dopenMap.removeLayer(routeLine); routeLine = null; }
-}
+    #map { height: 42vh; width: 100%; z-index: 1; }
+    @media (min-width: 1024px) {
+      #map { height: 100vh; }
+    }
+  </style>
+</head>
+<body class="bg-slate-100 text-slate-800 pb-28 lg:pb-0">
+
+  <!-- HALAMAN LOGIN -->
+  <main id="authSection" class="min-h-screen bg-dopen-hero bg-cover bg-center relative flex flex-col justify-center items-center px-5 py-8">
+    <div id="loginBgOverlay" class="absolute inset-0 bg-gradient-to-b from-[#051E4A]/75 via-[#1264D8]/60 to-[#051E4A]/85 pointer-events-none"></div>
+
+    <div class="w-full max-w-md relative z-10">
+      <div class="text-center mb-6">
+        <canvas id="cleanLogoCanvas" class="h-24 md:h-28 w-auto mx-auto logo-digitek mb-2"></canvas>
+        <img id="rawLogoSource" src="logo-dopen.png?v=2" alt="Logo Dopen" crossorigin="anonymous" class="hidden" />
+        <p class="text-[11px] font-extrabold text-amber-300 tracking-[0.22em] uppercase drop-shadow">Delivering Beyond Destinations</p>
+      </div>
+
+      <div class="glass-login-card rounded-3xl p-6">
+        <h2 id="authTitle" class="text-xl font-extrabold text-white text-center mb-5 tracking-wide drop-shadow">Masuk Akun</h2>
+
+        <div id="registerFields" class="hidden space-y-3.5 mb-3.5">
+          <input id="regName" type="text" placeholder="Nama Lengkap" class="w-full px-4 py-3.5 rounded-2xl text-sm font-semibold glass-input transition" />
+          <input id="regPhone" type="tel" placeholder="Nomor WhatsApp (08...)" class="w-full px-4 py-3.5 rounded-2xl text-sm font-semibold glass-input transition" />
+          <select id="regRole" class="w-full px-4 py-3.5 rounded-2xl text-sm font-bold glass-input transition">
+            <option value="customer">Penumpang / Pembeli</option>
+            <option value="driver">Mitra Pengantar (Driver)</option>
+            <option value="merchant">Mitra Pasar / UMKM</option>
+          </select>
+        </div>
+
+        <div class="space-y-3.5">
+          <input id="emailInput" type="email" placeholder="Email" class="w-full px-4 py-3.5 rounded-2xl text-sm font-semibold glass-input transition" />
+          <input id="passwordInput" type="password" placeholder="Password" class="w-full px-4 py-3.5 rounded-2xl text-sm font-semibold glass-input transition" />
+        </div>
+
+        <p id="authMessage" class="text-xs font-bold text-amber-200 bg-slate-900/60 border border-amber-400/60 rounded-xl px-3 py-2 mt-3 hidden"></p>
+
+        <button id="btnSubmitAuth" onclick="handleAuth()" class="w-full bg-gradient-to-r from-[#1264D8] to-[#1D75F2] hover:from-blue-700 hover:to-blue-600 text-white font-extrabold py-4 rounded-2xl mt-5 text-base border-2 border-amber-400 shadow-[0_10px_25px_rgba(245,158,11,0.35)] transition active:scale-[0.98]">
+          Masuk
+        </button>
+
+        <div class="text-center mt-5 pt-4 border-t border-white/20">
+          <span id="toggleText" class="text-xs text-blue-100 font-medium">Belum punya akun?</span>
+          <button onclick="toggleAuthMode()" id="toggleBtn" class="text-sm text-amber-300 font-extrabold ml-1.5 underline decoration-amber-400 decoration-2">Daftar Baru</button>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <!-- HALAMAN UTAMA APLIKASI -->
+  <section id="appSection" class="hidden">
+    <div class="lg:flex lg:h-screen lg:overflow-hidden">
+      <aside id="desktopSidebar" class="hidden lg:flex lg:flex-col lg:w-64 bg-dopen text-white p-4 justify-between shrink-0 border-r-2 border-amber-400 transition-all">
+        <div>
+          <div class="flex items-center justify-between px-1 mb-6">
+            <img src="logo-dopen.png?v=2" alt="Dopen" class="h-10 w-auto object-contain logo-digitek" />
+            <button onclick="toggleDesktopSidebar()" title="Sembunyikan Menu" class="w-8 h-8 rounded-lg bg-white/15 hover:bg-white/25 text-white font-bold text-sm">
+              ✕
+            </button>
+          </div>
+          <div id="desktopNavItems" class="space-y-2"></div>
+        </div>
+        <div class="text-[11px] text-amber-200/90 px-2 pt-3 border-t border-blue-400/40 font-semibold">
+          Dopen • v2.1 Multi-Stop & QR
+        </div>
+      </aside>
+
+      <div id="rolePanel" class="order-2 lg:order-1 w-full lg:w-[460px] lg:shrink-0 p-4 -mt-5 lg:mt-0 relative z-10 bg-white rounded-t-3xl lg:rounded-none shadow-2xl lg:shadow-none border-t-2 border-amber-400 lg:border-t-0 lg:border-r lg:border-slate-200 min-h-[58vh] lg:h-full lg:overflow-y-auto"></div>
+
+      <div id="mapWrapper" class="order-1 lg:order-2 flex-1 relative">
+        <div id="map"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- FLOATING DOCK NAVIGATION BIRU SOFT SEMI-TRANSPARAN -->
+  <nav id="bottomNav" class="hidden lg:hidden fixed bottom-3 left-3 right-3 rounded-3xl floating-nav-dock p-1.5 z-50 flex items-center justify-between"></nav>
+
+  <!-- MODAL KAMERA SCANNER QR DOPEN PAY (UNTUK DRIVER) -->
+  <div id="qrScannerModal" class="hidden fixed inset-0 bg-slate-950/90 backdrop-blur-md z-[60] flex flex-col justify-center items-center p-5">
+    <div class="w-full max-w-sm bg-white rounded-3xl p-5 border-2 border-amber-400 shadow-2xl text-center">
+      <div class="font-extrabold text-base text-dopen mb-1">Scan QR Dopen Pay</div>
+      <p class="text-xs text-slate-500 mb-3">Arahkan kamera ke kode QR di layar HP Pelanggan</p>
+      <div id="qrReaderBox" class="w-full rounded-2xl overflow-hidden border-2 border-dopen bg-black"></div>
+      <button onclick="stopDopenQrScanner()" class="mt-4 w-full bg-slate-800 text-white font-extrabold py-3 rounded-2xl text-sm">
+        Tutup Kamera
+      </button>
+    </div>
+  </div>
+
+  <!-- MODAL BAYAR QR DOPEN PAY (UNTUK CUSTOMER) -->
+  <div id="customerQrModal" class="hidden fixed inset-0 bg-slate-950/85 backdrop-blur-md z-[60] flex flex-col justify-center items-center p-5">
+    <div id="customerQrModalContent" class="w-full max-w-sm bg-white rounded-3xl p-5 border-2 border-amber-400 shadow-2xl text-center"></div>
+  </div>
+
+  <script src="config.js"></script>
+  <script src="map.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

@@ -1,11 +1,11 @@
-// app-core.js - Inti Dopen (Ikon 3D, Auth, Auto-Zone GPS, Kontrol Peta On-Demand & Anti-Back Logout)
+// app-core.js - Inti Dopen (Full-Screen Map + Transparent Overlay Sheet & Anti-Back Logout)
 let isRegisterMode = false;
 let gpsInterval = null;
 let wakeLock = null;
 let isZoneAvailable = true;
 let pinnedAnnouncement = '';
 let html5QrScanner = null;
-let isCustomerMapOpen = false; // Peta tersembunyi di Beranda Mobile sampai user memilih lokasi
+let isCustomerMapOpen = false;
 
 function renderTransparentDigitekLogo() {
   const img = document.getElementById('rawLogoSource');
@@ -33,20 +33,14 @@ function renderTransparentDigitekLogo() {
   else img.onload = drawClean;
 }
 
-// =========================================================================
-// PENGAMAN TOMBOL BACK HANDPHONE (TIDAK LOGOUT / KELUAR MENDADAK)
-// =========================================================================
 function initMobileBackButtonGuard() {
   window.history.pushState({ dopenGuard: true }, '', window.location.href);
 
   window.addEventListener('popstate', () => {
     const st = window.DOPEN_STATE;
-    // Kunci kembali state history agar halaman tidak menutup/logout
     window.history.pushState({ dopenGuard: true }, '', window.location.href);
-
     if (!st.user) return;
 
-    // 1. Jika scanner QR atau modal QR terbuka, tutup dulu
     const qrScanModal = document.getElementById('qrScannerModal');
     if (qrScanModal && !qrScanModal.classList.contains('hidden')) {
       stopDopenQrScanner();
@@ -58,34 +52,30 @@ function initMobileBackButtonGuard() {
       return;
     }
 
-    // 2. Jika peta pemilihan lokasi sedang terbuka di HP, tutup peta kembali ke form
-    if (isCustomerMapOpen && window.innerWidth < 1024) {
-      toggleCustomerMapPicker(false);
+    if (isCustomerMapOpen && window.innerWidth < 1024 && !st.activeOrder) {
+      if (typeof resetCustomerDraft === 'function') resetCustomerDraft();
+      else toggleCustomerMapPicker(false);
       return;
     }
 
-    // 3. Jika sedang di tab lain (Riwayat/Promo/Identitas), arahkan kembali ke Beranda
     if (st.currentTab !== 'home') {
       switchTab('home');
       return;
     }
 
-    // 4. Jika sudah di Beranda paling depan, tampilkan pesan pengingat
-    const panel = document.getElementById('rolePanel');
-    if (panel) {
-      let toast = document.getElementById('backGuardToast');
-      if (!toast) {
-        toast = document.createElement('div');
-        toast.id = 'backGuardToast';
-        toast.className = 'fixed bottom-24 left-1/2 -translate-x-1/2 bg-slate-900/90 text-white text-xs font-bold px-4 py-2.5 rounded-full shadow-lg z-50 border border-amber-400';
-        toast.innerText = 'Gunakan tombol Keluar Akun di menu Identitas untuk logout';
-        document.body.appendChild(toast);
-        setTimeout(() => toast.remove(), 2600);
-      }
+    let toast = document.getElementById('backGuardToast');
+    if (!toast) {
+      toast = document.createElement('div');
+      toast.id = 'backGuardToast';
+      toast.className = 'fixed bottom-24 left-1/2 -translate-x-1/2 bg-slate-900/90 text-white text-xs font-bold px-4 py-2.5 rounded-full shadow-lg z-50 border border-amber-400';
+      toast.innerText = 'Gunakan tombol Keluar Akun di menu Identitas untuk logout';
+      document.body.appendChild(toast);
+      setTimeout(() => toast.remove(), 2600);
     }
   });
 }
 
+// Aktifkan Peta Full Layar + Panel Mengambang Semi-Transparan di Atas Peta
 function toggleCustomerMapPicker(show, mode = 'dropoff') {
   isCustomerMapOpen = show;
   if (typeof mapClickMode !== 'undefined') mapClickMode = mode;
@@ -94,38 +84,31 @@ function toggleCustomerMapPicker(show, mode = 'dropoff') {
   const rolePanel = document.getElementById('rolePanel');
   const isDesktop = window.innerWidth >= 1024;
 
-  if (!mapWrapper) return;
+  if (!mapWrapper || !rolePanel) return;
 
   if (show || isDesktop) {
     mapWrapper.classList.remove('hidden');
-    if (rolePanel && !isDesktop) rolePanel.classList.remove('-mt-5');
-    
-    // Pastikan Leaflet merender ulang ukuran kanvas setelah elemen tampil
+    if (!isDesktop) {
+      rolePanel.classList.add('map-overlay-sheet');
+      rolePanel.classList.remove('bg-white', 'min-h-screen');
+    }
+
     requestAnimationFrame(() => {
       initDopenMap();
       setTimeout(() => {
         if (window.dopenMap) {
           window.dopenMap.invalidateSize(true);
           const st = window.DOPEN_STATE;
-          if (st.pickupCoords) window.dopenMap.setView([st.pickupCoords.lat, st.pickupCoords.lng], 15);
+          if (st.pickupCoords && !st.dropoffCoords) {
+            window.dopenMap.setView([st.pickupCoords.lat, st.pickupCoords.lng], 15);
+          }
         }
-      }, 120);
+      }, 140);
     });
-
-    let closeMapBtn = document.getElementById('btnCloseMobileMap');
-    if (!closeMapBtn && !isDesktop) {
-      closeMapBtn = document.createElement('button');
-      closeMapBtn.id = 'btnCloseMobileMap';
-      closeMapBtn.onclick = () => toggleCustomerMapPicker(false);
-      closeMapBtn.className = 'fixed top-3 right-3 z-40 bg-dopen text-white font-extrabold text-xs px-3.5 py-2 rounded-xl border-2 border-amber-400 shadow-lg';
-      closeMapBtn.innerText = '✓ Selesai Pilih Peta';
-      mapWrapper.appendChild(closeMapBtn);
-    }
   } else {
     mapWrapper.classList.add('hidden');
-    if (rolePanel && !isDesktop) rolePanel.classList.add('-mt-5');
-    const closeMapBtn = document.getElementById('btnCloseMobileMap');
-    if (closeMapBtn) closeMapBtn.remove();
+    rolePanel.classList.remove('map-overlay-sheet');
+    rolePanel.classList.add('bg-white', 'min-h-screen');
   }
 }
 
@@ -136,6 +119,9 @@ const DOPEN_ICONS = {
   umkm3d: `<svg class="w-9 h-9 mx-auto drop-shadow-md" viewBox="0 0 64 64"><rect x="12" y="28" width="40" height="24" rx="4" fill="#DBEAFE" stroke="#1264D8" stroke-width="2"/><path d="M8 28 L14 14 L50 14 L56 28 Z" fill="#1264D8"/><path d="M8 28 Q16 34 24 28 Q32 34 40 28 Q48 34 56 28" fill="#FBBF24"/><rect x="26" y="36" width="12" height="16" rx="2" fill="#1264D8"/></svg>`,
   titip3d: `<svg class="w-9 h-9 mx-auto drop-shadow-md" viewBox="0 0 64 64"><path d="M16 24 L48 24 L44 50 C43 52, 41 54, 39 54 L25 54 C23 54, 21 52, 20 50 Z" fill="#1264D8"/><path d="M23 24 C23 14, 41 14, 41 24" fill="none" stroke="#FBBF24" stroke-width="4" stroke-linecap="round"/><circle cx="27" cy="36" r="4" fill="#4ADE80"/><circle cx="37" cy="38" r="4" fill="#F87171"/></svg>`,
   galon3d: `<svg class="w-9 h-9 mx-auto drop-shadow-md" viewBox="0 0 64 64"><defs><linearGradient id="gWater" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#7DD3FC"/><stop offset="100%" stop-color="#0284C7"/></linearGradient></defs><rect x="25" y="8" width="14" height="6" rx="2" fill="#1264D8"/><path d="M22 14 L42 14 L46 24 L46 50 C46 53, 43 56, 40 56 L24 56 C21 56, 18 53, 18 50 L18 24 Z" fill="url(#gWater)" stroke="#BAE6FD" stroke-width="2"/><rect x="18" y="32" width="28" height="8" fill="#FFFFFF" opacity="0.55"/></svg>`,
+  ticket3d: `<svg class="w-8 h-8 mx-auto opacity-80" viewBox="0 0 64 64"><rect x="10" y="18" width="44" height="28" rx="6" fill="#38BDF8"/><circle cx="10" cy="32" r="5" fill="#F1F5F9"/><circle cx="54" cy="32" r="5" fill="#F1F5F9"/><line x1="26" y1="20" x2="26" y2="44" stroke="#FFFFFF" stroke-width="2" stroke-dasharray="4 3"/></svg>`,
+  hotel3d: `<svg class="w-8 h-8 mx-auto opacity-80" viewBox="0 0 64 64"><rect x="16" y="12" width="32" height="40" rx="4" fill="#1264D8"/><rect x="22" y="18" width="6" height="6" fill="#FBBF24"/><rect x="36" y="18" width="6" height="6" fill="#FBBF24"/><rect x="22" y="28" width="6" height="6" fill="#FBBF24"/><rect x="36" y="28" width="6" height="6" fill="#FBBF24"/><rect x="28" y="40" width="8" height="12" fill="#FFFFFF"/></svg>`,
+  wisata3d: `<svg class="w-8 h-8 mx-auto opacity-80" viewBox="0 0 64 64"><circle cx="44" cy="18" r="7" fill="#FBBF24"/><path d="M8 46 L26 22 L40 38 L48 30 L56 46 Z" fill="#0EA5E9"/></svg>`,
   scanQr: `<svg class="w-6 h-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><line x1="7" y1="12" x2="17" y2="12"/></svg>`,
   camera: `<svg class="w-5 h-5 inline mr-1 -mt-0.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/></svg>`,
   shield: `<svg class="w-4 h-4 inline mr-1 -mt-0.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>`,
@@ -491,24 +477,19 @@ function switchTab(tabId) {
     }
   });
 
-  // Pada layar HP: Beranda Customer tidak menampilkan peta sampai user memilih lokasi jemput/tujuan
-  const mapWrapper = document.getElementById('mapWrapper');
-  const rolePanel = document.getElementById('rolePanel');
-  const shouldShowMap = isDesktop || (tabId === 'home' && (role !== 'customer' || isCustomerMapOpen));
-
-  if (shouldShowMap) {
-    mapWrapper.classList.remove('hidden');
-    if (rolePanel && !isDesktop) rolePanel.classList.remove('-mt-5');
-    initDopenMap();
+  if (tabId === 'home') {
+    renderHomeTab();
   } else {
-    mapWrapper.classList.add('hidden');
-    if (rolePanel && !isDesktop) rolePanel.classList.add('mt-2', 'rounded-3xl');
+    toggleCustomerMapPicker(false);
+    if (tabId === 'history') renderHistoryTab();
+    if (tabId === 'wallet') renderWalletOrPromoTab();
+    if (tabId === 'profile') renderProfileTab();
   }
 
-  if (tabId === 'home') renderHomeTab();
-  if (tabId === 'history') renderHistoryTab();
-  if (tabId === 'wallet') renderWalletOrPromoTab();
-  if (tabId === 'profile') renderProfileTab();
+  if (isDesktop) {
+    document.getElementById('mapWrapper')?.classList.remove('hidden');
+    initDopenMap();
+  }
 }
 
 async function renderHomeTab() {
@@ -517,16 +498,18 @@ async function renderHomeTab() {
     const { data: ongoing } = await window.sb.from('orders').select('*').eq('customer_id', st.user.id).in('status', ['searching', 'accepted', 'arrived_pickup', 'on_trip']).order('created_at', { ascending: false }).limit(1);
     if (ongoing && ongoing.length > 0) {
       st.activeOrder = ongoing[0];
-      isCustomerMapOpen = true; // Peta otomatis tampil saat ada perjalanan aktif
-      if (window.innerWidth < 1024) document.getElementById('mapWrapper')?.classList.remove('hidden');
-      initDopenMap();
+      toggleCustomerMapPicker(true, 'dropoff');
       renderCustomerActiveOrder();
     } else {
+      toggleCustomerMapPicker(Boolean(typeof isServiceExpanded !== 'undefined' && isServiceExpanded), 'dropoff');
       renderCustomerForm();
     }
-  } else if (st.profile.role === 'driver') renderDriverHome();
-  else if (st.profile.role === 'merchant') renderMerchantOrders();
-  else if (st.profile.role === 'admin') renderAdminHome();
+  } else {
+    toggleCustomerMapPicker(false);
+    if (st.profile.role === 'driver') renderDriverHome();
+    else if (st.profile.role === 'merchant') renderMerchantOrders();
+    else if (st.profile.role === 'admin') renderAdminHome();
+  }
 }
 
 function subscribeRealtime() {

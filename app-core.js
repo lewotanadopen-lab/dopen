@@ -86,7 +86,6 @@ function initMobileBackButtonGuard() {
   });
 }
 
-// Buka / Tutup Peta Secara Dinamis Saat Pengguna Memilih Titik Lokasi
 function toggleCustomerMapPicker(show, mode = 'dropoff') {
   isCustomerMapOpen = show;
   if (typeof mapClickMode !== 'undefined') mapClickMode = mode;
@@ -100,12 +99,19 @@ function toggleCustomerMapPicker(show, mode = 'dropoff') {
   if (show || isDesktop) {
     mapWrapper.classList.remove('hidden');
     if (rolePanel && !isDesktop) rolePanel.classList.remove('-mt-5');
-    initDopenMap();
-    setTimeout(() => {
-      if (window.dopenMap) window.dopenMap.invalidateSize();
-    }, 150);
+    
+    // Pastikan Leaflet merender ulang ukuran kanvas setelah elemen tampil
+    requestAnimationFrame(() => {
+      initDopenMap();
+      setTimeout(() => {
+        if (window.dopenMap) {
+          window.dopenMap.invalidateSize(true);
+          const st = window.DOPEN_STATE;
+          if (st.pickupCoords) window.dopenMap.setView([st.pickupCoords.lat, st.pickupCoords.lng], 15);
+        }
+      }, 120);
+    });
 
-    // Tambahkan tombol melayang "Selesai Pilih di Peta" di atas peta mobile
     let closeMapBtn = document.getElementById('btnCloseMobileMap');
     if (!closeMapBtn && !isDesktop) {
       closeMapBtn = document.createElement('button');

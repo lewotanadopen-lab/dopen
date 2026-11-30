@@ -1,4 +1,4 @@
-// map.js - Peta OpenStreetMap, Rute Berantai Multi-Stop & Deteksi Searah Jalur
+// map.js - Logika Peta Leaflet, Multi-Stop Rute & Anti-Blank Resize
 let dopenMap = null;
 let pickupMarker = null;
 let dropoffMarker = null;
@@ -11,8 +11,152 @@ let searchTimeout = null;
 
 function createPinIcon(label, bgColor) {
   return L.divIcon({
-    className: 'custom-dopen-pin',
-    html: `<div style="background:${bgColor};color:#fff;width:28px;height:28px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:12px;border:2.5px solid #fff;box-shadow:0 3px 8px rgba(0,0,0,0.35);">${label}</div>`, iconSize: [28, 28], iconAnchor: [14, 14] }); }  function initDopenMap() { const st = window.DOPEN_STATE; if (dopenMap) { setTimeout(() => dopenMap.invalidateSize(), 200); return; }  dopenMap = L.map('map', { zoomControl: false }).setView([st.pickupCoords.lat, st.pickupCoords.lng], 14); L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '&copy; OpenStreetMap' }).addTo(dopenMap);  pickupMarker = L.marker([st.pickupCoords.lat, st.pickupCoords.lng], { draggable: true, icon: createPinIcon('J', '#1264D8') }).addTo(dopenMap);  pickupMarker.on('dragend', async (e) => { const pos = e.target.getLatLng(); st.pickupCoords = { lat: pos.lat, lng: pos.lng }; await reverseGeocode(pos.lat, pos.lng, 'pickupText'); if (st.dropoffCoords) calculateRouteAndFare(); });  dopenMap.on('click', async (e) => { if (st.profile?.role !== 'customer') return; if (mapClickMode === 'pickup') { st.pickupCoords = { lat: e.latlng.lat, lng: e.latlng.lng }; pickupMarker.setLatLng([e.latlng.lat, e.latlng.lng]); await reverseGeocode(e.latlng.lat, e.latlng.lng, 'pickupText'); mapClickMode = 'dropoff'; if (st.dropoffCoords) calculateRouteAndFare(); } else if (mapClickMode === 'stop') { const placeName = await reverseGeocode(e.latlng.lat, e.latlng.lng, null); mapClickMode = 'dropoff'; if (typeof setStopCoordsFromMap === 'function') { await setStopCoordsFromMap(activeStopMapIndex, placeName, e.latlng.lat, e.latlng.lng); } } else { setDropoffPin(e.latlng.lat, e.latlng.lng); await reverseGeocode(e.latlng.lat, e.latlng.lng, 'dropoffText'); calculateRouteAndFare(); } });  if (navigator.geolocation) { navigator.geolocation.getCurrentPosition(async (pos) => { st.pickupCoords = { lat: pos.coords.latitude, lng: pos.coords.longitude }; dopenMap.setView([pos.coords.latitude, pos.coords.longitude], 15); pickupMarker.setLatLng([pos.coords.latitude, pos.coords.longitude]); await reverseGeocode(pos.coords.latitude, pos.coords.longitude, 'pickupText'); }, () => { const pEl = document.getElementById('pickupText'); if (pEl) pEl.value = 'Lokasi Jemput (Kota Kupang)'; }); }  loadOnlineDriversOnMap(); }  function setDropoffPin(lat, lng) { const st = window.DOPEN_STATE; st.dropoffCoords = { lat, lng }; if (dropoffMarker) { dropoffMarker.setLatLng([lat, lng]); } else { dropoffMarker = L.marker([lat, lng], { draggable: true, icon: createPinIcon('T', '#0F172A') }).addTo(dopenMap);  dropoffMarker.on('dragend', async (e) => { const pos = e.target.getLatLng(); st.dropoffCoords = { lat: pos.lat, lng: pos.lng }; await reverseGeocode(pos.lat, pos.lng, 'dropoffText'); calculateRouteAndFare(); }); } }  function renderStopPinsOnMap() { stopMarkers.forEach(m => dopenMap.removeLayer(m)); stopMarkers = []; if (!dopenMap \vert{}\vert{} typeof extraStops === 'undefined') return;  extraStops.forEach((s, idx) => { if (s && s.lat && s.lng) { const marker = L.marker([s.lat, s.lng], { icon: createPinIcon(String(idx + 1), '#F59E0B') }).addTo(dopenMap); stopMarkers.push(marker); } }); }  async function reverseGeocode(lat, lng, inputId) { try { const res = await fetch(`https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lng}`); const data = await res.json(); const shortName = data.display_name ? data.display_name.split(',').slice(0, 3).join(', ') : `${lat.toFixed(4)}, ${lng.toFixed(4)}`; if (inputId) { const el = document.getElementById(inputId); if (el) el.value = shortName; } return shortName; } catch (e) { const fallback = `${lat.toFixed(4)}, ${lng.toFixed(4)}`; if (inputId) { const el = document.getElementById(inputId); if (el) el.value = fallback; } return fallback; } }  function searchLocation(query, targetType) { clearTimeout(searchTimeout); const box = document.getElementById('addressSuggestions'); if (!query \vert{}\vert{} query.trim().length < 3) { if (box) box.classList.add('hidden'); return; }  searchTimeout = setTimeout(async () => { try { const st = window.DOPEN_STATE; const cityHint = st.activeZone ? st.activeZone.zone_name : 'Kupang'; const url = `https://nominatim.openstreetmap.org/search?format=json&limit=5&countrycodes=id&q=${encodeURIComponent(query + ' ' + cityHint)}`;
+    className: 'custom-pin',
+    html: `<div style="background:${bgColor};color:white;width:30px;height:30px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:12px;border:2.5px solid #FBBF24;box-shadow:0 3px 8px rgba(0,0,0,0.35);">${label}</div>`,
+    iconSize: [30, 30],
+    iconAnchor: [15, 15]
+  });
+}
+
+function initDopenMap() {
+  const mapEl = document.getElementById('map');
+  if (!mapEl || mapEl.offsetParent === null) return; // Jangan buat peta saat container masih hidden
+
+  // Jika peta sudah pernah dibuat, cukup segarkan ukurannya agar tidak blank
+  if (dopenMap) {
+    dopenMap.invalidateSize(true);
+    return;
+  }
+
+  const st = window.DOPEN_STATE;
+  dopenMap = L.map('map').setView([st.pickupCoords.lat, st.pickupCoords.lng], 15);
+  window.dopenMap = dopenMap;
+
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    maxZoom: 19,
+    attribution: '&copy; OpenStreetMap'
+  }).addTo(dopenMap);
+
+  pickupMarker = L.marker([st.pickupCoords.lat, st.pickupCoords.lng], {
+    draggable: true,
+    icon: createPinIcon('J', '#1264D8')
+  }).addTo(dopenMap);
+
+  pickupMarker.on('dragend', async (e) => {
+    const pos = e.target.getLatLng();
+    st.pickupCoords = { lat: pos.lat, lng: pos.lng };
+    await reverseGeocode(pos.lat, pos.lng, 'pickupText');
+    if (st.dropoffCoords) calculateRouteAndFare();
+  });
+
+  dopenMap.on('click', async (e) => {
+    if (st.profile?.role !== 'customer') return;
+    if (mapClickMode === 'pickup') {
+      st.pickupCoords = { lat: e.latlng.lat, lng: e.latlng.lng };
+      pickupMarker.setLatLng([e.latlng.lat, e.latlng.lng]);
+      await reverseGeocode(e.latlng.lat, e.latlng.lng, 'pickupText');
+      mapClickMode = 'dropoff';
+      if (st.dropoffCoords) calculateRouteAndFare();
+    } else if (mapClickMode === 'stop') {
+      const placeName = await reverseGeocode(e.latlng.lat, e.latlng.lng, null);
+      mapClickMode = 'dropoff';
+      if (typeof setStopCoordsFromMap === 'function') {
+        await setStopCoordsFromMap(activeStopMapIndex, placeName, e.latlng.lat, e.latlng.lng);
+      }
+    } else {
+      setDropoffPin(e.latlng.lat, e.latlng.lng);
+      await reverseGeocode(e.latlng.lat, e.latlng.lng, 'dropoffText');
+      calculateRouteAndFare();
+    }
+  });
+
+  if (navigator.geolocation) {
+    navigator.geolocation.getCurrentPosition(async (pos) => {
+      st.pickupCoords = { lat: pos.coords.latitude, lng: pos.coords.longitude };
+      dopenMap.setView([pos.coords.latitude, pos.coords.longitude], 15);
+      pickupMarker.setLatLng([pos.coords.latitude, pos.coords.longitude]);
+      await reverseGeocode(pos.coords.latitude, pos.coords.longitude, 'pickupText');
+    }, () => {
+      const pEl = document.getElementById('pickupText');
+      if (pEl) pEl.value = 'Lokasi Jemput (Kota Kupang)';
+    });
+  }
+
+  loadOnlineDriversOnMap();
+  setTimeout(() => { if (dopenMap) dopenMap.invalidateSize(true); }, 250);
+}
+
+function setDropoffPin(lat, lng) {
+  const st = window.DOPEN_STATE;
+  st.dropoffCoords = { lat, lng };
+  if (!dopenMap) return;
+
+  if (dropoffMarker) {
+    dropoffMarker.setLatLng([lat, lng]);
+  } else {
+    dropoffMarker = L.marker([lat, lng], {
+      draggable: true,
+      icon: createPinIcon('T', '#0F172A')
+    }).addTo(dopenMap);
+
+    dropoffMarker.on('dragend', async (e) => {
+      const pos = e.target.getLatLng();
+      st.dropoffCoords = { lat: pos.lat, lng: pos.lng };
+      await reverseGeocode(pos.lat, pos.lng, 'dropoffText');
+      calculateRouteAndFare();
+    });
+  }
+}
+
+function renderStopPinsOnMap() {
+  if (!dopenMap) return;
+  stopMarkers.forEach(m => dopenMap.removeLayer(m));
+  stopMarkers = [];
+  if (typeof extraStops === 'undefined') return;
+
+  extraStops.forEach((s, idx) => {
+    if (s && s.lat && s.lng) {
+      const marker = L.marker([s.lat, s.lng], {
+        icon: createPinIcon(String(idx + 1), '#F59E0B')
+      }).addTo(dopenMap);
+      stopMarkers.push(marker);
+    }
+  });
+}
+
+async function reverseGeocode(lat, lng, inputId) {
+  try {
+    const res = await fetch(`https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lng}`);
+    const data = await res.json();
+    const shortName = data.display_name ? data.display_name.split(',').slice(0, 3).join(', ') : `${lat.toFixed(4)}, ${lng.toFixed(4)}`;
+    if (inputId) {
+      const el = document.getElementById(inputId);
+      if (el) el.value = shortName;
+    }
+    return shortName;
+  } catch (e) {
+    const fallback = `${lat.toFixed(4)}, ${lng.toFixed(4)}`;
+    if (inputId) {
+      const el = document.getElementById(inputId);
+      if (el) el.value = fallback;
+    }
+    return fallback;
+  }
+}
+
+function searchLocation(query, targetType) {
+  clearTimeout(searchTimeout);
+  const box = document.getElementById('addressSuggestions');
+  if (!query || query.trim().length < 3) {
+    if (box) box.classList.add('hidden');
+    return;
+  }
+
+  searchTimeout = setTimeout(async () => {
+    try {
+      const st = window.DOPEN_STATE;
+      const cityHint = st.activeZone ? st.activeZone.zone_name : 'Kupang';
+      const url = `https://nominatim.openstreetmap.org/search?format=json&limit=5&countrycodes=id&q=${encodeURIComponent(query + ' ' + cityHint)}`;
       const res = await fetch(url);
       const items = await res.json();
 
@@ -25,7 +169,40 @@ function createPinIcon(label, bgColor) {
 
       box.innerHTML = items.map(item => {
         const label = item.display_name.split(',').slice(0, 3).join(', ');
-        return `<button type="button" onclick="selectSearchedPlace('${targetType}',${item.lat}, ${item.lon}, '${label.replace(/'/g, "\\'")}')" class="w-full text-left px-3 py-2 text-xs hover:bg-blue-50 border-b border-slate-100 block text-slate-700">${label}</button>`; }).join(''); box.classList.remove('hidden'); } catch (e) {} }, 450); }  function selectSearchedPlace(targetType, lat, lng, label) { const st = window.DOPEN_STATE; document.getElementById('addressSuggestions').classList.add('hidden'); if (targetType === 'pickup') { st.pickupCoords = { lat: Number(lat), lng: Number(lng) }; pickupMarker.setLatLng([lat, lng]); document.getElementById('pickupText').value = label; dopenMap.setView([lat, lng], 15); } else { setDropoffPin(Number(lat), Number(lng)); document.getElementById('dropoffText').value = label; } if (st.dropoffCoords) calculateRouteAndFare(); }  async function calculateRouteAndFare() { const st = window.DOPEN_STATE; if (!st.pickupCoords \vert{}\vert{} !st.dropoffCoords) return;  renderStopPinsOnMap();  const stopPoints = (typeof extraStops !== 'undefined' ? extraStops : []).filter(s => s && s.lat && s.lng); const waypoints = [st.pickupCoords, ...stopPoints, st.dropoffCoords]; const coordString = waypoints.map(pt => `${pt.lng},${pt.lat}`).join(';');  try { // 1. Hitung jarak rute berantai (Jemput -> Singgah -> Tujuan) const osrmUrl = `https://router.project-osrm.org/route/v1/driving/${coordString}?overview=full&geometries=geojson`;
+        return `<button type="button" onclick="selectSearchedPlace('${targetType}', ${item.lat}, ${item.lon}, '${label.replace(/'/g, "\\'")}')" class="w-full text-left px-3 py-2 text-xs hover:bg-blue-50 border-b border-slate-100 block text-slate-700">${label}</button>`;
+      }).join('');
+      box.classList.remove('hidden');
+    } catch (e) {}
+  }, 450);
+}
+
+function selectSearchedPlace(targetType, lat, lng, label) {
+  const st = window.DOPEN_STATE;
+  document.getElementById('addressSuggestions').classList.add('hidden');
+  if (targetType === 'pickup') {
+    st.pickupCoords = { lat: Number(lat), lng: Number(lng) };
+    if (pickupMarker) pickupMarker.setLatLng([lat, lng]);
+    document.getElementById('pickupText').value = label;
+    if (dopenMap) dopenMap.setView([lat, lng], 15);
+  } else {
+    setDropoffPin(Number(lat), Number(lng));
+    document.getElementById('dropoffText').value = label;
+  }
+  if (st.dropoffCoords) calculateRouteAndFare();
+}
+
+async function calculateRouteAndFare() {
+  const st = window.DOPEN_STATE;
+  if (!st.pickupCoords || !st.dropoffCoords) return;
+
+  renderStopPinsOnMap();
+
+  const stopPoints = (typeof extraStops !== 'undefined' ? extraStops : []).filter(s => s && s.lat && s.lng);
+  const waypoints = [st.pickupCoords, ...stopPoints, st.dropoffCoords];
+  const coordString = waypoints.map(pt => `${pt.lng},${pt.lat}`).join(';');
+
+  try {
+    const osrmUrl = `https://router.project-osrm.org/route/v1/driving/${coordString}?overview=full&geometries=geojson`;
     const res = await fetch(osrmUrl);
     const data = await res.json();
 
@@ -33,7 +210,6 @@ function createPinIcon(label, bgColor) {
       const route = data.routes[0];
       st.distanceKm = Number((route.distance / 1000).toFixed(2));
 
-      // 2. Hitung selisih deviasi jarak jika ada titik singgah di peta
       st.detourKm = 0;
       if (stopPoints.length > 0) {
         const directRes = await fetch(`https://router.project-osrm.org/route/v1/driving/${st.pickupCoords.lng},${st.pickupCoords.lat};${st.dropoffCoords.lng},${st.dropoffCoords.lat}?overview=false`);
@@ -44,10 +220,12 @@ function createPinIcon(label, bgColor) {
         }
       }
 
-      if (routePolyline) dopenMap.removeLayer(routePolyline);
-      const latLngs = route.geometry.coordinates.map(c => [c[1], c[0]]);
-      routePolyline = L.polyline(latLngs, { color: '#1264D8', weight: 5 }).addTo(dopenMap);
-      dopenMap.fitBounds(routePolyline.getBounds(), { padding: [35, 35] });
+      if (dopenMap) {
+        if (routePolyline) dopenMap.removeLayer(routePolyline);
+        const latLngs = route.geometry.coordinates.map(c => [c[1], c[0]]);
+        routePolyline = L.polyline(latLngs, { color: '#1264D8', weight: 5 }).addTo(dopenMap);
+        dopenMap.fitBounds(routePolyline.getBounds(), { padding: [35, 35] });
+      }
     }
   } catch (e) {
     const R = 6371;
@@ -80,17 +258,6 @@ function recalculateFare() {
   const rawFare = base + (st.distanceKm * perKm);
   st.grossFare = Math.max(minFare, Math.round(rawFare / 500) * 500);
   st.finalFare = Math.max(0, st.grossFare - st.discount);
-
-  const box = document.getElementById('fareSummaryBox');
-  if (box) {
-    box.classList.remove('hidden');
-    const distEl = document.getElementById('distDisplay');
-    const grossEl = document.getElementById('grossFareDisplay');
-    const discEl = document.getElementById('discountDisplay');
-    const finalEl = document.getElementById('finalFareDisplay');
-    if (distEl) distEl.innerText = `${st.distanceKm} km`; if (grossEl) grossEl.innerText = `Rp ${st.grossFare.toLocaleString('id-ID')}`;
-    if (discEl) discEl.innerText = `- Rp ${st.discount.toLocaleString('id-ID')}`; if (finalEl) finalEl.innerText = `Rp ${st.finalFare.toLocaleString('id-ID')}`;
-  }
 }
 
 function syncAddressInputs() {
@@ -104,6 +271,7 @@ function syncAddressInputs() {
 }
 
 function resetMapRoute() {
+  if (!dopenMap) return;
   if (dropoffMarker) { dopenMap.removeLayer(dropoffMarker); dropoffMarker = null; }
   if (routePolyline) { dopenMap.removeLayer(routePolyline); routePolyline = null; }
   stopMarkers.forEach(m => dopenMap.removeLayer(m));

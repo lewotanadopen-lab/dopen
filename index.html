@@ -42,9 +42,7 @@
       0%, 100% { transform: translateY(0px) scale(1); filter: drop-shadow(0 0 14px rgba(56, 189, 248, 0.75)) drop-shadow(0 12px 24px rgba(3, 15, 40, 0.8)); }
       50% { transform: translateY(-5px) scale(1.02); filter: drop-shadow(0 0 22px rgba(251, 191, 36, 0.85)) drop-shadow(0 16px 28px rgba(3, 15, 40, 0.9)); }
     }
-    .logo-digitek {
-      animation: digiFloat 3.6s ease-in-out infinite;
-    }
+    .logo-digitek { animation: digiFloat 3.6s ease-in-out infinite; }
 
     .glass-login-card {
       background: rgba(8, 34, 84, 0.45);
@@ -65,10 +63,7 @@
       border-color: #FBBF24;
       outline: none;
     }
-    .glass-input option {
-      background-color: #0B3E8C;
-      color: #FFFFFF;
-    }
+    .glass-input option { background-color: #0B3E8C; color: #FFFFFF; }
 
     .menu-emboss {
       background: linear-gradient(145deg, #ffffff, #f1f5f9);
@@ -81,9 +76,7 @@
       border-color: #F59E0B;
       box-shadow: 0 10px 20px rgba(18, 100, 216, 0.16), inset 0 2px 1px rgba(255, 255, 255, 1);
     }
-    .menu-emboss:active {
-      transform: translateY(1px) scale(0.96);
-    }
+    .menu-emboss:active { transform: translateY(1px) scale(0.96); }
     .menu-emboss-active {
       background: linear-gradient(145deg, #EFF6FF, #FFFBEB) !important;
       border: 2px solid #F59E0B !important;
@@ -91,25 +84,48 @@
       transform: translateY(-2px);
     }
 
-    /* Floating Bottom Navigation Biru Soft Semi-Transparan */
+    /* Floating Navigation Dock Biru Soft Semi-Transparan */
     .floating-nav-dock {
-      background: rgba(219, 234, 254, 0.78);
+      background: rgba(219, 234, 254, 0.85);
       backdrop-filter: blur(18px);
       -webkit-backdrop-filter: blur(18px);
-      border: 1.5px solid rgba(147, 197, 253, 0.85);
-      box-shadow: 0 10px 28px rgba(18, 100, 216, 0.16), inset 0 1px 1px rgba(255, 255, 255, 0.9);
+      border: 1.5px solid rgba(18, 100, 216, 0.3);
+      box-shadow: 0 10px 30px rgba(18, 100, 216, 0.18), inset 0 1px 1px rgba(255, 255, 255, 0.8);
     }
     .nav-pill-active {
-      background: rgba(18, 100, 216, 0.14);
-      color: #1264D8 !important;
-      border: 1.5px solid rgba(245, 158, 11, 0.85);
-      box-shadow: 0 4px 12px rgba(18, 100, 216, 0.15);
+      background: linear-gradient(135deg, #1264D8 0%, #2563EB 100%);
+      color: #FFFFFF !important;
+      border: 1.5px solid #FBBF24;
+      box-shadow: 0 4px 12px rgba(18, 100, 216, 0.35);
       transform: translateY(-3px);
     }
 
-    #map { height: 42vh; width: 100%; z-index: 1; }
+    /* Peta Full Layar 100vh + Kartu Input Mengambang Semi-Transparan di Atas Peta */
+    #map { height: 100vh; width: 100%; z-index: 1; }
+    .map-overlay-sheet {
+      position: fixed;
+      top: 0.75rem;
+      left: 0.75rem;
+      right: 0.75rem;
+      max-height: 76vh;
+      overflow-y: auto;
+      z-index: 25;
+      background: rgba(255, 255, 255, 0.82);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      border: 1.5px solid rgba(251, 191, 36, 0.85);
+      border-radius: 1.5rem;
+      box-shadow: 0 16px 36px rgba(7, 43, 102, 0.25);
+    }
     @media (min-width: 1024px) {
-      #map { height: 100vh; }
+      .map-overlay-sheet {
+        position: static;
+        max-height: 100vh;
+        border-radius: 0;
+        border: none;
+        border-right: 1px solid #e2e8f0;
+        background: #ffffff;
+      }
     }
   </style>
 </head>
@@ -165,20 +181,18 @@
         <div>
           <div class="flex items-center justify-between px-1 mb-6">
             <img src="logo-dopen.png?v=2" alt="Dopen" class="h-10 w-auto object-contain logo-digitek" />
-            <button onclick="toggleDesktopSidebar()" title="Sembunyikan Menu" class="w-8 h-8 rounded-lg bg-white/15 hover:bg-white/25 text-white font-bold text-sm">
-              ✕
-            </button>
+            <button onclick="toggleDesktopSidebar()" title="Sembunyikan Menu" class="w-8 h-8 rounded-lg bg-white/15 hover:bg-white/25 text-white font-bold text-sm">✕</button>
           </div>
           <div id="desktopNavItems" class="space-y-2"></div>
         </div>
-        <div class="text-[11px] text-amber-200/90 px-2 pt-3 border-t border-blue-400/40 font-semibold">
-          Dopen • v2.1 Multi-Stop & QR
-        </div>
+        <div class="text-[11px] text-amber-200/90 px-2 pt-3 border-t border-blue-400/40 font-semibold">Dopen • v2.4 Full-Map Flow</div>
       </aside>
 
-      <div id="rolePanel" class="order-2 lg:order-1 w-full lg:w-[460px] lg:shrink-0 p-4 -mt-5 lg:mt-0 relative z-10 bg-white rounded-t-3xl lg:rounded-none shadow-2xl lg:shadow-none border-t-2 border-amber-400 lg:border-t-0 lg:border-r lg:border-slate-200 min-h-[58vh] lg:h-full lg:overflow-y-auto"></div>
+      <!-- Panel Utama (Katalog Penuh di Awal -> Mengambang Semi-Transparan di Atas Peta Saat Layanan Dipilih) -->
+      <div id="rolePanel" class="order-2 lg:order-1 w-full lg:w-[460px] lg:shrink-0 p-4 relative z-20 bg-white min-h-screen lg:h-full lg:overflow-y-auto"></div>
 
-      <div id="mapWrapper" class="order-1 lg:order-2 flex-1 relative">
+      <!-- Area Peta Full Layar 100vh -->
+      <div id="mapWrapper" class="hidden order-1 lg:order-2 fixed inset-0 lg:static lg:flex-1 z-0">
         <div id="map"></div>
       </div>
     </div>
@@ -187,19 +201,17 @@
   <!-- FLOATING DOCK NAVIGATION BIRU SOFT SEMI-TRANSPARAN -->
   <nav id="bottomNav" class="hidden lg:hidden fixed bottom-3 left-3 right-3 rounded-3xl floating-nav-dock p-1.5 z-50 flex items-center justify-between"></nav>
 
-  <!-- MODAL KAMERA SCANNER QR DOPEN PAY (UNTUK DRIVER) -->
+  <!-- MODAL KAMERA SCANNER QR (DRIVER) -->
   <div id="qrScannerModal" class="hidden fixed inset-0 bg-slate-950/90 backdrop-blur-md z-[60] flex flex-col justify-center items-center p-5">
     <div class="w-full max-w-sm bg-white rounded-3xl p-5 border-2 border-amber-400 shadow-2xl text-center">
       <div class="font-extrabold text-base text-dopen mb-1">Scan QR Dopen Pay</div>
       <p class="text-xs text-slate-500 mb-3">Arahkan kamera ke kode QR di layar HP Pelanggan</p>
       <div id="qrReaderBox" class="w-full rounded-2xl overflow-hidden border-2 border-dopen bg-black"></div>
-      <button onclick="stopDopenQrScanner()" class="mt-4 w-full bg-slate-800 text-white font-extrabold py-3 rounded-2xl text-sm">
-        Tutup Kamera
-      </button>
+      <button onclick="stopDopenQrScanner()" class="mt-4 w-full bg-slate-800 text-white font-extrabold py-3 rounded-2xl text-sm">Tutup Kamera</button>
     </div>
   </div>
 
-  <!-- MODAL BAYAR QR DOPEN PAY (UNTUK CUSTOMER) -->
+  <!-- MODAL BAYAR QR (CUSTOMER) -->
   <div id="customerQrModal" class="hidden fixed inset-0 bg-slate-950/85 backdrop-blur-md z-[60] flex flex-col justify-center items-center p-5">
     <div id="customerQrModalContent" class="w-full max-w-sm bg-white rounded-3xl p-5 border-2 border-amber-400 shadow-2xl text-center"></div>
   </div>

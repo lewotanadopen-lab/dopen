@@ -1,4 +1,4 @@
-// app.js - Dopen v1.9 Complete (6 Menu 3D, Multi-Stop Singgah, Pinned Notice & Klik Profil)
+// app.js - Dopen v2.0 Complete (Transparent Digitek Logo, 5 Floating Nav Dock & Dopen Pay QR Scanner)
 let isRegisterMode = false;
 let gpsInterval = null;
 let wakeLock = null;
@@ -13,9 +13,40 @@ let selectedBadges = [];
 let isZoneAvailable = true;
 let showCancelModal = false;
 let pinnedAnnouncement = '';
-let extraStops = []; // Array untuk titik singgah Multi-Stop: [{ address, lat, lng }]
+let extraStops = [];
+let html5QrScanner = null;
 
-// IKON 3D GLOSSY ISOMETRIC UNTUK 6 MENU UTAMA + IKON NAVIGASI
+// OTOMATIS MENGHILANGKAN BACKGROUND PUTIH PADA LOGO LOGIN AGAR TRANSPARAN & DIGITEK
+function renderTransparentDigitekLogo() {
+  const img = document.getElementById('rawLogoSource');
+  const canvas = document.getElementById('cleanLogoCanvas');
+  if (!img || !canvas) return;
+
+  const drawClean = () => {
+    canvas.width = img.naturalWidth || 600;
+    canvas.height = img.naturalHeight || 260;
+    const ctx = canvas.getContext('2d');
+    ctx.drawImage(img, 0, 0);
+    try {
+      const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+      const data = imgData.data;
+      for (let i = 0; i < data.length; i += 4) {
+        const r = data[i], g = data[i + 1], b = data[i + 2];
+        // Ubah piksel putih/abu sangat terang menjadi transparan mulus
+        if (r > 235 && g > 235 && b > 235) {
+          data[i + 3] = 0;
+        } else if (r > 210 && g > 210 && b > 210) {
+          data[i + 3] = Math.max(0, 255 - ((r - 210) * 10));
+        }
+      }
+      ctx.putImageData(imgData, 0, 0);
+    } catch (e) {}
+  };
+
+  if (img.complete && img.naturalWidth > 0) drawClean();
+  else img.onload = drawClean;
+}
+
 const DOPEN_ICONS = {
   motor3d: `<svg class="w-9 h-9 mx-auto drop-shadow-md" viewBox="0 0 64 64">
     <defs><linearGradient id="gBlue" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#38BDF8"/><stop offset="100%" stop-color="#1264D8"/></linearGradient></defs>
@@ -56,21 +87,95 @@ const DOPEN_ICONS = {
     <path d="M22 14 L42 14 L46 24 L46 50 C46 53, 43 56, 40 56 L24 56 C21 56, 18 53, 18 50 L18 24 Z" fill="url(#gWater)" stroke="#BAE6FD" stroke-width="2"/>
     <rect x="18" y="32" width="28" height="8" fill="#FFFFFF" opacity="0.55"/>
   </svg>`,
+  scanQr: `<svg class="w-6 h-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><line x1="7" y1="12" x2="17" y2="12"/></svg>`,
   camera: `<svg class="w-5 h-5 inline mr-1 -mt-0.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/></svg>`,
   shield: `<svg class="w-4 h-4 inline mr-1 -mt-0.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>`,
   share: `<svg class="w-4 h-4 inline mr-1 -mt-0.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>`,
   pin: `<svg class="w-4 h-4 inline mr-1 -mt-0.5 text-amber-500" viewBox="0 0 24 24" fill="currentColor"><path d="M16 3H8v2h1v6l-2 2v2h4v6l1 1 1-1v-6h4v-2l-2-2V5h1V3z"/></svg>`,
   thumbUp: `<svg class="w-5 h-5 inline mr-1 -mt-0.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M7 10v12"/><path d="M15 5.88 14 10h5.83a2 2 0 0 1 1.92 2.56l-2.33 8A2 2 0 0 1 17.5 22H4a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2h2.76a2 2 0 0 0 1.79-1.11L12 2h0a3.13 3.13 0 0 1 3 3.88Z"/></svg>`,
   thumbDown: `<svg class="w-5 h-5 inline mr-1 -mt-0.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 14V2"/><path d="M9 18.12 10 14H4.17a2 2 0 0 1-1.92-2.56l2.33-8A2 2 0 0 1 6.5 2H20a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-2.76a2 2 0 0 0-1.79 1.11L12 22h0a3.13 3.13 0 0 1-3-3.88Z"/></svg>`,
-  navHome: `<svg class="w-6 h-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>`,
-  navHistory: `<svg class="w-6 h-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect width="8" height="4" x="8" y="2" rx="1" ry="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="M12 11h4"/><path d="M12 16h4"/><path d="M8 11h.01"/><path d="M8 16h.01"/></svg>`,
-  navWallet: `<svg class="w-6 h-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1"/><path d="M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4"/></svg>`,
-  navProfile: `<svg class="w-6 h-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>`,
+  navHome: `<svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>`,
+  navHistory: `<svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect width="8" height="4" x="8" y="2" rx="1" ry="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="M12 11h4"/><path d="M12 16h4"/><path d="M8 11h.01"/><path d="M8 16h.01"/></svg>`,
+  navWallet: `<svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1"/><path d="M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4"/></svg>`,
+  navProfile: `<svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>`,
   qris: `<svg class="w-5 h-5 inline mr-1 -mt-0.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect width="5" height="5" x="3" y="3" rx="1"/><rect width="5" height="5" x="16" y="3" rx="1"/><rect width="5" height="5" x="3" y="16" rx="1"/><path d="M21 16h-3a2 2 0 0 0-2 2v3"/><path d="M21 21v.01"/><path d="M12 7v3a2 2 0 0 1-2 2H7"/><path d="M3 12h.01"/><path d="M12 3h.01"/><path d="M12 16v.01"/><path d="M16 12h1"/><path d="M21 12v.01"/><path d="M12 21v-1"/></svg>`,
   bell: `<svg class="w-4 h-4 inline mr-1 -mt-0.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>`
 };
 
-// Muat Pengaturan Global (Background Login & Pengumuman Pin)
+// =========================================================================
+// FITUR DOPEN PAY QR SCANNER (DRIVER SCAN QR CUSTOMER -> POTONG SALDO)
+// =========================================================================
+function startDopenQrScanner() {
+  const modal = document.getElementById('qrScannerModal');
+  if (!modal) return;
+  modal.classList.remove('hidden');
+
+  if (typeof Html5Qrcode === 'undefined') {
+    alert('Library kamera scanner belum termuat. Periksa koneksi internet.');
+    return;
+  }
+
+  html5QrScanner = new Html5Qrcode('qrReaderBox');
+  html5QrScanner.start(
+    { facingMode: 'environment' },
+    { fps: 10, qrbox: { width: 220, height: 220 } },
+    async (decodedText) => {
+      await stopDopenQrScanner();
+      // Format QR Dopen Pay: DOPENPAY|<order_id>|<order_code>|<amount>
+      if (decodedText.startsWith('DOPENPAY|')) {
+        const parts = decodedText.split('|');
+        const orderId = parts[1];
+        const orderCode = parts[2];
+        const amount = Number(parts[3] || 0);
+        // Kirim sinyal permintaan persetujuan potong saldo ke layar Customer
+        await window.sb.from('orders').update({ payment_method: 'wallet_qr_request' }).eq('id', orderId);
+        alert(`QR Order ${orderCode} (Rp ${amount.toLocaleString('id-ID')}) terbaca! Menunggu Pelanggan menekan Setuju di HP-nya.`);
+      } else {
+        alert('Kode QR bukan kode pembayaran Dopen Pay yang valid.');
+      }
+    },
+    () => {}
+  ).catch(err => {
+    alert('Tidak dapat mengakses kamera: ' + err);
+    stopDopenQrScanner();
+  });
+}
+
+async function stopDopenQrScanner() {
+  const modal = document.getElementById('qrScannerModal');
+  if (modal) modal.classList.add('hidden');
+  if (html5QrScanner) {
+    try {
+      await html5QrScanner.stop();
+      html5QrScanner.clear();
+    } catch (e) {}
+    html5QrScanner = null;
+  }
+}
+
+async function approveCustomerWalletQrPay(orderId) {
+  const st = window.DOPEN_STATE;
+  const { data, error } = await window.sb.rpc('pay_order_with_wallet_qr', {
+    p_order_id: orderId,
+    p_customer_id: st.user.id
+  });
+
+  if (error) {
+    alert('Gagal memproses pembayaran: ' + error.message);
+  } else if (data && !data.success) {
+    alert(data.message);
+  } else {
+    alert('Pembayaran Dopen Pay QR berhasil! Saldo otomatis terpotong.');
+    await refreshProfile();
+    const { data: updatedOrder } = await window.sb.from('orders').select('*').eq('id', orderId).single();
+    if (updatedOrder) st.activeOrder = updatedOrder;
+    renderCustomerActiveOrder();
+  }
+}
+
+// =========================================================================
+// PENGATURAN GLOBAL, ZONA GPS & KARTU PROFIL
+// =========================================================================
 async function loadAppSettings() {
   try {
     const { data } = await window.sb.from('app_settings').select('*');
@@ -120,7 +225,6 @@ function autoDetectActiveZone(lat, lng) {
   }
 }
 
-// Kartu Identitas Profil (Ikon Aplikasi Dopen / Foto Profil Bisa Diklik untuk Ubah Identitas) + Pin Pengumuman
 function renderEmbeddedUserStrip() {
   const st = window.DOPEN_STATE;
   const p = st.profile;
@@ -297,6 +401,7 @@ async function refreshProfile() {
 }
 
 async function checkSession() {
+  renderTransparentDigitekLogo();
   await loadAppSettings();
   const { data: { session } } = await window.sb.auth.getSession();
   if (!session) return;
@@ -331,7 +436,7 @@ async function checkSession() {
 }
 
 // =========================================================================
-// NAVIGASI BAWAH & SIDEBAR
+// 5 FLOATING DOCK NAVIGATION CANGGIH (TERMASUK TOMBOL TENGAH SCAN / BAYAR QR)
 // =========================================================================
 function renderNavigation() {
   const role = window.DOPEN_STATE.profile?.role || 'customer';
@@ -341,6 +446,7 @@ function renderNavigation() {
   const menus = role === 'driver' ? [
     { id: 'home', icon: DOPEN_ICONS.navHome, label: 'Radar' },
     { id: 'history', icon: DOPEN_ICONS.navHistory, label: 'Riwayat' },
+    { id: 'scan_qr', icon: DOPEN_ICONS.scanQr, label: 'Scan QR', isCenter: true },
     { id: 'wallet', icon: DOPEN_ICONS.navWallet, label: 'Dompet' },
     { id: 'profile', icon: DOPEN_ICONS.navProfile, label: 'Identitas' }
   ] : role === 'merchant' ? [
@@ -356,19 +462,31 @@ function renderNavigation() {
   ] : [
     { id: 'home', icon: DOPEN_ICONS.navHome, label: 'Pesan' },
     { id: 'history', icon: DOPEN_ICONS.navHistory, label: 'Aktivitas' },
+    { id: 'pay_qr', icon: DOPEN_ICONS.scanQr, label: 'Bayar QR', isCenter: true },
     { id: 'wallet', icon: DOPEN_ICONS.navWallet, label: 'Promo' },
     { id: 'profile', icon: DOPEN_ICONS.navProfile, label: 'Identitas' }
   ];
 
-  nav.innerHTML = menus.map(m => `
-    <button onclick="switchTab('${m.id}')" id="nav-${m.id}" class="flex-1 py-3 flex flex-col items-center justify-center transition text-slate-400 border-t-4 border-transparent">
-      <div class="mb-1">${m.icon}</div>
-      <span class="font-extrabold text-xs tracking-wide">${m.label}</span>
-    </button>
-  `).join('');
+  nav.innerHTML = menus.map(m => {
+    if (m.isCenter) {
+      const action = m.id === 'scan_qr' ? 'startDopenQrScanner()' : "switchTab('home')";
+      return `
+        <button onclick="${action}" class="mx-1 -mt-5 w-16 h-16 rounded-2xl bg-gradient-to-br from-amber-400 to-amber-500 text-slate-900 border-2 border-white shadow-[0_6px_20px_rgba(251,191,36,0.65)] flex flex-col items-center justify-center transition active:scale-95 shrink-0">
+          ${m.icon}
+          <span class="font-black text-[9px] mt-0.5 uppercase tracking-tight">${m.label}</span>
+        </button>
+      `;
+    }
+    return `
+      <button onclick="switchTab('${m.id}')" id="nav-${m.id}" class="flex-1 py-2 px-1 rounded-2xl flex flex-col items-center justify-center transition-all text-blue-200/80">
+        <div class="mb-0.5">${m.icon}</div>
+        <span class="font-bold text-[10px] tracking-wide">${m.label}</span>
+      </button>
+    `;
+  }).join('');
 
   if (desktopNav) {
-    desktopNav.innerHTML = menus.map(m => `
+    desktopNav.innerHTML = menus.filter(m => !m.isCenter).map(m => `
       <button onclick="switchTab('${m.id}')" id="dnav-${m.id}" class="w-full px-4 py-3.5 rounded-2xl flex items-center gap-3.5 text-sm font-bold transition text-blue-100 hover:bg-white/10 border-2 border-transparent">
         ${m.icon}
         <span>${m.label}</span>
@@ -385,11 +503,13 @@ function switchTab(tabId) {
   ['home', 'history', 'wallet', 'profile'].forEach(id => {
     const el = document.getElementById(`nav-${id}`);
     if (el) {
-      el.classList.toggle('text-dopen', id === tabId);
-      el.classList.toggle('bg-blue-50/70', id === tabId);
-      el.classList.toggle('border-amber-400', id === tabId);
-      el.classList.toggle('text-slate-400', id !== tabId);
-      el.classList.toggle('border-transparent', id !== tabId);
+      if (id === tabId) {
+        el.classList.add('nav-pill-active');
+        el.classList.remove('text-blue-200/80');
+      } else {
+        el.classList.remove('nav-pill-active');
+        el.classList.add('text-blue-200/80');
+      }
     }
     const del = document.getElementById(`dnav-${id}`);
     if (del) {
@@ -427,10 +547,14 @@ function subscribeRealtime() {
       if (!st.profile) return;
       if (st.profile.role === 'customer' && st.activeOrder && payload.new.id === st.activeOrder.id) {
         st.activeOrder = payload.new;
-        if (st.activeOrder.status === 'completed') await refreshProfile();
+        if (st.activeOrder.status === 'completed' || st.activeOrder.payment_status === 'paid') await refreshProfile();
         if (st.currentTab === 'home') renderCustomerActiveOrder();
       } else if (st.profile.role === 'driver') {
         if (payload.eventType === 'INSERT' && payload.new.status === 'searching' && st.isDriverOnline) playDopenRingtone();
+        if (payload.eventType === 'UPDATE' && payload.new.payment_status === 'paid' && payload.new.driver_id === st.user.id) {
+          await refreshProfile();
+          if (st.currentTab === 'home') renderDriverHome();
+        }
         if (payload.eventType === 'UPDATE' && payload.new.status === 'cancelled' && payload.new.driver_id === st.user.id) {
           await refreshProfile();
           if (st.currentTab === 'home') renderDriverHome();
@@ -450,7 +574,7 @@ function subscribeRealtime() {
 }
 
 // =========================================================================
-// TAB 1: HOME (6 KOTAK MENU 3D SERAGAM: MOTOR, MOBIL, KURIR, UMKM, TITIP BELANJA, GALON PP)
+// TAB 1: HOME
 // =========================================================================
 async function renderHomeTab() {
   const st = window.DOPEN_STATE;
@@ -505,7 +629,6 @@ async function renderCustomerForm() {
   panel.innerHTML = `
     ${renderEmbeddedUserStrip()}
 
-    <!-- 6 KOTAK MENU 3D SIMETRIS (GRID 3x2) -->
     <div class="grid grid-cols-3 gap-2.5 mb-4">
       <button onclick="selectService('ojek_motor')" class="h-24 p-2 rounded-2xl flex flex-col items-center justify-center text-center menu-emboss ${st.selectedService === 'ojek_motor' ? 'menu-emboss-active text-dopen' : 'text-slate-700'}">
         ${DOPEN_ICONS.motor3d}
@@ -542,9 +665,6 @@ async function renderCustomerForm() {
   else renderTransportAndCourierArea();
 }
 
-// =========================================================================
-// MENU MANDIRI: TITIP BELANJA PASAR
-// =========================================================================
 function renderTitipBelanjaForm() {
   const area = document.getElementById('serviceDynamicArea');
   area.innerHTML = `
@@ -552,7 +672,7 @@ function renderTitipBelanjaForm() {
       <div class="font-extrabold text-dopen">Titip Belanja Pasar & Kios</div>
       <p class="text-xs text-slate-600">Ketik nama pasar/kios dan daftar belanjaan Anda (maksimal talangan tunai Rp 100.000).</p>
       <input id="titipMarketName" type="text" placeholder="Nama Pasar / Kios (cth: Pasar Oebobo)" class="w-full px-3.5 py-2.5 bg-white border border-slate-200 rounded-xl" />
-      <textarea id="titipListInput" rows="3" placeholder="Daftar belanjaan (cth: Kangkung 2 ikat, Tomat 1 tumpuk, Rica Rp 5.000)" class="w-full px-3.5 py-2 bg-white border border-slate-200 rounded-xl"></textarea>
+      <textarea id="titipListInput" rows="3" placeholder="Daftar belanjaan (cth: Kangkung 2 ikat, Tomat 1 tumpuk)" class="w-full px-3.5 py-2 bg-white border border-slate-200 rounded-xl"></textarea>
       <input id="titipBudgetInput" type="number" placeholder="Perkiraan total belanja Rp (maks. 100.000)" class="w-full px-3.5 py-2.5 bg-white border border-slate-200 rounded-xl" />
       <button onclick="submitTitipBelanjaOrder()" class="w-full bg-dopen text-white font-extrabold py-3.5 rounded-2xl border-2 border-amber-400 shadow">
         Pesan Titip Belanja Sekarang
@@ -602,9 +722,6 @@ async function submitTitipBelanjaOrder() {
   else { st.activeOrder = data; renderCustomerActiveOrder(); }
 }
 
-// =========================================================================
-// MENU GALON PULANG-PERGI (PP)
-// =========================================================================
 function updateGallonQty(delta) {
   gallonQty = Math.min(3, Math.max(1, gallonQty + delta));
   renderDopenGalonForm();
@@ -652,7 +769,7 @@ function renderDopenGalonForm() {
 
       <select id="paymentMethodSelect" class="w-full mt-2 px-3.5 py-2.5 border border-slate-200 rounded-xl text-sm bg-white font-bold text-slate-700">
         <option value="cash">Tunai</option>
-        <option value="qris">QRIS Dopen</option>
+        <option value="wallet_qr">Dopen Pay (Potong Saldo QR)</option>
       </select>
     </div>
 
@@ -702,9 +819,6 @@ async function submitGallonOrder(deliveryFee, refillEstimate) {
   else { st.activeOrder = data; renderCustomerActiveOrder(); }
 }
 
-// =========================================================================
-// TRANSPORTASI & KURIR + FITUR SINGGAH BEBERAPA TITIK (MULTI-STOP)
-// =========================================================================
 function addExtraStop() {
   if (extraStops.length >= 3) return alert('Maksimal 3 titik singgah dalam satu perjalanan.');
   extraStops.push('');
@@ -736,11 +850,10 @@ function renderTransportAndCourierArea() {
         <button onclick="mapClickMode='pickup'; alert('Klik titik jemput di peta!');" class="text-xs bg-slate-100 text-slate-700 px-3 py-2.5 rounded-xl font-bold shrink-0">Peta</button>
       </div>
 
-      <!-- DAFTAR TITIK SINGGAH (ATM, KIOS, PASAR, DLL) -->
       ${extraStops.map((stopVal, idx) => `
         <div class="flex gap-2 items-center pl-2">
           <span class="w-6 h-6 rounded-full bg-amber-400 text-slate-900 text-[11px] font-black flex items-center justify-center shrink-0">${idx + 1}</span>
-          <input type="text" value="${stopVal}" oninput="updateExtraStopValue(${idx}, this.value)" onblur="renderTransportAndCourierArea()" placeholder="Singgah ke-${idx + 1} (cth: ATM, Kios, Pasar)..." class="w-full px-3 py-2 border-2 border-amber-300 bg-amber-50/40 rounded-xl text-xs font-semibold focus:outline-none" />
+          <input type="text" value="${stopVal}" oninput="updateExtraStopValue(${idx}, this.value)" onblur="renderTransportAndCourierArea()" placeholder="Singgah ke-${idx + 1} (ATM, Kios, Pasar)..." class="w-full px-3 py-2 border-2 border-amber-300 bg-amber-50/40 rounded-xl text-xs font-semibold focus:outline-none" />
           <button onclick="removeExtraStop(${idx})" class="w-7 h-7 rounded-lg bg-slate-200 text-slate-700 font-bold text-xs shrink-0">✕</button>
         </div>
       `).join('')}
@@ -785,7 +898,7 @@ function renderTransportAndCourierArea() {
 
       <select id="paymentMethodSelect" class="w-full mt-2.5 px-3.5 py-2.5 border border-slate-200 rounded-xl text-sm bg-white font-bold text-slate-700">
         <option value="cash">Tunai</option>
-        <option value="qris">QRIS Dopen</option>
+        <option value="wallet_qr">Dopen Pay (Potong Saldo QR)</option>
       </select>
     </div>
 
@@ -796,9 +909,6 @@ function renderTransportAndCourierArea() {
   syncAddressInputs();
 }
 
-// =========================================================================
-// ETALASE UMKM (TANPA TITIP BELANJA DI DALAMNYA)
-// =========================================================================
 async function renderDopenUmkmCatalog() {
   const st = window.DOPEN_STATE;
   const area = document.getElementById('serviceDynamicArea');
@@ -901,7 +1011,7 @@ async function renderDopenUmkmCatalog() {
       <div class="flex justify-between text-base font-black text-dopen border-t border-slate-200 pt-1.5"><span>Total Bayar</span><span>Rp ${grandTotal.toLocaleString('id-ID')}</span></div>
       <select id="paymentMethodSelect" class="w-full mt-2 px-3 py-2 border border-slate-200 rounded-xl text-sm bg-white font-bold">
         <option value="cash">Tunai</option>
-        <option value="qris">QRIS Dopen</option>
+        <option value="wallet_qr">Dopen Pay (Potong Saldo QR)</option>
       </select>
     </div>
 
@@ -935,9 +1045,6 @@ async function submitFoodOrder(foodSubtotal, deliveryFee) {
   const st = window.DOPEN_STATE;
   const itemsList = Object.values(foodCart);
   if (itemsList.length === 0) return alert('Pilih minimal 1 produk terlebih dahulu!');
-  if (foodSubtotal > 100000 && document.getElementById('paymentMethodSelect').value === 'cash') {
-    return alert('Belanja di atas Rp 100.000 wajib menggunakan QRIS.');
-  }
 
   const summaryText = itemsList.map(i => `${i.qty} ${i.unit} ${i.name}`).join(', ');
   const commPct = st.activeZone ? Number(st.activeZone.commission_pct) : 15;
@@ -974,7 +1081,7 @@ async function submitFoodOrder(foodSubtotal, deliveryFee) {
 }
 
 // =========================================================================
-// ORDER AKTIF CUSTOMER + PEMBATALAN BERALASAN + KOMPENSASI RPC OTOMATIS
+// ORDER AKTIF CUSTOMER + DOPEN PAY QR (SCANNER DRIVER & PERSETUJUAN CUSTOMER)
 // =========================================================================
 function togglePraiseStatus(status) {
   selectedPraiseStatus = status;
@@ -1030,7 +1137,9 @@ async function renderCustomerActiveOrder() {
     disputed: 'Dalam Penanganan Posko Dopen'
   };
 
-  const qrisImageUrl = `https://api.qrserver.com/v1/create-qr-code/?size=180x180&color=1264D8&bgcolor=FFFFFF&data=${encodeURIComponent(`DOPEN-QRIS|${o.order_code}|RP${o.final_fare}`)}`;
+  // QR Code khusus untuk di-scan oleh Driver menggunakan Dopen Pay QR
+  const dopenPayQrData = `DOPENPAY|${o.id}|${o.order_code}|${o.final_fare}`;
+  const qrImageUrl = `https://api.qrserver.com/v1/create-qr-code/?size=190x190&color=1264D8&bgcolor=FFFFFF&data=${encodeURIComponent(dopenPayQrData)}`;
   const shareText = encodeURIComponent(`Pantau perjalanan Dopen (${o.order_code}): https://maps.google.com/?q=${o.dropoff_lat},${o.dropoff_lng}`);
 
   const praiseTags = selectedPraiseStatus === 'puas'
@@ -1072,18 +1181,22 @@ async function renderCustomerActiveOrder() {
       ` : ''}
     </div>
 
+    <!-- KARTU PEMBAYARAN DOPEN PAY QR (TAMPILKAN QR UNTUK DI-SCAN DRIVER + TOMBOL SETUJU) -->
+    ${o.payment_status !== 'paid' && o.status !== 'cancelled' && (o.payment_method === 'wallet_qr' || o.payment_method === 'wallet_qr_request' || o.driver_id) ? `
+      <div class="bg-white border-2 border-amber-400 rounded-2xl p-4 mb-3 text-center shadow">
+        <div class="text-xs font-black text-dopen uppercase mb-1">${DOPEN_ICONS.qris} Bayar Pakai Saldo (Dopen Pay QR)</div>
+        <p class="text-[11px] text-slate-500 mb-2">Minta Mitra Driver scan QR ini atau tekan Setujui Potong Saldo</p>
+        <img src="${qrImageUrl}" class="w-40 h-40 mx-auto border-2 border-blue-100 rounded-2xl p-1.5 mb-2.5" />
+        <button onclick="approveCustomerWalletQrPay('${o.id}')" class="w-full bg-dopen text-white font-extrabold py-3 rounded-xl text-xs border border-amber-400 shadow">
+          Setujui Potong Saldo (Rp ${Number(o.final_fare).toLocaleString('id-ID')})
+        </button>
+      </div>
+    ` : ''}
+
     ${o.proof_photo_url ? `
       <div class="bg-white border border-slate-200 rounded-2xl p-3 mb-3 text-center">
         <div class="text-xs font-bold text-dopen mb-1.5">Bukti Serah-Terima</div>
         <img src="${o.proof_photo_url}" class="w-full max-h-48 object-cover rounded-xl border" />
-      </div>
-    ` : ''}
-
-    ${o.payment_method === 'qris' && o.payment_status !== 'paid' && o.status !== 'cancelled' ? `
-      <div class="bg-white border-2 border-amber-400 rounded-2xl p-4 mb-3 text-center">
-        <div class="text-sm font-black text-dopen uppercase mb-2">${DOPEN_ICONS.qris} Scan QRIS Dopen</div>
-        <img src="${qrisImageUrl}" class="w-40 h-40 mx-auto border rounded-xl p-1.5 mb-2" />
-        <button onclick="confirmQrisPayment('${o.id}')" class="w-full bg-dopen text-white font-extrabold py-3 rounded-xl text-sm border border-amber-400">Konfirmasi Sudah Bayar</button>
       </div>
     ` : ''}
 
@@ -1216,11 +1329,6 @@ async function triggerCustomerSOS(orderId) {
   if (data) { window.DOPEN_STATE.activeOrder = data; alert('Sinyal SOS terkirim!'); renderCustomerActiveOrder(); }
 }
 
-async function confirmQrisPayment(orderId) {
-  const { data } = await window.sb.from('orders').update({ payment_status: 'paid' }).eq('id', orderId).select().single();
-  if (data) { window.DOPEN_STATE.activeOrder = data; renderCustomerActiveOrder(); }
-}
-
 async function finishReview() {
   const st = window.DOPEN_STATE;
   st.activeOrder = null; st.dropoffCoords = null; st.distanceKm = 0; st.discount = 0; foodCart = {}; selectedMerchant = null; showCancelModal = false; extraStops = [];
@@ -1312,7 +1420,7 @@ async function renderDriverHome() {
         <p class="text-xs text-dopen font-bold">${DOPEN_ICONS.thumbUp} ${tier.pct}% Kepuasan • ${st.profile.total_trips} Trip</p>
       </div>
       <div class="flex items-center gap-1.5">
-        <button onclick="playDopenRingtone()" class="px-3 py-2 rounded-xl bg-slate-100 text-dopen text-xs font-bold border border-slate-200">${DOPEN_ICONS.bell}</button>
+        <button onclick="startDopenQrScanner()" class="px-3 py-2 rounded-xl bg-amber-400 text-slate-900 text-xs font-extrabold shadow">Scan QR</button>
         <button onclick="toggleDriverOnline()" class="px-4 py-2 rounded-xl font-extrabold text-xs border-2 shadow ${st.isDriverOnline ? 'bg-dopen text-white border-amber-400' : 'bg-slate-200 text-slate-600 border-transparent'}">
           ${st.isDriverOnline ? 'ONLINE' : 'OFFLINE'}
         </button>
@@ -1384,7 +1492,7 @@ async function loadDriverOrders() {
       <div class="border-2 border-amber-300 bg-blue-50/70 rounded-2xl p-3.5 text-sm">
         <div class="flex justify-between font-extrabold mb-1">
           <span class="text-dopen">${o.order_code} • ${isGalon ? 'GALON PP' : o.service_type.replace('_', ' ').toUpperCase()}</span>
-          <span>Rp ${Number(o.final_fare).toLocaleString('id-ID')}</span>
+          <span class="${o.payment_status === 'paid' ? 'text-emerald-700' : 'text-slate-900'}">Rp ${Number(o.final_fare).toLocaleString('id-ID')} (${o.payment_status === 'paid' ? 'LUNAS QR' : 'TUNAI'})</span>
         </div>
         <p class="text-xs text-slate-600"><strong>Asal:</strong> ${o.pickup_address}</p>
         ${o.stops_info ? `<p class="text-xs text-amber-800 font-bold"><strong>Singgah (${o.stops_count} titik):</strong> ${o.stops_info}</p>` : ''}
@@ -1394,6 +1502,7 @@ async function loadDriverOrders() {
         ${o.status === 'arrived_pickup' ? `<button onclick="driverUpdateOrder('${o.id}', 'on_trip')" class="w-full bg-dopen text-white font-extrabold py-2.5 rounded-xl border border-amber-400">${isGalon ? 'Galon Terisi, Antar' : 'Mulai Antar'}</button>` : ''}
         ${o.status === 'on_trip' ? `
           <div class="space-y-2 mt-2 pt-2 border-t border-blue-200">
+            ${o.payment_status !== 'paid' ? `<button onclick="startDopenQrScanner()" class="w-full bg-amber-400 text-slate-900 font-extrabold py-2 rounded-xl text-xs">Scan QR Bayar Saldo Pelanggan</button>` : ''}
             <label class="block bg-white border-2 border-dashed border-amber-400 rounded-xl p-2.5 text-center cursor-pointer text-dopen font-bold text-xs">
               ${DOPEN_ICONS.camera} <span id="podLabel-${o.id}">Foto Bukti Serah-Terima</span>
               <input id="podInput-${o.id}" type="file" accept="image/*" capture="environment" onchange="document.getElementById('podLabel-${o.id}').innerText = 'Foto Siap'" class="hidden" />
@@ -1437,7 +1546,7 @@ async function driverUpdateOrder(orderId, status) {
 }
 
 // =========================================================================
-// TAB 2: AUDIT CSV, DAGANGAN MERCHANT & RIWAYAT
+// TAB 2, 3, 4: AUDIT CSV, DOMPET & PENGATURAN ADMIN
 // =========================================================================
 async function exportOrdersAuditCSV() {
   const { data: orders } = await window.sb.from('orders').select('*').order('created_at', { ascending: false });
@@ -1533,9 +1642,6 @@ async function renderHistoryTab() {
   `;
 }
 
-// =========================================================================
-// TAB 3: DOMPET DRIVER & VERIFIKASI ADMIN
-// =========================================================================
 async function renderWalletOrPromoTab() {
   const st = window.DOPEN_STATE;
   const panel = document.getElementById('rolePanel');
@@ -1719,7 +1825,7 @@ async function rejectWalletRequest(reqId) {
 }
 
 // =========================================================================
-// TAB 4: IDENTITAS PROFIL LENGKAP (UBAH FOTO, NAMA, HP) & PENGATURAN ADMIN (PIN INFO, LOGIN BG, WILAYAH)
+// TAB 4: IDENTITAS PROFIL LENGKAP & PENGATURAN ADMIN
 // =========================================================================
 async function renderProfileTab() {
   const st = window.DOPEN_STATE;
@@ -1727,7 +1833,6 @@ async function renderProfileTab() {
   const avatarSrc = p.avatar_url || 'icon-dopen.png?v=2';
   const tier = p.role === 'driver' ? getDriverTierBadge(p.total_trips, p.avg_rating) : null;
 
-  // Kartu Ubah Identitas Pengguna (Berlaku untuk Semua Peran: Customer, Driver, UMKM, Admin)
   const identityEditorHtml = `
     <div class="bg-blue-50/70 border-2 border-amber-400 rounded-2xl p-4 mb-4 text-sm space-y-3">
       <div class="font-extrabold text-dopen">Identitas & Foto Profil</div>
@@ -1774,7 +1879,6 @@ async function renderProfileTab() {
     ${renderEmbeddedUserStrip()}
     ${identityEditorHtml}
 
-    <!-- PENGUMUMAN PIN (PINNED NOTICE UNTUK SEMUA PENGGUNA) -->
     <div class="bg-amber-50 border-2 border-amber-400 rounded-2xl p-3.5 mb-4 space-y-2.5 text-sm">
       <div class="font-extrabold text-slate-900">${DOPEN_ICONS.pin} Pengumuman Pin (Tampil di Semua Pengguna)</div>
       <textarea id="pinnedNoticeInput" rows="2" placeholder="Ketik info update aplikasi, promo, atau pengumuman penting..." class="w-full px-3.5 py-2 bg-white border border-amber-300 rounded-xl text-xs font-medium">${pinnedAnnouncement}</textarea>
@@ -1784,7 +1888,6 @@ async function renderProfileTab() {
       </div>
     </div>
 
-    <!-- BACKGROUND HALAMAN LOGIN -->
     <div class="bg-blue-50/70 border-2 border-amber-400 rounded-2xl p-3.5 mb-4 space-y-2.5 text-sm">
       <div class="font-extrabold text-dopen">${DOPEN_ICONS.camera} Background Halaman Login</div>
       ${bgSetting?.setting_value ? `<img src="${bgSetting.setting_value}" class="w-full h-24 object-cover rounded-xl border border-amber-300" />` : ''}

@@ -162,7 +162,10 @@ async function removeExtraStop(idx) {
 }
 
 function updateExtraStopText(idx, val) { if (extraStops[idx]) extraStops[idx].address = val; }
-function pickStopOnMap(idx) { mapClickMode = 'stop'; activeStopMapIndex = idx; alert(`Klik lokasi singgah ke-${idx + 1} pada peta di atas!`); }
+function pickStopOnMap(idx) {
+  toggleCustomerMapPicker(true, 'stop');
+  activeStopMapIndex = idx;
+}
 
 async function setStopCoordsFromMap(idx, name, lat, lng) {
   if (!extraStops[idx]) extraStops[idx] = { address: name, lat, lng };
@@ -182,21 +185,21 @@ function renderTransportAndCourierArea() {
     <div class="space-y-2 mb-3 relative">
       <div class="flex gap-2 items-center">
         <span class="w-7 h-7 rounded-full bg-dopen text-white border border-amber-400 text-xs font-black flex items-center justify-center shrink-0">J</span>
-        <input id="pickupText" oninput="searchLocation(this.value, 'pickup')" type="text" placeholder="Lokasi jemput..." class="w-full px-3.5 py-2.5 border-2 border-slate-200 focus:border-amber-500 rounded-xl text-sm focus:outline-none" />
-        <button onclick="mapClickMode='pickup'; alert('Klik titik jemput di peta!');" class="text-xs bg-slate-100 text-slate-700 px-3 py-2.5 rounded-xl font-bold shrink-0">Peta</button>
+        <input id="pickupText" onfocus="toggleCustomerMapPicker(true, 'pickup')" oninput="searchLocation(this.value, 'pickup')" type="text" placeholder="Ketik atau tunjuk lokasi jemput..." class="w-full px-3.5 py-2.5 border-2 border-slate-200 focus:border-amber-500 rounded-xl text-sm focus:outline-none" />
+        <button type="button" onclick="toggleCustomerMapPicker(true, 'pickup')" class="text-xs bg-slate-100 text-slate-700 px-3 py-2.5 rounded-xl font-bold shrink-0">Peta</button>
       </div>
       ${extraStops.map((stopObj, idx) => `
         <div class="flex gap-1.5 items-center pl-2">
           <span class="w-6 h-6 rounded-full bg-amber-400 text-slate-900 text-[11px] font-black flex items-center justify-center shrink-0">${idx + 1}</span>
-          <input type="text" value="${stopObj.address || ''}" oninput="updateExtraStopText(${idx}, this.value)" placeholder="Singgah ke-${idx + 1} (ATM, Kios)..." class="w-full px-3 py-2 border-2 border-amber-300 bg-amber-50/40 rounded-xl text-xs font-semibold focus:outline-none" />
+          <input type="text" value="${stopObj.address || ''}" onfocus="pickStopOnMap(${idx})" oninput="updateExtraStopText(${idx}, this.value)" placeholder="Singgah ke-${idx + 1} (ATM, Kios)..." class="w-full px-3 py-2 border-2 border-amber-300 bg-amber-50/40 rounded-xl text-xs font-semibold focus:outline-none" />
           <button type="button" onclick="pickStopOnMap(${idx})" class="text-[11px] bg-blue-50 text-dopen border border-amber-400 px-2.5 py-2 rounded-xl font-extrabold shrink-0">Peta</button>
           <button type="button" onclick="removeExtraStop(${idx})" class="w-7 h-8 rounded-xl bg-slate-200 text-slate-700 font-bold text-xs shrink-0">✕</button>
         </div>
       `).join('')}
       <div class="flex gap-2 items-center">
         <span class="w-7 h-7 rounded-full bg-white text-dopen border-2 border-amber-500 text-xs font-black flex items-center justify-center shrink-0">T</span>
-        <input id="dropoffText" oninput="searchLocation(this.value, 'dropoff')" type="text" placeholder="Ketik tujuan akhir..." class="w-full px-3.5 py-2.5 border-2 border-slate-200 focus:border-amber-500 rounded-xl text-sm focus:outline-none" />
-        <button onclick="mapClickMode='dropoff'; alert('Klik titik tujuan akhir di peta!');" class="text-xs bg-blue-50 text-dopen border border-amber-300 px-3 py-2.5 rounded-xl font-bold shrink-0">Peta</button>
+        <input id="dropoffText" onfocus="toggleCustomerMapPicker(true, 'dropoff')" oninput="searchLocation(this.value, 'dropoff')" type="text" placeholder="Ketik atau tunjuk tujuan akhir..." class="w-full px-3.5 py-2.5 border-2 border-slate-200 focus:border-amber-500 rounded-xl text-sm focus:outline-none" />
+        <button type="button" onclick="toggleCustomerMapPicker(true, 'dropoff')" class="text-xs bg-blue-50 text-dopen border border-amber-300 px-3 py-2.5 rounded-xl font-bold shrink-0">Peta</button>
       </div>
       ${(st.selectedService === 'ojek_motor' || st.selectedService === 'mobil') && extraStops.length < 3 ? `<button type="button" onclick="addExtraStop()" class="text-xs font-extrabold text-dopen bg-blue-50 hover:bg-blue-100 border border-amber-300 px-3 py-1.5 rounded-xl">+ Tambah Titik Singgah (Gratis Jika Searah!)</button>` : ''}
       <div id="addressSuggestions" class="hidden bg-white border-2 border-amber-400 rounded-xl shadow-lg max-h-44 overflow-y-auto z-30"></div>
@@ -219,6 +222,20 @@ function renderTransportAndCourierArea() {
   `;
   syncAddressInputs();
 }
+
+
+
+
+async function setStopCoordsFromMap(idx, name, lat, lng) {
+  if (!extraStops[idx]) extraStops[idx] = { address: name, lat, lng };
+  else { extraStops[idx].address = name; extraStops[idx].lat = lat; extraStops[idx].lng = lng; }
+  if (window.DOPEN_STATE.dropoffCoords) await calculateRouteAndFare();
+  else renderTransportAndCourierArea();
+}
+
+
+
+
 
 async function renderDopenUmkmCatalog() {
   const st = window.DOPEN_STATE;
@@ -404,7 +421,9 @@ async function triggerCustomerSOS(orderId) {
 async function finishReview() {
   const st = window.DOPEN_STATE;
   st.activeOrder = null; st.dropoffCoords = null; st.distanceKm = 0; st.discount = 0; foodCart = {}; selectedMerchant = null; showCancelModal = false; extraStops = [];
-  resetMapRoute(); renderCustomerForm();
+  resetMapRoute();
+  toggleCustomerMapPicker(false);
+  renderCustomerForm();
 }
 
 async function applyPromoCode() {

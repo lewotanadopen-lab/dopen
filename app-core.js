@@ -7,6 +7,97 @@ let pinnedAnnouncement = '';
 let html5QrScanner = null;
 let isCustomerMapOpen = false;
 
+// =========================================================================
+// SISTEM POP-UP & TOAST MODERN (PENGGANTI ALERT / CONFIRM / PROMPT JADUL)
+// =========================================================================
+function showDopenToast(message, type = 'info') {
+  const container = document.getElementById('dopenToastContainer');
+  if (!container) return;
+  const bgStyle = type === 'error'
+    ? 'bg-slate-900/95 text-amber-300 border-amber-400'
+    : 'bg-[#0B3E8C]/95 text-white border-amber-400';
+
+  const toast = document.createElement('div');
+  toast.className = `${bgStyle} backdrop-blur-md border-2 px-4 py-3 rounded-2xl shadow-xl text-xs font-extrabold text-center transition-all duration-300 transform translate-y-0 opacity-100`;
+  toast.innerText = message;
+  container.appendChild(toast);
+
+  setTimeout(() => {
+    toast.classList.add('opacity-0', '-translate-y-2');
+    setTimeout(() => toast.remove(), 300);
+  }, 2800);
+}
+
+function showDopenAlert(title, message, btnText = 'Mengerti') {
+  return new Promise((resolve) => {
+    const modal = document.getElementById('dopenCustomDialog');
+    const box = document.getElementById('dopenCustomDialogBox');
+    if (!modal || !box) { resolve(); return; }
+
+    box.innerHTML = `
+      <div class="w-12 h-12 rounded-2xl bg-blue-50 text-dopen border-2 border-amber-400 flex items-center justify-center mx-auto mb-3 font-black text-lg">i</div>
+      <div class="font-extrabold text-base text-slate-900 mb-1">${title}</div>
+      <p class="text-xs text-slate-600 leading-relaxed mb-4">${message}</p>
+      <button id="btnDopenDialogOk" class="w-full bg-dopen text-white font-extrabold py-3 rounded-2xl border-2 border-amber-400 shadow text-xs">
+        ${btnText}
+      </button>
+    `;
+    modal.classList.remove('hidden');
+    document.getElementById('btnDopenDialogOk').onclick = () => {
+      modal.classList.add('hidden');
+      resolve(true);
+    };
+  });
+}
+
+function showDopenConfirm(title, message, confirmText = 'Ya, Lanjutkan', cancelText = 'Batal') {
+  return new Promise((resolve) => {
+    const modal = document.getElementById('dopenCustomDialog');
+    const box = document.getElementById('dopenCustomDialogBox');
+    if (!modal || !box) { resolve(false); return; }
+
+    box.innerHTML = `
+      <div class="w-12 h-12 rounded-2xl bg-amber-50 text-amber-600 border-2 border-amber-400 flex items-center justify-center mx-auto mb-3 font-black text-lg">?</div>
+      <div class="font-extrabold text-base text-slate-900 mb-1">${title}</div>
+      <p class="text-xs text-slate-600 leading-relaxed mb-4">${message}</p>
+      <div class="grid grid-cols-2 gap-2">
+        <button id="btnDopenDialogCancel" class="bg-slate-100 text-slate-700 font-bold py-3 rounded-2xl text-xs">${cancelText}</button>
+        <button id="btnDopenDialogConfirm" class="bg-dopen text-white font-extrabold py-3 rounded-2xl border-2 border-amber-400 shadow text-xs">${confirmText}</button>
+      </div>
+    `;
+    modal.classList.remove('hidden');
+    document.getElementById('btnDopenDialogCancel').onclick = () => { modal.classList.add('hidden'); resolve(false); };
+    document.getElementById('btnDopenDialogConfirm').onclick = () => { modal.classList.add('hidden'); resolve(true); };
+  });
+}
+
+function showDopenPrompt(title, placeholderText = 'Ketik di sini...') {
+  return new Promise((resolve) => {
+    const modal = document.getElementById('dopenCustomDialog');
+    const box = document.getElementById('dopenCustomDialogBox');
+    if (!modal || !box) { resolve(null); return; }
+
+    box.innerHTML = `
+      <div class="font-extrabold text-base text-dopen mb-1">${title}</div>
+      <p class="text-[11px] text-slate-500 mb-3">Simpan titik ini agar mudah dipilih kembali</p>
+      <input id="dopenDialogInput" type="text" placeholder="${placeholderText}" class="w-full px-3.5 py-2.5 border-2 border-slate-200 focus:border-amber-400 rounded-xl text-xs font-bold mb-4 focus:outline-none" />
+      <div class="grid grid-cols-2 gap-2">
+        <button id="btnPromptCancel" class="bg-slate-100 text-slate-700 font-bold py-2.5 rounded-xl text-xs">Batal</button>
+        <button id="btnPromptSave" class="bg-dopen text-white font-extrabold py-2.5 rounded-xl border border-amber-400 text-xs">Simpan</button>
+      </div>
+    `;
+    modal.classList.remove('hidden');
+    const inp = document.getElementById('dopenDialogInput');
+    inp.focus();
+    document.getElementById('btnPromptCancel').onclick = () => { modal.classList.add('hidden'); resolve(null); };
+    document.getElementById('btnPromptSave').onclick = () => {
+      const val = inp.value.trim();
+      modal.classList.add('hidden');
+      resolve(val || null);
+    };
+  });
+}
+
 function renderTransparentDigitekLogo() {
   const img = document.getElementById('rawLogoSource');
   const canvas = document.getElementById('cleanLogoCanvas');

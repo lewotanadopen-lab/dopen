@@ -100,7 +100,7 @@
       transform: translateY(-3px);
     }
 
-    /* Peta Full Layar 100vh + Kartu Input Transparan 30% (Opacity 70%) & Sudut Membulat Halus */
+    /* Peta Full Layar 100vh + Kartu Input Transparan 85% (Opacity 15%) & Sudut Membulat Halus */
     #map { height: 100vh; width: 100%; z-index: 1; }
     .map-overlay-sheet {
       position: fixed;
@@ -110,12 +110,12 @@
       max-height: 76vh;
       overflow-y: auto;
       z-index: 25;
-      background: rgba(255, 255, 255, 0.70) !important;
-      backdrop-filter: blur(14px);
-      -webkit-backdrop-filter: blur(14px);
+      background: rgba(255, 255, 255, 0.15) !important;
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
       border: 1.5px solid rgba(251, 191, 36, 0.85);
       border-radius: 2rem !important;
-      box-shadow: 0 18px 40px rgba(7, 43, 102, 0.22), inset 0 1px 1px rgba(255, 255, 255, 0.75);
+      box-shadow: 0 18px 40px rgba(7, 43, 102, 0.22), inset 0 1px 1px rgba(255, 255, 255, 0.65);
     }
     @media (min-width: 1024px) {
       .map-overlay-sheet {
@@ -188,7 +188,7 @@
         <div class="text-[11px] text-amber-200/90 px-2 pt-3 border-t border-blue-400/40 font-semibold">Dopen • v2.5 Glass Overlay</div>
       </aside>
 
-      <!-- Panel Utama (Katalog Penuh di Awal -> Mengambang Transparan 30% di Atas Peta Saat Layanan Dipilih) -->
+      <!-- Panel Utama (Katalog Penuh di Awal -> Mengambang Transparan 85% di Atas Peta Saat Layanan Dipilih) -->
       <div id="rolePanel" class="order-2 lg:order-1 w-full lg:w-[460px] lg:shrink-0 p-4 relative z-20 bg-white min-h-screen lg:h-full lg:overflow-y-auto"></div>
 
       <!-- Area Peta Full Layar 100vh -->

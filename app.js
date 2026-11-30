@@ -1,4 +1,4 @@
-// app.js - Dopen v1.7 Complete (Customer Cancel + Alasan + Kompensasi Bensin Driver oleh Admin)
+// app.js - Dopen v1.8 Complete (Auto-Compensation RPC, Custom Login Background Admin & Glass UI)
 let isRegisterMode = false;
 let gpsInterval = null;
 let wakeLock = null;
@@ -32,6 +32,18 @@ const DOPEN_ICONS = {
   qris: `<svg class="w-5 h-5 inline mr-1 -mt-0.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect width="5" height="5" x="3" y="3" rx="1"/><rect width="5" height="5" x="16" y="3" rx="1"/><rect width="5" height="5" x="3" y="16" rx="1"/><path d="M21 16h-3a2 2 0 0 0-2 2v3"/><path d="M21 21v.01"/><path d="M12 7v3a2 2 0 0 1-2 2H7"/><path d="M3 12h.01"/><path d="M12 3h.01"/><path d="M12 16v.01"/><path d="M16 12h1"/><path d="M21 12v.01"/><path d="M12 21v-1"/></svg>`,
   bell: `<svg class="w-4 h-4 inline mr-1 -mt-0.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>`
 };
+
+// Muat Background Login Kustom yang Diatur Admin
+async function applyCustomLoginBackground() {
+  try {
+    const { data } = await window.sb.from('app_settings').select('setting_value').eq('setting_key', 'login_bg_url').single();
+    const authEl = document.getElementById('authSection');
+    if (data && data.setting_value && authEl) {
+      authEl.style.backgroundImage = `url('${data.setting_value}')`;
+      authEl.classList.remove('bg-dopen-hero');
+    }
+  } catch (e) {}
+}
 
 function getDistanceKmBetween(lat1, lon1, lat2, lon2) {
   const R = 6371;
@@ -77,8 +89,8 @@ function renderEmbeddedUserStrip() {
     <div class="bg-dopen-hero text-white rounded-2xl p-3.5 mb-4 border-2 border-amber-400 shadow-md">
       <div class="flex justify-between items-center">
         <div class="flex items-center gap-2.5">
-          <div class="w-11 h-11 rounded-2xl bg-white p-1 border-2 border-amber-400 flex items-center justify-center shrink-0">
-            <img src="icon-dopen.png" alt="Dopen" class="w-full h-full object-contain rounded-xl" />
+          <div class="w-11 h-11 rounded-2xl bg-white p-0.5 border-2 border-amber-400 flex items-center justify-center shrink-0 overflow-hidden">
+            <img src="icon-dopen.png?v=2" alt="Dopen" class="w-full h-full object-cover rounded-xl" />
           </div>
           <div>
             <div class="font-extrabold text-sm leading-tight">${p.full_name}</div>
@@ -106,7 +118,7 @@ function getDriverTierBadge(trips, ratingScore) {
   return { tierName, pct };
 }
 
-function compressProductImage(file) {
+function compressProductImage(file, maxW = 420) {
   return new Promise((resolve) => {
     if (!file) return resolve(null);
     const reader = new FileReader();
@@ -114,13 +126,12 @@ function compressProductImage(file) {
       const img = new Image();
       img.onload = () => {
         const canvas = document.createElement('canvas');
-        const maxWidth = 420;
-        const scale = Math.min(1, maxWidth / img.width);
+        const scale = Math.min(1, maxW / img.width);
         canvas.width = img.width * scale;
         canvas.height = img.height * scale;
         const ctx = canvas.getContext('2d');
         ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-        resolve(canvas.toDataURL('image/jpeg', 0.72));
+        resolve(canvas.toDataURL('image/jpeg', 0.75));
       };
       img.src = e.target.result;
     };
@@ -234,6 +245,7 @@ async function refreshProfile() {
 }
 
 async function checkSession() {
+  await applyCustomLoginBackground();
   const { data: { session } } = await window.sb.auth.getSession();
   if (!session) return;
 
@@ -288,7 +300,7 @@ function renderNavigation() {
     { id: 'home', icon: DOPEN_ICONS.navHome, label: 'Pantau' },
     { id: 'history', icon: DOPEN_ICONS.navHistory, label: 'Audit' },
     { id: 'wallet', icon: DOPEN_ICONS.navWallet, label: 'Mitra' },
-    { id: 'profile', icon: DOPEN_ICONS.navProfile, label: 'Wilayah' }
+    { id: 'profile', icon: DOPEN_ICONS.navProfile, label: 'Pengaturan' }
   ] : [
     { id: 'home', icon: DOPEN_ICONS.navHome, label: 'Pesan' },
     { id: 'history', icon: DOPEN_ICONS.navHistory, label: 'Aktivitas' },
@@ -369,11 +381,13 @@ function subscribeRealtime() {
         if (payload.eventType === 'INSERT' && payload.new.status === 'searching' && st.isDriverOnline) playDopenRingtone();
         if (payload.eventType === 'UPDATE' && payload.new.status === 'cancelled' && payload.new.driver_id === st.user.id) {
           await refreshProfile();
+          if (st.currentTab === 'home') renderDriverHome();
           if (Number(payload.new.cancel_compensation) > 0) {
-            alert(`Pesanan ${payload.new.order_code} dibatalkan pelanggan (${payload.new.cancel_reason || '-'}). Kompensasi bensin Rp ${Number(payload.new.cancel_compensation).toLocaleString('id-ID')} otomatis ditambahkan ke saldo Anda!`);
+            alert(`Pesanan ${payload.new.order_code} dibatalkan pelanggan (${payload.new.cancel_reason || '-'}). Kompensasi bensin Rp ${Number(payload.new.cancel_compensation).toLocaleString('id-ID')} otomatis masuk ke saldo dompet Anda!`);
           }
+        } else if (st.currentTab === 'home') {
+          loadDriverOrders();
         }
-        if (st.currentTab === 'home') loadDriverOrders();
       } else if (st.profile.role === 'merchant') {
         if (payload.eventType === 'INSERT' && payload.new.service_type === 'dopen_food') playDopenRingtone();
         if (st.currentTab === 'home') renderMerchantOrders();
@@ -859,7 +873,7 @@ async function submitTitipBelanjaOrder() {
 }
 
 // =========================================================================
-// ORDER AKTIF CUSTOMER + PEMBATALAN BERALASAN + KOMPENSASI DRIVER OTOMATIS
+// ORDER AKTIF CUSTOMER + PEMBATALAN BERALASAN + KOMPENSASI RPC OTOMATIS
 // =========================================================================
 function togglePraiseStatus(status) {
   selectedPraiseStatus = status;
@@ -878,7 +892,7 @@ async function renderCustomerActiveOrder() {
   const o = st.activeOrder;
   if (!o) return renderCustomerForm();
 
-  // Hitung estimasi kompensasi bensin driver jika order sudah diterima ('accepted')
+  // Ambil data persentase kompensasi terbaru dari zona aktif
   const compPct = Number(st.activeZone?.cancel_compensation_pct ?? 40);
   const rawComp = Math.round((Number(o.gross_fare || 0) * compPct) / 100);
   const estCompensation = (o.driver_id && (o.status === 'accepted' || o.status === 'arrived_pickup'))
@@ -923,7 +937,6 @@ async function renderCustomerActiveOrder() {
     ? ['Tepat Waktu', 'Berkendara Aman', 'Ramah & Sopan', 'Barang/Galon Utuh']
     : ['Terlambat Jemput', 'Rute Kurang Tepat', 'Kurang Ramah', 'Barang Kurang Sesuai'];
 
-  // Pelanggan dapat membatalkan selama masih mencari driver ('searching') atau driver dalam perjalanan menjemput ('accepted')
   const canCustomerCancel = o.status === 'searching' || o.status === 'accepted';
 
   document.getElementById('rolePanel').innerHTML = `
@@ -973,7 +986,6 @@ async function renderCustomerActiveOrder() {
       </div>
     ` : ''}
 
-    <!-- TOMBOL & FORM PEMBATALAN KHUSUS PELANGGAN DENGAN WAJIB ALASAN -->
     ${canCustomerCancel && !showCancelModal ? `
       <button onclick="showCancelModal=true; renderCustomerActiveOrder();" class="w-full bg-slate-200 hover:bg-slate-300 text-slate-800 font-extrabold py-3 rounded-2xl text-sm transition">
         Batalkan Pesanan
@@ -993,7 +1005,7 @@ async function renderCustomerActiveOrder() {
 
         ${estCompensation > 0 ? `
           <div class="bg-amber-50 border border-amber-300 rounded-xl p-2.5 text-xs text-amber-900">
-            Mitra sudah menuju lokasi jemput. Sistem memberikan kompensasi bensin mitra sebesar <strong>Rp ${estCompensation.toLocaleString('id-ID')}</strong> (${compPct}% ongkir).
+            Mitra sudah menuju lokasi jemput. Kompensasi bensin mitra sebesar <strong>Rp ${estCompensation.toLocaleString('id-ID')}</strong> (${compPct}% ongkir) otomatis diberikan ke mitra.
           </div>
         ` : ''}
 
@@ -1001,7 +1013,7 @@ async function renderCustomerActiveOrder() {
           <button onclick="showCancelModal=false; renderCustomerActiveOrder();" class="bg-slate-100 text-slate-700 font-bold py-2.5 rounded-xl text-xs">
             Tidak Jadi Batal
           </button>
-          <button onclick="confirmCustomerCancel(${estCompensation})" class="bg-slate-900 text-white font-extrabold py-2.5 rounded-xl text-xs">
+          <button id="btnConfirmCancel" onclick="confirmCustomerCancel(${estCompensation})" class="bg-slate-900 text-white font-extrabold py-2.5 rounded-xl text-xs">
             Ya, Batalkan
           </button>
         </div>
@@ -1045,34 +1057,36 @@ async function confirmCustomerCancel(compensationAmount) {
   const o = st.activeOrder;
   if (!o) return;
 
+  const btn = document.getElementById('btnConfirmCancel');
+  if (btn) { btn.disabled = true; btn.innerText = 'Memproses...'; }
+
+  // Ambil ulang data order terbaru dari database untuk memastikan driver_id & status terkini
+  const { data: freshOrder } = await window.sb.from('orders').select('*').eq('id', o.id).single();
+  const targetOrder = freshOrder || o;
+
   const reasonMain = document.getElementById('cancelReasonSelect')?.value || 'Dibatalkan pelanggan';
   const reasonNote = document.getElementById('cancelReasonNote')?.value.trim();
   const fullReason = reasonNote ? `${reasonMain} (${reasonNote})` : reasonMain;
 
-  // Jangan beri kompensasi jika alasan pembatalan memang diminta oleh driver sendiri
-  const finalComp = reasonMain === 'Driver meminta dibatalkan' ? 0 : Number(compensationAmount || 0);
+  const compPct = Number(st.activeZone?.cancel_compensation_pct ?? 40);
+  const calcComp = Math.min(15000, Math.round((Number(targetOrder.gross_fare || 0) * compPct) / 100));
+  const finalComp = (reasonMain !== 'Driver meminta dibatalkan' && targetOrder.driver_id && (targetOrder.status === 'accepted' || targetOrder.status === 'arrived_pickup'))
+    ? Math.max(Number(compensationAmount || 0), calcComp)
+    : 0;
 
   await window.sb.from('orders').update({
     status: 'cancelled',
     cancel_reason: fullReason,
     cancel_compensation: finalComp
-  }).eq('id', o.id);
+  }).eq('id', targetOrder.id);
 
-  // Jika driver sudah dalam perjalanan menjemput, otomatis tambahkan saldo kompensasi bensin ke dompet driver
-  if (o.driver_id && finalComp > 0) {
-    const { data: drvProf } = await window.sb.from('profiles').select('wallet_balance').eq('id', o.driver_id).single();
-    if (drvProf) {
-      const newBal = Number(drvProf.wallet_balance) + finalComp;
-      await window.sb.from('profiles').update({ wallet_balance: newBal }).eq('id', o.driver_id);
-      await window.sb.from('wallet_transactions').insert([{
-        user_id: o.driver_id,
-        order_id: o.id,
-        type: 'topup',
-        amount: finalComp,
-        balance_after: newBal,
-        notes: `Kompensasi Bensin Order Batal (${o.order_code})`
-      }]);
-    }
+  // Panggil fungsi RPC aman di Supabase untuk langsung menambahkan saldo kompensasi ke akun driver
+  if (targetOrder.driver_id && finalComp > 0) {
+    await window.sb.rpc('grant_cancel_compensation', {
+      p_order_id: targetOrder.id,
+      p_driver_id: targetOrder.driver_id,
+      p_amount: finalComp
+    });
   }
 
   showCancelModal = false;
@@ -1598,7 +1612,7 @@ async function rejectWalletRequest(reqId) {
 }
 
 // =========================================================================
-// TAB 4: AKUN, KONTAK DARURAT & PENGATURAN WILAYAH + KOMPENSASI BATAL ADMIN
+// TAB 4: AKUN, PENGATURAN BACKGROUND LOGIN & WILAYAH ADMIN
 // =========================================================================
 async function renderProfileTab() {
   const st = window.DOPEN_STATE;
@@ -1631,8 +1645,26 @@ async function renderProfileTab() {
   }
 
   const { data: zones } = await window.sb.from('service_zones').select('*').order('created_at', { ascending: true });
+  const { data: bgSetting } = await window.sb.from('app_settings').select('setting_value').eq('setting_key', 'login_bg_url').single();
+
   document.getElementById('rolePanel').innerHTML = `
     ${renderEmbeddedUserStrip()}
+
+    <!-- KUSTOMISASI BACKGROUND HALAMAN LOGIN OLEH ADMIN -->
+    <div class="bg-blue-50/70 border-2 border-amber-400 rounded-2xl p-3.5 mb-4 space-y-2.5 text-sm">
+      <div class="font-extrabold text-dopen">${DOPEN_ICONS.camera} Background Halaman Login</div>
+      <p class="text-xs text-slate-600">Unggah foto kota Kupang atau banner promosi untuk latar halaman masuk.</p>
+      ${bgSetting?.setting_value ? `<img src="${bgSetting.setting_value}" class="w-full h-24 object-cover rounded-xl border border-amber-300" />` : ''}
+      <label class="block border-2 border-dashed border-amber-400 bg-white rounded-xl p-2.5 text-center cursor-pointer text-xs font-bold text-slate-700">
+        <span id="loginBgLabel">Pilih Foto Background dari Galeri</span>
+        <input id="loginBgInput" type="file" accept="image/*" onchange="document.getElementById('loginBgLabel').innerText = this.files[0]?.name || 'Foto dipilih'" class="hidden" />
+      </label>
+      <div class="grid grid-cols-2 gap-2">
+        ${bgSetting?.setting_value ? `<button onclick="resetLoginBackground()" class="bg-slate-200 text-slate-700 font-bold py-2.5 rounded-xl text-xs">Hapus Foto</button>` : '<div></div>'}
+        <button id="btnSaveLoginBg" onclick="saveLoginBackground()" class="bg-dopen text-white font-extrabold py-2.5 rounded-xl border border-amber-400 text-xs">Simpan Background</button>
+      </div>
+    </div>
+
     <h3 class="font-extrabold text-base text-dopen mb-3">Wilayah & Kompensasi Batal Driver</h3>
     <div class="space-y-2.5 mb-4">
       ${(zones || []).map(z => `
@@ -1663,6 +1695,27 @@ async function renderProfileTab() {
     </div>
     <button onclick="logoutUser()" class="w-full bg-slate-800 text-white font-extrabold py-3.5 rounded-2xl text-sm">Keluar Akun Admin</button>
   `;
+}
+
+async function saveLoginBackground() {
+  const fileEl = document.getElementById('loginBgInput');
+  const btn = document.getElementById('btnSaveLoginBg');
+  if (!fileEl || !fileEl.files[0]) return alert('Pilih foto background terlebih dahulu!');
+  btn.disabled = true; btn.innerText = 'Menyimpan...';
+  try {
+    const bgDataUrl = await compressProductImage(fileEl.files[0], 900);
+    await window.sb.from('app_settings').upsert({ setting_key: 'login_bg_url', setting_value: bgDataUrl, updated_at: new Date().toISOString() });
+    alert('Background halaman login berhasil diperbarui!');
+    renderProfileTab();
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+async function resetLoginBackground() {
+  await window.sb.from('app_settings').delete().eq('setting_key', 'login_bg_url');
+  alert('Background login dikembalikan ke biru standar Dopen.');
+  renderProfileTab();
 }
 
 async function updateZoneCancelComp(zoneId) {

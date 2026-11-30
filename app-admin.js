@@ -1,4 +1,4 @@
-// app-admin.js - Modul Khusus Mitra UMKM, Dashboard Admin, Audit CSV & Pengaturan Global
+// app-admin.js - Modul Khusus Mitra UMKM (Fashion & Bahan Bangunan) & Dashboard Admin
 async function exportOrdersAuditCSV() {
   const { data: orders } = await window.sb.from('orders').select('*').order('created_at', { ascending: false });
   if (!orders || orders.length === 0) return alert('Belum ada data transaksi.');
@@ -16,6 +16,11 @@ async function exportOrdersAuditCSV() {
   document.body.appendChild(link); link.click(); document.body.removeChild(link);
 }
 
+function toggleCustomMaterialInput(val) {
+  const box = document.getElementById('customMaterialBox');
+  if (box) box.classList.toggle('hidden', val !== 'Lainnya');
+}
+
 async function renderHistoryTab() {
   const st = window.DOPEN_STATE;
   const panel = document.getElementById('rolePanel');
@@ -24,36 +29,72 @@ async function renderHistoryTab() {
     const { data: shop } = await window.sb.from('merchants').select('*').eq('owner_id', st.user.id).single();
     if (!shop) return renderMerchantOrders();
 
+    const isBuildingShop = shop.category === 'Bahan Bangunan';
     const { data: products } = await window.sb.from('merchant_products').select('*').eq('merchant_id', shop.id).order('created_at', { ascending: false });
+
     panel.innerHTML = `
       ${renderEmbeddedUserStrip()}
-      <h3 class="font-extrabold text-base text-dopen mb-3">Unggah Dagangan UMKM</h3>
+      <h3 class="font-extrabold text-base text-dopen mb-3">Unggah Dagangan (${shop.category})</h3>
       <div class="bg-blue-50/70 border-2 border-amber-300 rounded-2xl p-3.5 mb-4 space-y-2.5 text-sm">
-        <input id="prodNameInput" type="text" placeholder="Nama Barang..." class="w-full px-3.5 py-2.5 bg-white border border-slate-200 rounded-xl" />
+        ${isBuildingShop ? `
+          <div class="space-y-2 bg-white p-2.5 rounded-xl border border-amber-300">
+            <label class="block text-xs font-extrabold text-dopen">Jenis Material Bangunan:</label>
+            <select id="materialTypeSelect" onchange="toggleCustomMaterialInput(this.value)" class="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg font-bold text-xs">
+              <option value="Kayu">Kayu</option>
+              <option value="Batu Sertu">Batu Sertu</option>
+              <option value="Batu Bata">Batu Bata</option>
+              <option value="Bata Ringan">Bata Ringan</option>
+              <option value="Batako">Batako</option>
+              <option value="Semen">Semen</option>
+              <option value="Pasir Halus">Pasir Halus</option>
+              <option value="Pasir Kasar">Pasir Kasar</option>
+              <option value="Lainnya">Lainnya (Ketik Manual)</option>
+            </select>
+            <div id="customMaterialBox" class="hidden">
+              <input id="customMaterialInput" type="text" placeholder="Ketik jenis material lainnya..." class="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-xs" />
+            </div>
+            <label class="block text-xs font-extrabold text-slate-700 pt-1">Kesiapan Kendaraan Pengantar Toko:</label>
+            <select id="hasFleetSelect" class="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg font-bold text-xs">
+              <option value="true">Sudah Siap Kendaraan Toko (Langsung Antar)</option>
+              <option value="false">Belum Ada Kendaraan (Butuh Pick Up / Dump Truck Dopen)</option>
+            </select>
+          </div>
+        ` : ''}
+
+        <input id="prodNameInput" type="text" placeholder="${isBuildingShop ? 'Nama/Ukuran Material (cth: Semen Kupang 40kg, Pasir 1 Ret)' : 'Nama Barang / Produk...'}" class="w-full px-3.5 py-2.5 bg-white border border-slate-200 rounded-xl" />
         <div class="grid grid-cols-2 gap-2">
           <input id="prodPriceInput" type="number" placeholder="Harga (Rp)" class="w-full px-3.5 py-2.5 bg-white border border-slate-200 rounded-xl" />
           <select id="prodUnitInput" class="w-full px-3.5 py-2.5 bg-white border border-slate-200 rounded-xl font-bold">
-            <option value="ikat">per Ikat</option>
-            <option value="tumpuk">per Tumpuk</option>
-            <option value="kg">per Kg</option>
-            <option value="bungkus">per Bungkus</option>
-            <option value="porsi">per Porsi</option>
-            <option value="buah">per Buah</option>
+            ${isBuildingShop ? `
+              <option value="sak">per Sak</option>
+              <option value="ret">per Ret / Truk</option>
+              <option value="kubik">per Kubik (m³)</option>
+              <option value="batang">per Batang / Lembar</option>
+              <option value="buah">per Buah / Biji</option>
+            ` : `
+              <option value="pcs">per Pcs / Potong</option>
+              <option value="ikat">per Ikat</option>
+              <option value="tumpuk">per Tumpuk</option>
+              <option value="kg">per Kg</option>
+              <option value="bungkus">per Bungkus</option>
+              <option value="porsi">per Porsi</option>
+            `}
           </select>
         </div>
         <label class="block border-2 border-dashed border-amber-400 bg-white rounded-xl p-3 text-center cursor-pointer">
           ${DOPEN_ICONS.camera} <span id="photoLabel" class="text-xs font-bold text-slate-700">Pilih Foto Produk</span>
           <input id="prodPhotoInput" type="file" accept="image/*" onchange="document.getElementById('photoLabel').innerText = this.files[0]?.name || 'Foto dipilih'" class="hidden" />
         </label>
-        <button id="btnAddProd" onclick="addMerchantProduct('${shop.id}')" class="w-full bg-dopen text-white font-extrabold py-3 rounded-xl border border-amber-400">+ Tampilkan</button>
+        <button id="btnAddProd" onclick="addMerchantProduct('${shop.id}', ${isBuildingShop})" class="w-full bg-dopen text-white font-extrabold py-3 rounded-xl border border-amber-400">+ Tampilkan di Etalase</button>
       </div>
       <div class="space-y-2">
         ${(products || []).map(p => `
           <div class="p-3 bg-white border border-slate-200 rounded-2xl flex gap-3 items-center text-sm">
             ${p.image_url ? `<img src="${p.image_url}" class="w-14 h-14 rounded-xl object-cover border shrink-0" />` : `<div class="w-14 h-14 rounded-xl bg-slate-100 flex items-center justify-center text-dopen shrink-0">${DOPEN_ICONS.umkm3d}</div>`}
             <div class="flex-1 min-w-0">
-              <div class="font-bold text-slate-800 truncate">${p.name}</div>
-              <div class="text-dopen font-extrabold">Rp ${Number(p.price).toLocaleString('id-ID')} / ${p.unit || 'porsi'}</div>
+              <div class="font-bold text-slate-800 truncate">${p.name} ${p.material_type ? `(${p.material_type})` : ''}</div>
+              <div class="text-dopen font-extrabold">Rp ${Number(p.price).toLocaleString('id-ID')} / ${p.unit || 'pcs'}</div>
+              ${p.material_type ? `<div class="text-[10px] font-bold ${p.has_delivery_fleet ? 'text-emerald-700' : 'text-amber-700'}">${p.has_delivery_fleet ? '✓ Armada Toko Siap' : '⚠ Butuh Pick Up / Dump Truck'}</div>` : ''}
             </div>
             <button onclick="toggleProductStock('${p.id}', ${p.is_available})" class="px-2.5 py-1.5 rounded-xl text-xs font-extrabold ${p.is_available ? 'bg-blue-50 text-dopen border border-amber-400' : 'bg-slate-200 text-slate-600'}">
               ${p.is_available ? 'STOK ADA' : 'HABIS'}
@@ -411,15 +452,17 @@ async function renderMerchantOrders() {
       ${renderEmbeddedUserStrip()}
       <h3 class="font-extrabold text-base text-dopen mb-2">Buka Lapak UMKM</h3>
       <div class="space-y-2.5 text-sm">
-        <input id="shopNameInput" type="text" placeholder="Nama Lapak / Warung" class="w-full px-3.5 py-2.5 border border-slate-200 rounded-xl" />
+        <input id="shopNameInput" type="text" placeholder="Nama Lapak / Toko / Warung" class="w-full px-3.5 py-2.5 border border-slate-200 rounded-xl" />
         <select id="shopCatInput" class="w-full px-3.5 py-2.5 border border-slate-200 rounded-xl bg-white font-bold">
           <option value="Sayur & Bumbu">Sayur & Bumbu</option>
           <option value="Buah Segar">Buah Segar</option>
           <option value="Ikan & Lauk">Ikan & Lauk</option>
           <option value="Kuliner">Kuliner</option>
+          <option value="Fashion">Fashion & Tenun</option>
+          <option value="Bahan Bangunan">Bahan Bangunan & Material</option>
           <option value="Kios & Sembako">Kios & Sembako</option>
         </select>
-        <input id="shopAddrInput" type="text" placeholder="Lokasi Lapak" class="w-full px-3.5 py-2.5 border border-slate-200 rounded-xl" />
+        <input id="shopAddrInput" type="text" placeholder="Lokasi Lapak / Toko" class="w-full px-3.5 py-2.5 border border-slate-200 rounded-xl" />
         <button onclick="saveMerchantProfile()" class="w-full bg-dopen text-white font-extrabold py-3 rounded-xl border border-amber-400">Buka Lapak</button>
       </div>
     `;
@@ -466,17 +509,37 @@ async function toggleMerchantOpen(shopId, current) {
   renderMerchantOrders();
 }
 
-async function addMerchantProduct(merchantId) {
+async function addMerchantProduct(merchantId, isBuildingShop = false) {
   const name = document.getElementById('prodNameInput').value.trim();
   const price = Number(document.getElementById('prodPriceInput').value);
   const unit = document.getElementById('prodUnitInput').value;
   const fileInput = document.getElementById('prodPhotoInput');
   const btn = document.getElementById('btnAddProd');
   if (!name || !price) return alert('Nama dagangan dan harga wajib diisi!');
+
+  let materialType = null;
+  let hasDeliveryFleet = false;
+  if (isBuildingShop) {
+    const selMat = document.getElementById('materialTypeSelect')?.value;
+    materialType = selMat === 'Lainnya'
+      ? (document.getElementById('customMaterialInput')?.value.trim() || 'Material Lainnya')
+      : selMat;
+    hasDeliveryFleet = document.getElementById('hasFleetSelect')?.value === 'true';
+  }
+
   btn.disabled = true; btn.innerText = 'Mengunggah...';
   try {
     const compressedImg = fileInput.files[0] ? await compressProductImage(fileInput.files[0]) : null;
-    await window.sb.from('merchant_products').insert([{ merchant_id: merchantId, name, price, unit, image_url: compressedImg, is_available: true }]);
+    await window.sb.from('merchant_products').insert([{
+      merchant_id: merchantId,
+      name,
+      price,
+      unit,
+      material_type: materialType,
+      has_delivery_fleet: hasDeliveryFleet,
+      image_url: compressedImg,
+      is_available: true
+    }]);
     renderHistoryTab();
   } finally { btn.disabled = false; }
 }
@@ -524,5 +587,4 @@ async function renderAdminHome() {
   `;
 }
 
-// Jalankan aplikasi setelah seluruh modul termuat
 checkSession();

@@ -1,4 +1,4 @@
-// app.js - Dopen v1.6 Complete (Montserrat, Uniform Emboss Cards, Auto-Zone & Closed-Loop Finance)
+// app.js - Dopen v1.7 Complete (Customer Cancel + Alasan + Kompensasi Bensin Driver oleh Admin)
 let isRegisterMode = false;
 let gpsInterval = null;
 let wakeLock = null;
@@ -12,6 +12,7 @@ let gallonDepotMode = 'nearest';
 let selectedPraiseStatus = 'puas';
 let selectedBadges = [];
 let isZoneAvailable = true;
+let showCancelModal = false;
 
 const DOPEN_ICONS = {
   motor: `<svg class="w-7 h-7 mx-auto" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18.5" cy="17.5" r="3.5"/><circle cx="5.5" cy="17.5" r="3.5"/><circle cx="15" cy="5" r="1"/><path d="M12 17.5V14l-3-3 4-3 2 3h2"/></svg>`,
@@ -32,9 +33,6 @@ const DOPEN_ICONS = {
   bell: `<svg class="w-4 h-4 inline mr-1 -mt-0.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>`
 };
 
-// =========================================================================
-// DETEKSI WILAYAH OTOMATIS BERDASARKAN KOORDINAT GPS PENGGUNA (RADIUS 45 KM)
-// =========================================================================
 function getDistanceKmBetween(lat1, lon1, lat2, lon2) {
   const R = 6371;
   const dLat = (lat2 - lat1) * Math.PI / 180;
@@ -68,7 +66,6 @@ function autoDetectActiveZone(lat, lng) {
   }
 }
 
-// Kartu Identitas & Saldo Menyatu di Dalam Menu
 function renderEmbeddedUserStrip() {
   const st = window.DOPEN_STATE;
   const p = st.profile;
@@ -370,6 +367,12 @@ function subscribeRealtime() {
         if (st.currentTab === 'home') renderCustomerActiveOrder();
       } else if (st.profile.role === 'driver') {
         if (payload.eventType === 'INSERT' && payload.new.status === 'searching' && st.isDriverOnline) playDopenRingtone();
+        if (payload.eventType === 'UPDATE' && payload.new.status === 'cancelled' && payload.new.driver_id === st.user.id) {
+          await refreshProfile();
+          if (Number(payload.new.cancel_compensation) > 0) {
+            alert(`Pesanan ${payload.new.order_code} dibatalkan pelanggan (${payload.new.cancel_reason || '-'}). Kompensasi bensin Rp ${Number(payload.new.cancel_compensation).toLocaleString('id-ID')} otomatis ditambahkan ke saldo Anda!`);
+          }
+        }
         if (st.currentTab === 'home') loadDriverOrders();
       } else if (st.profile.role === 'merchant') {
         if (payload.eventType === 'INSERT' && payload.new.service_type === 'dopen_food') playDopenRingtone();
@@ -381,7 +384,7 @@ function subscribeRealtime() {
 }
 
 // =========================================================================
-// TAB 1: HOME (5 KOTAK MENU SAMA UKURAN + EFEK EMBOSS 3D)
+// TAB 1: HOME
 // =========================================================================
 async function renderHomeTab() {
   const st = window.DOPEN_STATE;
@@ -435,7 +438,6 @@ async function renderCustomerForm() {
   panel.innerHTML = `
     ${renderEmbeddedUserStrip()}
 
-    <!-- 5 KOTAK MENU LAYANAN DENGAN UKURAN SAMA PERSIS & EFEK EMBOSS TIMBUL -->
     <div class="grid grid-cols-3 gap-2.5 mb-4">
       <button onclick="selectService('ojek_motor')" class="h-24 p-2.5 rounded-2xl flex flex-col items-center justify-center text-center menu-emboss ${st.selectedService === 'ojek_motor' ? 'menu-emboss-active text-dopen' : 'text-slate-700'}">
         ${DOPEN_ICONS.motor}
@@ -857,7 +859,7 @@ async function submitTitipBelanjaOrder() {
 }
 
 // =========================================================================
-// ORDER AKTIF CUSTOMER + JEMPOL KEPUASAN
+// ORDER AKTIF CUSTOMER + PEMBATALAN BERALASAN + KOMPENSASI DRIVER OTOMATIS
 // =========================================================================
 function togglePraiseStatus(status) {
   selectedPraiseStatus = status;
@@ -872,8 +874,16 @@ function toggleBadgeTag(tag) {
 }
 
 async function renderCustomerActiveOrder() {
-  const o = window.DOPEN_STATE.activeOrder;
+  const st = window.DOPEN_STATE;
+  const o = st.activeOrder;
   if (!o) return renderCustomerForm();
+
+  // Hitung estimasi kompensasi bensin driver jika order sudah diterima ('accepted')
+  const compPct = Number(st.activeZone?.cancel_compensation_pct ?? 40);
+  const rawComp = Math.round((Number(o.gross_fare || 0) * compPct) / 100);
+  const estCompensation = (o.driver_id && (o.status === 'accepted' || o.status === 'arrived_pickup'))
+    ? Math.min(15000, rawComp)
+    : 0;
 
   let driverCardHtml = '';
   if (o.driver_id) {
@@ -912,6 +922,9 @@ async function renderCustomerActiveOrder() {
   const praiseTags = selectedPraiseStatus === 'puas'
     ? ['Tepat Waktu', 'Berkendara Aman', 'Ramah & Sopan', 'Barang/Galon Utuh']
     : ['Terlambat Jemput', 'Rute Kurang Tepat', 'Kurang Ramah', 'Barang Kurang Sesuai'];
+
+  // Pelanggan dapat membatalkan selama masih mencari driver ('searching') atau driver dalam perjalanan menjemput ('accepted')
+  const canCustomerCancel = o.status === 'searching' || o.status === 'accepted';
 
   document.getElementById('rolePanel').innerHTML = `
     ${renderEmbeddedUserStrip()}
@@ -960,7 +973,40 @@ async function renderCustomerActiveOrder() {
       </div>
     ` : ''}
 
-    ${o.status === 'searching' ? `<button onclick="cancelOrder()" class="w-full bg-slate-200 text-slate-700 font-bold py-3 rounded-xl text-sm">Batalkan Pesanan</button>` : ''}
+    <!-- TOMBOL & FORM PEMBATALAN KHUSUS PELANGGAN DENGAN WAJIB ALASAN -->
+    ${canCustomerCancel && !showCancelModal ? `
+      <button onclick="showCancelModal=true; renderCustomerActiveOrder();" class="w-full bg-slate-200 hover:bg-slate-300 text-slate-800 font-extrabold py-3 rounded-2xl text-sm transition">
+        Batalkan Pesanan
+      </button>
+    ` : ''}
+
+    ${canCustomerCancel && showCancelModal ? `
+      <div class="bg-white border-2 border-slate-300 rounded-2xl p-4 space-y-3 text-sm shadow-lg">
+        <div class="font-extrabold text-slate-800">Pilih Alasan Pembatalan:</div>
+        <select id="cancelReasonSelect" class="w-full px-3.5 py-2.5 border-2 border-slate-200 rounded-xl bg-white font-bold text-xs text-slate-700">
+          <option value="Salah titik jemput / tujuan">Salah titik jemput / tujuan</option>
+          <option value="Perubahan rencana perjalanan">Perubahan rencana perjalanan</option>
+          <option value="Menunggu terlalu lama">Menunggu terlalu lama</option>
+          <option value="Driver meminta dibatalkan">Driver meminta dibatalkan</option>
+        </select>
+        <input id="cancelReasonNote" type="text" placeholder="Keterangan tambahan (opsional)..." class="w-full px-3.5 py-2 border border-slate-200 rounded-xl text-xs" />
+
+        ${estCompensation > 0 ? `
+          <div class="bg-amber-50 border border-amber-300 rounded-xl p-2.5 text-xs text-amber-900">
+            Mitra sudah menuju lokasi jemput. Sistem memberikan kompensasi bensin mitra sebesar <strong>Rp ${estCompensation.toLocaleString('id-ID')}</strong> (${compPct}% ongkir).
+          </div>
+        ` : ''}
+
+        <div class="grid grid-cols-2 gap-2">
+          <button onclick="showCancelModal=false; renderCustomerActiveOrder();" class="bg-slate-100 text-slate-700 font-bold py-2.5 rounded-xl text-xs">
+            Tidak Jadi Batal
+          </button>
+          <button onclick="confirmCustomerCancel(${estCompensation})" class="bg-slate-900 text-white font-extrabold py-2.5 rounded-xl text-xs">
+            Ya, Batalkan
+          </button>
+        </div>
+      </div>
+    ` : ''}
 
     ${o.status === 'completed' ? `
       <div class="bg-white border-2 border-amber-300 rounded-2xl p-4 text-sm space-y-3">
@@ -994,6 +1040,47 @@ async function renderCustomerActiveOrder() {
   `;
 }
 
+async function confirmCustomerCancel(compensationAmount) {
+  const st = window.DOPEN_STATE;
+  const o = st.activeOrder;
+  if (!o) return;
+
+  const reasonMain = document.getElementById('cancelReasonSelect')?.value || 'Dibatalkan pelanggan';
+  const reasonNote = document.getElementById('cancelReasonNote')?.value.trim();
+  const fullReason = reasonNote ? `${reasonMain} (${reasonNote})` : reasonMain;
+
+  // Jangan beri kompensasi jika alasan pembatalan memang diminta oleh driver sendiri
+  const finalComp = reasonMain === 'Driver meminta dibatalkan' ? 0 : Number(compensationAmount || 0);
+
+  await window.sb.from('orders').update({
+    status: 'cancelled',
+    cancel_reason: fullReason,
+    cancel_compensation: finalComp
+  }).eq('id', o.id);
+
+  // Jika driver sudah dalam perjalanan menjemput, otomatis tambahkan saldo kompensasi bensin ke dompet driver
+  if (o.driver_id && finalComp > 0) {
+    const { data: drvProf } = await window.sb.from('profiles').select('wallet_balance').eq('id', o.driver_id).single();
+    if (drvProf) {
+      const newBal = Number(drvProf.wallet_balance) + finalComp;
+      await window.sb.from('profiles').update({ wallet_balance: newBal }).eq('id', o.driver_id);
+      await window.sb.from('wallet_transactions').insert([{
+        user_id: o.driver_id,
+        order_id: o.id,
+        type: 'topup',
+        amount: finalComp,
+        balance_after: newBal,
+        notes: `Kompensasi Bensin Order Batal (${o.order_code})`
+      }]);
+    }
+  }
+
+  showCancelModal = false;
+  st.activeOrder = null;
+  alert('Pesanan telah dibatalkan.');
+  renderCustomerForm();
+}
+
 async function submitPraiseAndFinish() {
   const st = window.DOPEN_STATE;
   const o = st.activeOrder;
@@ -1021,15 +1108,9 @@ async function confirmQrisPayment(orderId) {
   if (data) { window.DOPEN_STATE.activeOrder = data; renderCustomerActiveOrder(); }
 }
 
-async function cancelOrder() {
-  const st = window.DOPEN_STATE;
-  await window.sb.from('orders').update({ status: 'cancelled' }).eq('id', st.activeOrder.id);
-  st.activeOrder = null; renderCustomerForm();
-}
-
 async function finishReview() {
   const st = window.DOPEN_STATE;
-  st.activeOrder = null; st.dropoffCoords = null; st.distanceKm = 0; st.discount = 0; foodCart = {}; selectedMerchant = null;
+  st.activeOrder = null; st.dropoffCoords = null; st.distanceKm = 0; st.discount = 0; foodCart = {}; selectedMerchant = null; showCancelModal = false;
   resetMapRoute(); renderCustomerForm();
 }
 
@@ -1239,11 +1320,13 @@ async function driverUpdateOrder(orderId, status) {
 async function exportOrdersAuditCSV() {
   const { data: orders } = await window.sb.from('orders').select('*').order('created_at', { ascending: false });
   if (!orders || orders.length === 0) return alert('Belum ada data transaksi.');
-  const headers = ['Kode_Order', 'Tanggal', 'Layanan', 'Asal', 'Tujuan', 'Jarak_KM', 'Total_Bayar', 'Komisi_Dopen', 'Status', 'Catatan_Kendala'];
+  const headers = ['Kode_Order', 'Tanggal', 'Layanan', 'Asal', 'Tujuan', 'Jarak_KM', 'Total_Bayar', 'Komisi_Dopen', 'Status', 'Alasan_Batal', 'Kompensasi_Driver', 'Catatan_Kendala'];
   const rows = orders.map(o => [
     o.order_code, new Date(o.created_at).toLocaleString('id-ID').replace(/,/g, ''), o.service_type,
     `"${(o.pickup_address || '').replace(/"/g, '')}"`, `"${(o.dropoff_address || '').replace(/"/g, '')}"`,
-    o.distance_km, o.final_fare, o.platform_fee, o.status, `"${(o.incident_note || '-').replace(/"/g, '')}"`
+    o.distance_km, o.final_fare, o.platform_fee, o.status,
+    `"${(o.cancel_reason || '-').replace(/"/g, '')}"`, o.cancel_compensation || 0,
+    `"${(o.incident_note || '-').replace(/"/g, '')}"`
   ]);
   const csvContent = 'data:text/csv;charset=utf-8,' + [headers.join(','), ...rows.map(e => e.join(','))].join('\n');
   const link = document.createElement('a');
@@ -1321,6 +1404,7 @@ async function renderHistoryTab() {
             <span class="uppercase px-2.5 py-0.5 rounded-lg bg-slate-100 text-xs">${o.status}</span>
           </div>
           <p class="text-xs text-slate-600">${o.pickup_address} → ${o.dropoff_address}</p>
+          ${o.cancel_reason ? `<p class="text-xs text-amber-800 bg-amber-50 p-1.5 rounded-lg mt-1 font-semibold">Batal: ${o.cancel_reason} ${Number(o.cancel_compensation) > 0 ? `(Kompensasi: Rp ${Number(o.cancel_compensation).toLocaleString('id-ID')})` : ''}</p>` : ''}
           <p class="font-black text-slate-800 mt-1">Rp ${Number(o.final_fare).toLocaleString('id-ID')}</p>
         </div>
       `).join('') || '<p class="text-sm text-slate-400 text-center py-6">Belum ada transaksi.</p>'}
@@ -1329,7 +1413,7 @@ async function renderHistoryTab() {
 }
 
 // =========================================================================
-// TAB 3: DOMPET DRIVER (TOP-UP & TARIK) + PERSETUJUAN ADMIN CLOSED-LOOP
+// TAB 3: DOMPET DRIVER & VERIFIKASI ADMIN
 // =========================================================================
 async function renderWalletOrPromoTab() {
   const st = window.DOPEN_STATE;
@@ -1514,7 +1598,7 @@ async function rejectWalletRequest(reqId) {
 }
 
 // =========================================================================
-// TAB 4: AKUN, KONTAK DARURAT & WILAYAH ADMIN
+// TAB 4: AKUN, KONTAK DARURAT & PENGATURAN WILAYAH + KOMPENSASI BATAL ADMIN
 // =========================================================================
 async function renderProfileTab() {
   const st = window.DOPEN_STATE;
@@ -1538,7 +1622,7 @@ async function renderProfileTab() {
         <div class="font-extrabold text-slate-800 text-sm">Perlindungan & Keamanan:</div>
         <div>• Garansi perlindungan paket hingga Rp 250.000.</div>
         <div>• Mitra terlindungi BPJS Ketenagakerjaan BPU.</div>
-        <div>• Komplain & sanggahan via WhatsApp Posko Admin dengan Kode Order.</div>
+        <div>• Pembatalan setelah driver jalan dikenakan kompensasi bensin sesuai kebijakan wilayah.</div>
       </div>
 
       <button onclick="logoutUser()" class="w-full bg-slate-800 text-white font-extrabold py-3.5 rounded-2xl text-sm">Keluar Akun</button>
@@ -1549,10 +1633,25 @@ async function renderProfileTab() {
   const { data: zones } = await window.sb.from('service_zones').select('*').order('created_at', { ascending: true });
   document.getElementById('rolePanel').innerHTML = `
     ${renderEmbeddedUserStrip()}
-    <h3 class="font-extrabold text-base text-dopen mb-3">Wilayah Layanan Aktif Dopen</h3>
-    <div class="space-y-2 mb-4">
-      ${(zones || []).map(z => `<div class="p-3 bg-slate-50 border rounded-xl text-sm"><strong>${z.zone_name}</strong> (Komisi ${z.commission_pct}%)</div>`).join('')}
+    <h3 class="font-extrabold text-base text-dopen mb-3">Wilayah & Kompensasi Batal Driver</h3>
+    <div class="space-y-2.5 mb-4">
+      ${(zones || []).map(z => `
+        <div class="p-3.5 bg-slate-50 border border-slate-200 rounded-2xl text-xs space-y-2">
+          <div class="flex justify-between items-center">
+            <strong class="text-sm text-slate-800">${z.zone_name}</strong>
+            <span class="text-dopen font-bold">Komisi ${z.commission_pct}%</span>
+          </div>
+          <div class="flex items-center justify-between gap-2 pt-1 border-t border-slate-200">
+            <span class="text-slate-600 font-semibold">Kompensasi Batal Driver (%):</span>
+            <div class="flex items-center gap-1.5">
+              <input id="compPct-${z.id}" type="number" min="0" max="80" value="${z.cancel_compensation_pct ?? 40}" class="w-16 px-2 py-1 border border-slate-300 rounded-lg text-center font-extrabold bg-white" />
+              <button onclick="updateZoneCancelComp('${z.id}')" class="bg-dopen text-white px-2.5 py-1 rounded-lg font-bold border border-amber-400">Simpan</button>
+            </div>
+          </div>
+        </div>
+      `).join('')}
     </div>
+
     <div class="bg-blue-50/70 border-2 border-amber-300 rounded-2xl p-3.5 mb-4 space-y-2.5 text-sm">
       <div class="font-extrabold text-dopen">Buka Wilayah Baru (Misal: Maumere, Soe)</div>
       <input id="newZoneName" type="text" placeholder="Nama Kota/Kab (cth: Maumere)" class="w-full px-3.5 py-2.5 bg-white border rounded-xl" />
@@ -1564,6 +1663,13 @@ async function renderProfileTab() {
     </div>
     <button onclick="logoutUser()" class="w-full bg-slate-800 text-white font-extrabold py-3.5 rounded-2xl text-sm">Keluar Akun Admin</button>
   `;
+}
+
+async function updateZoneCancelComp(zoneId) {
+  const val = Math.min(80, Math.max(0, Number(document.getElementById(`compPct-${zoneId}`).value) || 0));
+  await window.sb.from('service_zones').update({ cancel_compensation_pct: val }).eq('id', zoneId);
+  alert(`Persentase kompensasi batal driver diperbarui menjadi ${val}%!`);
+  renderProfileTab();
 }
 
 async function saveEmergencyContact() {

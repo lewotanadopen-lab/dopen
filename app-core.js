@@ -95,6 +95,25 @@ function showDopenPrompt(title, placeholderText = 'Ketik di sini...') {
   });
 }
 
+// =========================================================================
+// SKELETON LOADING UNIK IDENTIK DENGAN IKON DOPEN (SHIMMER PULSE)
+// =========================================================================
+function renderDopenSkeleton(count = 2) {
+  const cards = Array.from({ length: count }).map(() => `
+    <div class="p-3 rounded-2xl bg-white/85 border-2 border-blue-100 shadow-sm flex items-center gap-3">
+      <div class="w-12 h-12 rounded-2xl bg-blue-50 border-2 border-amber-300 p-1.5 flex items-center justify-center shrink-0 animate-pulse">
+        <img src="icon-dopen.png?v=2" alt="Memuat..." class="w-full h-full object-contain opacity-85" />
+      </div>
+      <div class="flex-1 space-y-2">
+        <div class="h-3 w-2/3 rounded-full dopen-skeleton-bar"></div>
+        <div class="h-2.5 w-1/2 rounded-full dopen-skeleton-bar"></div>
+      </div>
+    </div>
+  `).join('');
+
+  return `<div class="space-y-2 my-2 animate-dopen-card">${cards}</div>`;
+}
+
 function renderTransparentDigitekLogo() {
   const img = document.getElementById('rawLogoSource');
   const canvas = document.getElementById('cleanLogoCanvas');

@@ -1,4 +1,4 @@
-// app-core.js - Inti Dopen (Full-Screen Map + Transparent Overlay Sheet & Anti-Back Logout)
+// app-core.js - Inti Dopen (Full-Screen Map + Transparent Overlay Sheet, Anti-Back Logout & Ikon 3D Lengkap)
 let isRegisterMode = false;
 let gpsInterval = null;
 let wakeLock = null;
@@ -7,9 +7,6 @@ let pinnedAnnouncement = '';
 let html5QrScanner = null;
 let isCustomerMapOpen = false;
 
-// =========================================================================
-// SISTEM POP-UP & TOAST MODERN (PENGGANTI ALERT / CONFIRM / PROMPT JADUL)
-// =========================================================================
 function showDopenToast(message, type = 'info') {
   const container = document.getElementById('dopenToastContainer');
   if (!container) return;
@@ -154,19 +151,10 @@ function initMobileBackButtonGuard() {
       return;
     }
 
-    let toast = document.getElementById('backGuardToast');
-    if (!toast) {
-      toast = document.createElement('div');
-      toast.id = 'backGuardToast';
-      toast.className = 'fixed bottom-24 left-1/2 -translate-x-1/2 bg-slate-900/90 text-white text-xs font-bold px-4 py-2.5 rounded-full shadow-lg z-50 border border-amber-400';
-      toast.innerText = 'Gunakan tombol Keluar Akun di menu Identitas untuk logout';
-      document.body.appendChild(toast);
-      setTimeout(() => toast.remove(), 2600);
-    }
+    showDopenToast('Gunakan tombol Keluar Akun di menu Identitas untuk logout');
   });
 }
 
-// Aktifkan Peta Full Layar + Panel Mengambang Semi-Transparan di Atas Peta
 function toggleCustomerMapPicker(show, mode = 'dropoff') {
   isCustomerMapOpen = show;
   if (typeof mapClickMode !== 'undefined') mapClickMode = mode;
@@ -210,9 +198,13 @@ const DOPEN_ICONS = {
   umkm3d: `<svg class="w-9 h-9 mx-auto drop-shadow-md" viewBox="0 0 64 64"><rect x="12" y="28" width="40" height="24" rx="4" fill="#DBEAFE" stroke="#1264D8" stroke-width="2"/><path d="M8 28 L14 14 L50 14 L56 28 Z" fill="#1264D8"/><path d="M8 28 Q16 34 24 28 Q32 34 40 28 Q48 34 56 28" fill="#FBBF24"/><rect x="26" y="36" width="12" height="16" rx="2" fill="#1264D8"/></svg>`,
   titip3d: `<svg class="w-9 h-9 mx-auto drop-shadow-md" viewBox="0 0 64 64"><path d="M16 24 L48 24 L44 50 C43 52, 41 54, 39 54 L25 54 C23 54, 21 52, 20 50 Z" fill="#1264D8"/><path d="M23 24 C23 14, 41 14, 41 24" fill="none" stroke="#FBBF24" stroke-width="4" stroke-linecap="round"/><circle cx="27" cy="36" r="4" fill="#4ADE80"/><circle cx="37" cy="38" r="4" fill="#F87171"/></svg>`,
   galon3d: `<svg class="w-9 h-9 mx-auto drop-shadow-md" viewBox="0 0 64 64"><defs><linearGradient id="gWater" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#7DD3FC"/><stop offset="100%" stop-color="#0284C7"/></linearGradient></defs><rect x="25" y="8" width="14" height="6" rx="2" fill="#1264D8"/><path d="M22 14 L42 14 L46 24 L46 50 C46 53, 43 56, 40 56 L24 56 C21 56, 18 53, 18 50 L18 24 Z" fill="url(#gWater)" stroke="#BAE6FD" stroke-width="2"/><rect x="18" y="32" width="28" height="8" fill="#FFFFFF" opacity="0.55"/></svg>`,
-  ticket3d: `<svg class="w-8 h-8 mx-auto opacity-80" viewBox="0 0 64 64"><rect x="10" y="18" width="44" height="28" rx="6" fill="#38BDF8"/><circle cx="10" cy="32" r="5" fill="#F1F5F9"/><circle cx="54" cy="32" r="5" fill="#F1F5F9"/><line x1="26" y1="20" x2="26" y2="44" stroke="#FFFFFF" stroke-width="2" stroke-dasharray="4 3"/></svg>`,
-  hotel3d: `<svg class="w-8 h-8 mx-auto opacity-80" viewBox="0 0 64 64"><rect x="16" y="12" width="32" height="40" rx="4" fill="#1264D8"/><rect x="22" y="18" width="6" height="6" fill="#FBBF24"/><rect x="36" y="18" width="6" height="6" fill="#FBBF24"/><rect x="22" y="28" width="6" height="6" fill="#FBBF24"/><rect x="36" y="28" width="6" height="6" fill="#FBBF24"/><rect x="28" y="40" width="8" height="12" fill="#FFFFFF"/></svg>`,
-  wisata3d: `<svg class="w-8 h-8 mx-auto opacity-80" viewBox="0 0 64 64"><circle cx="44" cy="18" r="7" fill="#FBBF24"/><path d="M8 46 L26 22 L40 38 L48 30 L56 46 Z" fill="#0EA5E9"/></svg>`,
+  airTangki3d: `<svg class="w-8 h-8 mx-auto opacity-85" viewBox="0 0 64 64"><rect x="8" y="22" width="32" height="18" rx="9" fill="#0284C7"/><path d="M40 26 L52 26 L56 34 L56 40 L40 40 Z" fill="#1264D8"/><circle cx="18" cy="44" r="5" fill="#1E293B"/><circle cx="48" cy="44" r="5" fill="#1E293B"/><rect x="14" y="28" width="20" height="5" rx="2" fill="#BAE6FD"/></svg>`,
+  tambalBan3d: `<svg class="w-8 h-8 mx-auto opacity-85" viewBox="0 0 64 64"><circle cx="32" cy="32" r="20" fill="#1E293B" stroke="#64748B" stroke-width="3"/><circle cx="32" cy="32" r="9" fill="#CBD5E1"/><path d="M42 14 L52 24 L46 30 L36 20 Z" fill="#FBBF24"/></svg>`,
+  laundry3d: `<svg class="w-8 h-8 mx-auto opacity-85" viewBox="0 0 64 64"><rect x="14" y="10" width="36" height="44" rx="6" fill="#38BDF8"/><circle cx="32" cy="34" r="11" fill="#FFFFFF" stroke="#1264D8" stroke-width="3"/><circle cx="22" cy="17" r="2.5" fill="#FBBF24"/><circle cx="29" cy="17" r="2.5" fill="#FFFFFF"/></svg>`,
+  barber3d: `<svg class="w-8 h-8 mx-auto opacity-85" viewBox="0 0 64 64"><circle cx="20" cy="44" r="7" fill="none" stroke="#1264D8" stroke-width="4"/><circle cx="44" cy="44" r="7" fill="none" stroke="#1264D8" stroke-width="4"/><path d="M24 38 L44 14 M40 38 L20 14" stroke="#F59E0B" stroke-width="4" stroke-linecap="round"/></svg>`,
+  ticket3d: `<svg class="w-8 h-8 mx-auto opacity-85" viewBox="0 0 64 64"><rect x="10" y="18" width="44" height="28" rx="6" fill="#38BDF8"/><circle cx="10" cy="32" r="5" fill="#F1F5F9"/><circle cx="54" cy="32" r="5" fill="#F1F5F9"/><line x1="26" y1="20" x2="26" y2="44" stroke="#FFFFFF" stroke-width="2" stroke-dasharray="4 3"/></svg>`,
+  hotel3d: `<svg class="w-8 h-8 mx-auto opacity-85" viewBox="0 0 64 64"><rect x="16" y="12" width="32" height="40" rx="4" fill="#1264D8"/><rect x="22" y="18" width="6" height="6" fill="#FBBF24"/><rect x="36" y="18" width="6" height="6" fill="#FBBF24"/><rect x="22" y="28" width="6" height="6" fill="#FBBF24"/><rect x="36" y="28" width="6" height="6" fill="#FBBF24"/><rect x="28" y="40" width="8" height="12" fill="#FFFFFF"/></svg>`,
+  wisata3d: `<svg class="w-8 h-8 mx-auto opacity-85" viewBox="0 0 64 64"><circle cx="44" cy="18" r="7" fill="#FBBF24"/><path d="M8 46 L26 22 L40 38 L48 30 L56 46 Z" fill="#0EA5E9"/></svg>`,
   scanQr: `<svg class="w-6 h-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><line x1="7" y1="12" x2="17" y2="12"/></svg>`,
   camera: `<svg class="w-5 h-5 inline mr-1 -mt-0.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/></svg>`,
   shield: `<svg class="w-4 h-4 inline mr-1 -mt-0.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>`,
@@ -284,7 +276,7 @@ function startDopenQrScanner() {
   const modal = document.getElementById('qrScannerModal');
   if (!modal) return;
   modal.classList.remove('hidden');
-  if (typeof Html5Qrcode === 'undefined') return alert('Kamera scanner belum siap.');
+  if (typeof Html5Qrcode === 'undefined') return showDopenToast('Kamera scanner belum siap.', 'error');
 
   html5QrScanner = new Html5Qrcode('qrReaderBox');
   html5QrScanner.start(
@@ -295,13 +287,13 @@ function startDopenQrScanner() {
       if (decodedText.startsWith('DOPENPAY|')) {
         const [, orderId, orderCode, amount] = decodedText.split('|');
         await window.sb.from('orders').update({ payment_method: 'wallet_qr_request' }).eq('id', orderId);
-        alert(`QR Order ${orderCode} (Rp ${Number(amount).toLocaleString('id-ID')}) terbaca! Menunggu Pelanggan menekan Setuju.`);
+        showDopenAlert('QR Terbaca!', `Order ${orderCode} (Rp ${Number(amount).toLocaleString('id-ID')}) terbaca. Menunggu Pelanggan menekan Setuju.`);
       } else {
-        alert('Kode QR tidak valid.');
+        showDopenToast('Kode QR tidak valid.', 'error');
       }
     },
     () => {}
-  ).catch(err => { alert('Kamera tidak tersedia: ' + err); stopDopenQrScanner(); });
+  ).catch(err => { showDopenToast('Kamera tidak tersedia: ' + err, 'error'); stopDopenQrScanner(); });
 }
 
 async function stopDopenQrScanner() {
@@ -316,10 +308,10 @@ async function stopDopenQrScanner() {
 async function approveCustomerWalletQrPay(orderId) {
   const st = window.DOPEN_STATE;
   const { data, error } = await window.sb.rpc('pay_order_with_wallet_qr', { p_order_id: orderId, p_customer_id: st.user.id });
-  if (error) alert('Gagal: ' + error.message);
-  else if (data && !data.success) alert(data.message);
+  if (error) showDopenAlert('Gagal', error.message);
+  else if (data && !data.success) showDopenAlert('Perhatian', data.message);
   else {
-    alert('Pembayaran Saldo QR Berhasil!');
+    showDopenToast('Pembayaran Saldo QR Berhasil!');
     await refreshProfile();
     const { data: updatedOrder } = await window.sb.from('orders').select('*').eq('id', orderId).single();
     if (updatedOrder) st.activeOrder = updatedOrder;
@@ -538,7 +530,7 @@ function renderNavigation() {
       const action = m.id === 'scan_qr' ? 'startDopenQrScanner()' : 'openCustomerPayQrModal()';
       return `<button onclick="${action}" class="mx-1 -mt-5 w-16 h-16 rounded-2xl bg-gradient-to-br from-[#1264D8] to-[#3B82F6] text-white border-2 border-amber-400 shadow-[0_6px_20px_rgba(18,100,216,0.35)] flex flex-col items-center justify-center transition active:scale-95 shrink-0">${m.icon}<span class="font-black text-[9px] mt-0.5 uppercase tracking-tight">${m.label}</span></button>`;
     }
-    return `<button onclick="switchTab('${m.id}')" id="nav-${m.id}" class="flex-1 py-2 px-1 rounded-2xl flex flex-col items-center justify-center transition-all text-slate-600"><div class="mb-0.5">${m.icon}</div><span class="font-bold text-[10px] tracking-wide">${m.label}</span></button>`;
+    return `<button onclick="switchTab('${m.id}')" id="nav-${m.id}" class="flex-1 py-2 px-1 rounded-2xl flex flex-col items-center justify-center transition-all text-slate-700"><div class="mb-0.5">${m.icon}</div><span class="font-extrabold text-[10px] tracking-wide">${m.label}</span></button>`;
   }).join('');
 
   if (desktopNav) {
@@ -550,13 +542,12 @@ function switchTab(tabId) {
   const st = window.DOPEN_STATE;
   st.currentTab = tabId;
   const isDesktop = window.innerWidth >= 1024;
-  const role = st.profile?.role || 'customer';
 
   ['home', 'history', 'wallet', 'profile'].forEach(id => {
     const el = document.getElementById(`nav-${id}`);
     if (el) {
       el.classList.toggle('nav-pill-active', id === tabId);
-      el.classList.toggle('text-slate-600', id !== tabId);
+      el.classList.toggle('text-slate-700', id !== tabId);
     }
     const del = document.getElementById(`dnav-${id}`);
     if (del) {
@@ -624,7 +615,7 @@ function subscribeRealtime() {
       if (payload.eventType === 'UPDATE' && payload.new.status === 'cancelled' && payload.new.driver_id === st.user.id) {
         await refreshProfile();
         if (st.currentTab === 'home') renderDriverHome();
-        if (Number(payload.new.cancel_compensation) > 0) alert(`Pesanan ${payload.new.order_code} dibatalkan. Kompensasi Rp ${Number(payload.new.cancel_compensation).toLocaleString('id-ID')} masuk ke saldo Anda!`);
+        if (Number(payload.new.cancel_compensation) > 0) showDopenAlert('Pesanan Dibatalkan', `Pesanan ${payload.new.order_code} dibatalkan. Kompensasi Rp ${Number(payload.new.cancel_compensation).toLocaleString('id-ID')} masuk ke saldo Anda!`);
       } else if (st.currentTab === 'home') loadDriverOrders();
     } else if (st.profile.role === 'merchant') {
       if (payload.eventType === 'INSERT' && payload.new.service_type === 'dopen_food') playDopenRingtone();

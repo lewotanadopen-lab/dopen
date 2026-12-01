@@ -56,10 +56,42 @@
       0% { background-position: -200% 0; }
       100% { background-position: 200% 0; }
     }
-    .dopen-skeleton-bar {
-      background: linear-gradient(90deg, rgba(219, 234, 254, 0.7) 25%, rgba(254, 243, 199, 0.9) 50%, rgba(219, 234, 254, 0.7) 75%);
-      background-size: 200% 100%;
-      animation: dopenShimmer 1.5s infinite linear;
+    /* Top Neon Progress Bar & Dual-Ring Spinner (Pengganti Skeleton) */
+    @keyframes dopenTopBarSlide {
+      0% { transform: translateX(-100%); }
+      100% { transform: translateX(300%); }
+    }
+    .dopen-top-loader {
+      position: fixed;
+      top: 0;
+      left: 0;
+      right: 0;
+      height: 3.5px;
+      background: rgba(18, 100, 216, 0.15);
+      z-index: 9999;
+      overflow: hidden;
+      pointer-events: none;
+    }
+    .dopen-top-loader::after {
+      content: '';
+      display: block;
+      width: 35%;
+      height: 100%;
+      background: linear-gradient(90deg, transparent, #1264D8, #FBBF24, transparent);
+      animation: dopenTopBarSlide 1.1s infinite ease-in-out;
+    }
+    @keyframes dopenSpinDual {
+      0% { transform: rotate(0deg); }
+      100% { transform: rotate(360deg); }
+    }
+    .dopen-dual-spinner {
+      width: 28px;
+      height: 28px;
+      border-radius: 50%;
+      border: 3px solid rgba(18, 100, 216, 0.18);
+      border-top-color: #1264D8;
+      border-bottom-color: #FBBF24;
+      animation: dopenSpinDual 0.75s linear infinite;
     }
 
     /* Animasi Radar Pencarian Driver di Peta */
@@ -165,6 +197,7 @@
   </style>
 </head>
 <body class="bg-slate-100 text-slate-800 pb-28 lg:pb-0">
+<div id="dopenGlobalLoader" class="hidden dopen-top-loader"></div>
 
   <!-- HALAMAN LOGIN -->
   <main id="authSection" class="min-h-screen bg-dopen-hero bg-cover bg-center relative flex flex-col justify-center items-center px-5 py-8">

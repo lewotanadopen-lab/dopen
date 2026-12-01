@@ -1,4 +1,4 @@
-// app-customer.js - Modul Pelanggan (Pop-Up Kelas Mobil Otomatis Setelah Tujuan & Pop-Up Modern)
+// app-customer.js - Modul Pelanggan (Slider Promo/Iklan UMKM di Tengah Beranda + Jasa Air Tangki, Tambal Ban, Laundry, Gunting Rambut)
 let selectedMerchant = null;
 let selectedShopCategory = 'Semua';
 let productSearchQuery = '';
@@ -96,6 +96,10 @@ async function renderCustomerForm() {
   ];
 
   const upcomingServices = [
+    { icon: DOPEN_ICONS.airTangki3d, title: 'Air Tangki', desc: 'Air bersih 5000L' },
+    { icon: DOPEN_ICONS.tambalBan3d, title: 'Tambal Ban', desc: 'Panggilan darurat' },
+    { icon: DOPEN_ICONS.laundry3d, title: 'Laundry', desc: 'Cuci antar-jemput' },
+    { icon: DOPEN_ICONS.barber3d, title: 'Gunting Rambut', desc: 'Barber ke rumah' },
     { icon: DOPEN_ICONS.ticket3d, title: 'Tiketing', desc: 'Kapal & Travel' },
     { icon: DOPEN_ICONS.hotel3d, title: 'Hotel', desc: 'Booking kamar' },
     { icon: DOPEN_ICONS.hotel3d, title: 'Penginapan', desc: 'Homestay harian' },
@@ -103,11 +107,48 @@ async function renderCustomerForm() {
     { icon: DOPEN_ICONS.wisata3d, title: 'Wisata', desc: 'Paket tour NTT' }
   ];
 
+  // TAHAP 1: BERANDA UTAMA (LAYANAN UTAMA -> SLIDER PROMO & IKLAN UMKM -> SEGERA HADIR)
   if (!isServiceExpanded) {
+    // Ambil daftar promo aktif & mitra UMKM terbuka untuk Slider Promo & Iklan beranda
+    const { data: promos } = await window.sb.from('promos').select('*').eq('is_active', true).limit(4);
+    const { data: featuredShops } = await window.sb.from('merchants').select('*').eq('is_open', true).limit(5);
+
+    const promoSlides = (promos || []).map(p => `
+      <div onclick="switchTab('wallet')" class="min-w-[240px] bg-dopen-hero text-white p-3.5 rounded-2xl border-2 border-amber-400 shadow-md shrink-0 cursor-pointer flex flex-col justify-between">
+        <div>
+          <span class="px-2 py-0.5 rounded bg-amber-400 text-slate-900 font-black text-[9px] uppercase">VOUCHER PROMO</span>
+          <div class="font-black text-base text-amber-300 mt-1.5 tracking-wide">${p.code}</div>
+          <p class="text-[11px] text-blue-100 line-clamp-2 mt-0.5">${p.description}</p>
+        </div>
+        <div class="text-[10px] font-extrabold text-amber-200 mt-2">Pakai di menu perjalanan →</div>
+      </div>
+    `).join('');
+
+    const umkmAdSlides = (featuredShops || []).map(s => `
+      <div onclick="selectService('dopen_food'); setTimeout(() => openMerchantShop('${s.id}'), 250);" class="min-w-[240px] bg-gradient-to-br from-amber-50 to-blue-50 p-3.5 rounded-2xl border-2 border-amber-400 shadow-md shrink-0 cursor-pointer flex flex-col justify-between">
+        <div>
+          <span class="px-2 py-0.5 rounded bg-dopen text-white font-extrabold text-[9px] uppercase">MITRA UMKM PILIHAN</span>
+          <div class="font-extrabold text-sm text-slate-900 mt-1.5 truncate">${s.shop_name}</div>
+          <p class="text-[11px] text-slate-600 truncate mt-0.5">${s.category} • ${s.address}</p>
+        </div>
+        <div class="text-[10px] font-extrabold text-dopen mt-2">Kunjungi Etalase Toko →</div>
+      </div>
+    `).join('');
+
+    const fallbackSlide = (!promoSlides && !umkmAdSlides) ? `
+      <div class="min-w-[260px] bg-dopen-hero text-white p-3.5 rounded-2xl border-2 border-amber-400 shadow-md shrink-0">
+        <span class="px-2 py-0.5 rounded bg-amber-400 text-slate-900 font-black text-[9px] uppercase">SLOT IKLAN UMKM</span>
+        <div class="font-extrabold text-sm mt-1.5">Promosikan Usaha Anda di Dopen!</div>
+        <p class="text-[11px] text-blue-100 mt-0.5">Jangkau ribuan pelanggan Kota Kupang setiap hari.</p>
+      </div>
+    ` : '';
+
     panel.innerHTML = `
       ${renderEmbeddedUserStrip()}
+
+      <!-- 1. LAYANAN UTAMA DOPEN -->
       <div class="text-xs font-extrabold text-slate-700 mb-2">Layanan Utama Dopen</div>
-      <div class="grid grid-cols-2 sm:grid-cols-3 gap-2.5 mb-5">
+      <div class="grid grid-cols-2 sm:grid-cols-3 gap-2.5 mb-4">
         ${activeServices.map(s => `
           <button onclick="selectService('${s.id}')" class="p-3.5 rounded-2xl flex flex-col items-center justify-center text-center menu-emboss text-slate-700">
             ${s.icon}
@@ -117,13 +158,27 @@ async function renderCustomerForm() {
         `).join('')}
       </div>
 
+      <!-- 2. SLIDER PROMO & IKLAN MITRA UMKM -->
+      <div class="mb-4">
+        <div class="flex justify-between items-center mb-2">
+          <span class="text-xs font-extrabold text-dopen">Promo & Sorotan Mitra UMKM</span>
+          <span class="text-[10px] font-bold text-slate-400">Geser →</span>
+        </div>
+        <div class="flex gap-2.5 overflow-x-auto pb-2">
+          ${promoSlides}
+          ${umkmAdSlides}
+          ${fallbackSlide}
+        </div>
+      </div>
+
+      <!-- 3. SEGERA HADIR DI DOPEN (TERMASUK JASA AIR TANGKI, TAMBAL BAN, LAUNDRY & GUNTING RAMBUT) -->
       <div class="text-xs font-extrabold text-slate-500 mb-2">Segera Hadir di Dopen</div>
       <div class="grid grid-cols-3 gap-2">
         ${upcomingServices.map(u => `
-          <button type="button" onclick="showDopenAlert('${u.title}', 'Layanan ${u.title} (${u.desc}) sedang dalam tahap persiapan dan segera hadir di Dopen!')" class="p-2.5 rounded-2xl bg-slate-50 border border-slate-200 flex flex-col items-center text-center opacity-85 hover:opacity-100 transition">
+          <button type="button" onclick="showDopenAlert('${u.title}', 'Layanan ${u.title} (${u.desc}) sedang dalam tahap persiapan dan akan segera hadir di Dopen!')" class="p-2.5 rounded-2xl bg-slate-50 border border-slate-200 flex flex-col items-center text-center opacity-90 hover:opacity-100 transition">
             ${u.icon}
-            <div class="text-[11px] font-extrabold text-slate-700 mt-1">${u.title}</div>
-            <div class="text-[9px] text-slate-400">${u.desc}</div>
+            <div class="text-[11px] font-extrabold text-slate-700 mt-1 leading-tight">${u.title}</div>
+            <div class="text-[9px] text-slate-400 mt-0.5 leading-tight">${u.desc}</div>
           </button>
         `).join('')}
       </div>
@@ -131,6 +186,7 @@ async function renderCustomerForm() {
     return;
   }
 
+  // TAHAP 2 & 3: PETA FULL LAYAR + PANEL MENGAMBANG TRANSPARAN 90%
   panel.innerHTML = `
     <div class="flex items-center justify-between gap-2 pb-2.5 mb-2.5 border-b border-slate-200/80">
       <div class="flex items-center gap-1.5 overflow-x-auto">
@@ -231,7 +287,6 @@ function renderTransportAndCourierArea() {
 
   const isStage2Complete = Boolean(st.dropoffCoords && safeMoney(st.distanceKm) > 0);
 
-  // Hitung estimasi harga masing-masing kelas mobil secara langsung saat tujuan sudah dipilih
   const carOptions = [
     { id: 'mobil_kecil', title: 'Mobil Kecil', desc: '1-4 Penumpang', price: Math.round((baseGross * 1.0) / 500) * 500 },
     { id: 'mobil_sedang', title: 'Mobil Sedang', desc: '5-7 Penumpang', price: Math.round((baseGross * 1.15) / 500) * 500 },
@@ -315,7 +370,6 @@ function renderTransportAndCourierArea() {
       </div>
     ` : ''}
 
-    <!-- TAHAP 3: MUNCUL OTOMATIS SETELAH TUJUAN DIPILIH (TERMASUK POP-UP KARTU JENIS MOBIL & TARIF) -->
     ${!isStage2Complete ? `
       <div class="bg-blue-50/85 border border-amber-300 rounded-xl p-2.5 text-center text-[11px] font-bold text-dopen">
         Ketuk langsung pada peta untuk menentukan titik tujuan Anda
@@ -604,7 +658,7 @@ async function submitFoodOrder(foodSubtotal, deliveryFee) {
 }
 
 // =========================================================================
-// ORDER AKTIF CUSTOMER (POP-UP BATAL MODERN)
+// ORDER AKTIF CUSTOMER
 // =========================================================================
 function togglePraiseStatus(status) { selectedPraiseStatus = status; selectedBadges = []; renderCustomerActiveOrder(); }
 function toggleBadgeTag(tag) {

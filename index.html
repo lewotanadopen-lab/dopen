@@ -44,6 +44,39 @@
     }
     .logo-digitek { animation: digiFloat 3.6s ease-in-out infinite; }
 
+    /* Animasi Transisi Kartu Halus */
+    @keyframes dopenSlideUp {
+      from { opacity: 0; transform: translateY(14px) scale(0.98); }
+      to { opacity: 1; transform: translateY(0) scale(1); }
+    }
+    .animate-dopen-card { animation: dopenSlideUp 0.28s cubic-bezier(0.16, 1, 0.3, 1) forwards; }
+
+    /* Dopen Branded Skeleton Shimmer Loader */
+    @keyframes dopenShimmer {
+      0% { background-position: -200% 0; }
+      100% { background-position: 200% 0; }
+    }
+    .dopen-skeleton-bar {
+      background: linear-gradient(90deg, rgba(219, 234, 254, 0.7) 25%, rgba(254, 243, 199, 0.9) 50%, rgba(219, 234, 254, 0.7) 75%);
+      background-size: 200% 100%;
+      animation: dopenShimmer 1.5s infinite linear;
+    }
+
+    /* Animasi Radar Pencarian Driver di Peta */
+    @keyframes dopenRadarPulse {
+      0% { transform: scale(0.8); opacity: 0.9; }
+      100% { transform: scale(2.8); opacity: 0; }
+    }
+    .dopen-radar-ring {
+      position: absolute;
+      inset: -8px;
+      border-radius: 9999px;
+      border: 3px solid #FBBF24;
+      background: rgba(18, 100, 216, 0.25);
+      animation: dopenRadarPulse 1.6s ease-out infinite;
+      pointer-events: none;
+    }
+
     .glass-login-card {
       background: rgba(8, 34, 84, 0.45);
       backdrop-filter: blur(20px);
@@ -84,7 +117,7 @@
       transform: translateY(-2px);
     }
 
-    /* Floating Navigation Dock Biru Soft Transparan 90% (Opacity 10%) */
+    /* Floating Navigation Dock Biru Soft Transparan 90% */
     .floating-nav-dock {
       background: rgba(219, 234, 254, 0.10) !important;
       backdrop-filter: blur(12px);
@@ -100,7 +133,7 @@
       transform: translateY(-3px);
     }
 
-    /* Peta Full Layar 100vh + Kartu Input Transparan 90% (Opacity 10%) & Sudut Membulat Halus */
+    /* Peta Full Layar 100vh + Kartu Input Transparan 90% & Kontras Teks Terjaga */
     #map { height: 100vh; width: 100%; z-index: 1; }
     .map-overlay-sheet {
       position: fixed;
@@ -111,11 +144,12 @@
       overflow-y: auto;
       z-index: 25;
       background: rgba(255, 255, 255, 0.10) !important;
-      backdrop-filter: blur(10px);
-      -webkit-backdrop-filter: blur(10px);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
       border: 1.5px solid rgba(251, 191, 36, 0.85);
       border-radius: 2rem !important;
-      box-shadow: 0 18px 40px rgba(7, 43, 102, 0.20), inset 0 1px 1px rgba(255, 255, 255, 0.6);
+      box-shadow: 0 18px 40px rgba(7, 43, 102, 0.22), inset 0 1px 1px rgba(255, 255, 255, 0.65);
+      text-shadow: 0 1px 2px rgba(255, 255, 255, 0.85);
     }
     @media (min-width: 1024px) {
       .map-overlay-sheet {
@@ -125,6 +159,7 @@
         border: none;
         border-right: 1px solid #e2e8f0;
         background: #ffffff !important;
+        text-shadow: none;
       }
     }
   </style>
@@ -185,7 +220,7 @@
           </div>
           <div id="desktopNavItems" class="space-y-2"></div>
         </div>
-        <div class="text-[11px] text-amber-200/90 px-2 pt-3 border-t border-blue-400/40 font-semibold">Dopen • v2.6 Ultra-Glass 90%</div>
+        <div class="text-[11px] text-amber-200/90 px-2 pt-3 border-t border-blue-400/40 font-semibold">Dopen • v2.7 Branded UI</div>
       </aside>
 
       <!-- Panel Utama -->

@@ -9,13 +9,19 @@ let mapClickMode = 'dropoff';
 let activeStopMapIndex = 0;
 let searchTimeout = null;
 
-function createPinIcon(label, bgColor) {
+function createPinIcon(label, bgColor, isSearchingRadar = false) {
+  const pulseRingHtml = isSearchingRadar ? `<div class="dopen-radar-ring"></div>` : '';
   return L.divIcon({
     className: 'custom-pin',
-    html: `<div style="background:${bgColor};color:white;width:30px;height:30px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:12px;border:2.5px solid #FBBF24;box-shadow:0 3px 8px rgba(0,0,0,0.35);">${label}</div>`,
+    html: `<div style="position:relative;background:${bgColor};color:white;width:30px;height:30px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:12px;border:2.5px solid #FBBF24;box-shadow:0 3px 8px rgba(0,0,0,0.35);">${pulseRingHtml}${label}</div>`,
     iconSize: [30, 30],
     iconAnchor: [15, 15]
   });
+}
+
+function setPickupRadarPulse(active) {
+  if (!pickupMarker) return;
+  pickupMarker.setIcon(createPinIcon('J', '#1264D8', active));
 }
 
 function initDopenMap() {

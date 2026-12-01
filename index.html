@@ -84,13 +84,13 @@
       transform: translateY(-2px);
     }
 
-    /* Floating Navigation Dock Biru Soft Semi-Transparan */
+    /* Floating Navigation Dock Biru Soft Transparan 90% (Opacity 10%) */
     .floating-nav-dock {
-      background: rgba(219, 234, 254, 0.85);
-      backdrop-filter: blur(18px);
-      -webkit-backdrop-filter: blur(18px);
-      border: 1.5px solid rgba(18, 100, 216, 0.3);
-      box-shadow: 0 10px 30px rgba(18, 100, 216, 0.18), inset 0 1px 1px rgba(255, 255, 255, 0.8);
+      background: rgba(219, 234, 254, 0.10) !important;
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border: 1.5px solid rgba(18, 100, 216, 0.35);
+      box-shadow: 0 10px 30px rgba(18, 100, 216, 0.16), inset 0 1px 1px rgba(255, 255, 255, 0.65);
     }
     .nav-pill-active {
       background: linear-gradient(135deg, #1264D8 0%, #2563EB 100%);
@@ -100,7 +100,7 @@
       transform: translateY(-3px);
     }
 
-    /* Peta Full Layar 100vh + Kartu Input Transparan 85% (Opacity 15%) & Sudut Membulat Halus */
+    /* Peta Full Layar 100vh + Kartu Input Transparan 90% (Opacity 10%) & Sudut Membulat Halus */
     #map { height: 100vh; width: 100%; z-index: 1; }
     .map-overlay-sheet {
       position: fixed;
@@ -110,12 +110,12 @@
       max-height: 76vh;
       overflow-y: auto;
       z-index: 25;
-      background: rgba(255, 255, 255, 0.15) !important;
-      backdrop-filter: blur(12px);
-      -webkit-backdrop-filter: blur(12px);
+      background: rgba(255, 255, 255, 0.10) !important;
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
       border: 1.5px solid rgba(251, 191, 36, 0.85);
       border-radius: 2rem !important;
-      box-shadow: 0 18px 40px rgba(7, 43, 102, 0.22), inset 0 1px 1px rgba(255, 255, 255, 0.65);
+      box-shadow: 0 18px 40px rgba(7, 43, 102, 0.20), inset 0 1px 1px rgba(255, 255, 255, 0.6);
     }
     @media (min-width: 1024px) {
       .map-overlay-sheet {
@@ -185,10 +185,10 @@
           </div>
           <div id="desktopNavItems" class="space-y-2"></div>
         </div>
-        <div class="text-[11px] text-amber-200/90 px-2 pt-3 border-t border-blue-400/40 font-semibold">Dopen • v2.5 Glass Overlay</div>
+        <div class="text-[11px] text-amber-200/90 px-2 pt-3 border-t border-blue-400/40 font-semibold">Dopen • v2.6 Ultra-Glass 90%</div>
       </aside>
 
-      <!-- Panel Utama (Katalog Penuh di Awal -> Mengambang Transparan 85% di Atas Peta Saat Layanan Dipilih) -->
+      <!-- Panel Utama -->
       <div id="rolePanel" class="order-2 lg:order-1 w-full lg:w-[460px] lg:shrink-0 p-4 relative z-20 bg-white min-h-screen lg:h-full lg:overflow-y-auto"></div>
 
       <!-- Area Peta Full Layar 100vh -->
@@ -198,7 +198,7 @@
     </div>
   </section>
 
-  <!-- FLOATING DOCK NAVIGATION BIRU SOFT SEMI-TRANSPARAN -->
+  <!-- FLOATING DOCK NAVIGATION BIRU SOFT TRANSPARAN 90% -->
   <nav id="bottomNav" class="hidden lg:hidden fixed bottom-3 left-3 right-3 rounded-3xl floating-nav-dock p-1.5 z-50 flex items-center justify-between"></nav>
 
   <!-- MODAL KAMERA SCANNER QR (DRIVER) -->
@@ -209,11 +209,6 @@
       <div id="qrReaderBox" class="w-full rounded-2xl overflow-hidden border-2 border-dopen bg-black"></div>
       <button onclick="stopDopenQrScanner()" class="mt-4 w-full bg-slate-800 text-white font-extrabold py-3 rounded-2xl text-sm">Tutup Kamera</button>
     </div>
-  </div>
-
-  <!-- MODAL BAYAR QR (CUSTOMER) -->
-  <div id="customerQrModal" class="hidden fixed inset-0 bg-slate-950/85 backdrop-blur-md z-[60] flex flex-col justify-center items-center p-5">
-    <div id="customerQrModalContent" class="w-full max-w-sm bg-white rounded-3xl p-5 border-2 border-amber-400 shadow-2xl text-center"></div>
   </div>
 
   <!-- MODAL BAYAR QR (CUSTOMER) -->

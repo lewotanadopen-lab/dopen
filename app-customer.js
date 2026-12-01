@@ -1,4 +1,4 @@
-// app-customer.js - Modul Pelanggan (Dopen Branded Skeleton Loader, Slider Promo/Iklan, Card Animasi & Radar)
+// app-customer.js - Modul Pelanggan Dopen (Clean Neon Top Loader, Slider Promo/Iklan, Card Animasi & Radar)
 let selectedMerchant = null;
 let selectedShopCategory = 'Semua';
 let productSearchQuery = '';
@@ -109,7 +109,6 @@ async function renderCustomerForm() {
   ];
 
   if (!isServiceExpanded) {
-    // Tampilkan rangka utama langsung + Dopen Branded Skeleton di slot promo sembari menarik data server
     panel.innerHTML = `
       ${renderEmbeddedUserStrip()}
 
@@ -129,9 +128,7 @@ async function renderCustomerForm() {
           <span class="text-xs font-extrabold text-dopen">Promo & Sorotan Mitra UMKM</span>
           <span class="text-[10px] font-bold text-slate-400">Geser →</span>
         </div>
-        <div id="homePromoCarousel">
-          ${renderDopenSkeleton(1)}
-        </div>
+        <div id="homePromoCarousel" class="min-h-[88px]"></div>
       </div>
 
       <div class="text-xs font-extrabold text-slate-500 mb-2">Segera Hadir di Dopen</div>
@@ -146,44 +143,49 @@ async function renderCustomerForm() {
       </div>
     `;
 
-    const [{ data: promos }, { data: featuredShops }] = await Promise.all([
-      window.sb.from('promos').select('*').eq('is_active', true).limit(4),
-      window.sb.from('merchants').select('*').eq('is_open', true).limit(5)
-    ]);
+    if (typeof setDopenLoading === 'function') setDopenLoading(true);
+    try {
+      const [{ data: promos }, { data: featuredShops }] = await Promise.all([
+        window.sb.from('promos').select('*').eq('is_active', true).limit(4),
+        window.sb.from('merchants').select('*').eq('is_open', true).limit(5)
+      ]);
 
-    const carouselEl = document.getElementById('homePromoCarousel');
-    if (carouselEl) {
-      const promoSlides = (promos || []).map(p => `
-        <div onclick="switchTab('wallet')" class="min-w-[240px] bg-dopen-hero text-white p-3.5 rounded-2xl border-2 border-amber-400 shadow-md shrink-0 cursor-pointer flex flex-col justify-between animate-dopen-card">
-          <div>
-            <span class="px-2 py-0.5 rounded bg-amber-400 text-slate-900 font-black text-[9px] uppercase">VOUCHER PROMO</span>
-            <div class="font-black text-base text-amber-300 mt-1.5 tracking-wide">${p.code}</div>
-            <p class="text-[11px] text-blue-100 line-clamp-2 mt-0.5">${p.description}</p>
+      const carouselEl = document.getElementById('homePromoCarousel');
+      if (carouselEl) {
+        const promoSlides = (promos || []).map(p => `
+          <div onclick="switchTab('wallet')" class="min-w-[240px] bg-dopen-hero text-white p-3.5 rounded-2xl border-2 border-amber-400 shadow-md shrink-0 cursor-pointer flex flex-col justify-between animate-dopen-card">
+            <div>
+              <span class="px-2 py-0.5 rounded bg-amber-400 text-slate-900 font-black text-[9px] uppercase">VOUCHER PROMO</span>
+              <div class="font-black text-base text-amber-300 mt-1.5 tracking-wide">${p.code}</div>
+              <p class="text-[11px] text-blue-100 line-clamp-2 mt-0.5">${p.description}</p>
+            </div>
+            <div class="text-[10px] font-extrabold text-amber-200 mt-2">Pakai di menu perjalanan →</div>
           </div>
-          <div class="text-[10px] font-extrabold text-amber-200 mt-2">Pakai di menu perjalanan →</div>
-        </div>
-      `).join('');
+        `).join('');
 
-      const umkmAdSlides = (featuredShops || []).map(s => `
-        <div onclick="selectService('dopen_food'); setTimeout(() => openMerchantShop('${s.id}'), 250);" class="min-w-[240px] bg-gradient-to-br from-amber-50 to-blue-50 p-3.5 rounded-2xl border-2 border-amber-400 shadow-md shrink-0 cursor-pointer flex flex-col justify-between animate-dopen-card">
-          <div>
-            <span class="px-2 py-0.5 rounded bg-dopen text-white font-extrabold text-[9px] uppercase">MITRA UMKM PILIHAN</span>
-            <div class="font-extrabold text-sm text-slate-900 mt-1.5 truncate">${s.shop_name}</div>
-            <p class="text-[11px] text-slate-600 truncate mt-0.5">${s.category} • ${s.address}</p>
+        const umkmAdSlides = (featuredShops || []).map(s => `
+          <div onclick="selectService('dopen_food'); setTimeout(() => openMerchantShop('${s.id}'), 250);" class="min-w-[240px] bg-gradient-to-br from-amber-50 to-blue-50 p-3.5 rounded-2xl border-2 border-amber-400 shadow-md shrink-0 cursor-pointer flex flex-col justify-between animate-dopen-card">
+            <div>
+              <span class="px-2 py-0.5 rounded bg-dopen text-white font-extrabold text-[9px] uppercase">MITRA UMKM PILIHAN</span>
+              <div class="font-extrabold text-sm text-slate-900 mt-1.5 truncate">${s.shop_name}</div>
+              <p class="text-[11px] text-slate-600 truncate mt-0.5">${s.category} • ${s.address}</p>
+            </div>
+            <div class="text-[10px] font-extrabold text-dopen mt-2">Kunjungi Etalase Toko →</div>
           </div>
-          <div class="text-[10px] font-extrabold text-dopen mt-2">Kunjungi Etalase Toko →</div>
-        </div>
-      `).join('');
+        `).join('');
 
-      const fallbackSlide = (!promoSlides && !umkmAdSlides) ? `
-        <div class="min-w-[260px] bg-dopen-hero text-white p-3.5 rounded-2xl border-2 border-amber-400 shadow-md shrink-0 animate-dopen-card">
-          <span class="px-2 py-0.5 rounded bg-amber-400 text-slate-900 font-black text-[9px] uppercase">SLOT IKLAN UMKM</span>
-          <div class="font-extrabold text-sm mt-1.5">Promosikan Usaha Anda di Dopen!</div>
-          <p class="text-[11px] text-blue-100 mt-0.5">Jangkau ribuan pelanggan Kota Kupang setiap hari.</p>
-        </div>
-      ` : '';
+        const fallbackSlide = (!promoSlides && !umkmAdSlides) ? `
+          <div class="min-w-[260px] bg-dopen-hero text-white p-3.5 rounded-2xl border-2 border-amber-400 shadow-md shrink-0 animate-dopen-card">
+            <span class="px-2 py-0.5 rounded bg-amber-400 text-slate-900 font-black text-[9px] uppercase">SLOT IKLAN UMKM</span>
+            <div class="font-extrabold text-sm mt-1.5">Promosikan Usaha Anda di Dopen!</div>
+            <p class="text-[11px] text-blue-100 mt-0.5">Jangkau ribuan pelanggan Kota Kupang setiap hari.</p>
+          </div>
+        ` : '';
 
-      carouselEl.innerHTML = `<div class="flex gap-2.5 overflow-x-auto pb-2">${promoSlides}${umkmAdSlides}${fallbackSlide}</div>`;
+        carouselEl.innerHTML = `<div class="flex gap-2.5 overflow-x-auto pb-2">${promoSlides}${umkmAdSlides}${fallbackSlide}</div>`;
+      }
+    } finally {
+      if (typeof setDopenLoading === 'function') setDopenLoading(false);
     }
     return;
   }
@@ -560,83 +562,90 @@ async function submitGallonOrder(deliveryFee, refillEstimate) {
 }
 
 // =========================================================================
-// UMKM DENGAN DOPEN BRANDED SKELETON LOADER
+// UMKM DENGAN CLEAN NEON TOP LOADER
 // =========================================================================
 async function renderDopenUmkmCatalog() {
   const st = window.DOPEN_STATE;
   const area = document.getElementById('serviceDynamicArea');
 
-  // Tampilkan Dopen Branded Skeleton saat memuat data toko / produk UMKM
-  area.innerHTML = renderDopenSkeleton(2);
+  if (typeof setDopenLoading === 'function') setDopenLoading(true);
+  try {
+    if (!selectedMerchant) {
+      const categories = ['Semua', 'Sayur & Bumbu', 'Buah Segar', 'Ikan & Lauk', 'Kuliner', 'Fashion', 'Bahan Bangunan', 'Kios & Sembako'];
+      const [{ data: shops }, { data: allProducts }] = await Promise.all([
+        window.sb.from('merchants').select('*').eq('is_open', true),
+        window.sb.from('merchant_products').select('*, merchant:merchants!merchant_id(id, shop_name, is_open)').eq('is_available', true)
+      ]);
+      const filteredShops = (shops || []).filter(s => selectedShopCategory === 'Semua' || s.category === selectedShopCategory);
+      const searchedProducts = productSearchQuery.trim().length >= 2 ? (allProducts || []).filter(p => p.merchant?.is_open && p.name.toLowerCase().includes(productSearchQuery.toLowerCase())) : [];
 
-  if (!selectedMerchant) {
-    const categories = ['Semua', 'Sayur & Bumbu', 'Buah Segar', 'Ikan & Lauk', 'Kuliner', 'Fashion', 'Bahan Bangunan', 'Kios & Sembako'];
-    const [{ data: shops }, { data: allProducts }] = await Promise.all([
-      window.sb.from('merchants').select('*').eq('is_open', true),
-      window.sb.from('merchant_products').select('*, merchant:merchants!merchant_id(id, shop_name, is_open)').eq('is_available', true)
-    ]);
-    const filteredShops = (shops || []).filter(s => selectedShopCategory === 'Semua' || s.category === selectedShopCategory);
-    const searchedProducts = productSearchQuery.trim().length >= 2 ? (allProducts || []).filter(p => p.merchant?.is_open && p.name.toLowerCase().includes(productSearchQuery.toLowerCase())) : [];
+      area.innerHTML = `
+        <div class="animate-dopen-card">
+          <div class="mb-2"><input type="text" value="${productSearchQuery}" oninput="productSearchQuery=this.value; renderDopenUmkmCatalog();" placeholder="Cari produk UMKM, fashion, semen, pasir..." class="w-full px-3 py-2 bg-white/95 border border-slate-300 rounded-xl text-xs font-semibold focus:outline-none" /></div>
+          ${productSearchQuery.trim().length >= 2 ? `<div class="space-y-1.5 max-h-48 overflow-y-auto">${searchedProducts.map(p => `<button onclick="openMerchantShop('${p.merchant.id}')" class="w-full text-left p-2 bg-white/95 border border-slate-200 rounded-xl flex gap-2.5 items-center text-xs">${p.image_url ? `<img src="${p.image_url}" class="w-11 h-11 rounded-lg object-cover shrink-0" />` : `<div class="w-11 h-11 rounded-lg bg-slate-100 flex items-center justify-center shrink-0">${DOPEN_ICONS.umkm3d}</div>`}<div class="flex-1 min-w-0"><div class="font-bold truncate">${p.name}</div><div class="text-dopen font-extrabold">Rp ${safeMoney(p.price).toLocaleString('id-ID')}</div><div class="text-[10px] text-slate-500">${p.merchant.shop_name}</div></div></button>`).join('') || '<p class="text-xs text-slate-500 text-center py-3">Tidak ditemukan.</p>'}</div>` : `
+            <div class="flex gap-1.5 overflow-x-auto pb-2 mb-2">${categories.map(c => `<button onclick="selectedShopCategory='${c}'; renderDopenUmkmCatalog();" class="px-2.5 py-1 rounded-full text-[11px] font-bold shrink-0 border transition ${selectedShopCategory === c ? 'bg-dopen text-white border-amber-400' : 'bg-white/95 text-slate-600 border-slate-200'}">${c}</button>`).join('')}</div>
+            <div class="space-y-1.5 max-h-48 overflow-y-auto">${filteredShops.map(s => `<button onclick="openMerchantShop('${s.id}')" class="w-full text-left p-3 bg-white/95 border border-slate-200 hover:border-amber-400 rounded-xl flex justify-between items-center"><div><div class="font-extrabold text-xs text-slate-800">${s.shop_name}</div><div class="text-[10px] text-amber-700 font-bold">${s.category} • ${s.address}</div></div><span class="text-[11px] font-extrabold text-dopen bg-blue-50 px-2.5 py-1 rounded-lg">Buka</span></button>`).join('') || '<p class="text-xs text-slate-500 text-center py-4">Belum ada mitra UMKM di kategori ini.</p>'}</div>
+          `}
+        </div>
+      `;
+      return;
+    }
+
+    const { data: products } = await window.sb.from('merchant_products').select('*').eq('merchant_id', selectedMerchant.id).eq('is_available', true);
+    const foodSubtotal = Object.values(foodCart).reduce((sum, item) => sum + (safeMoney(item.price) * safeMoney(item.qty)), 0);
+    const deliveryFee = safeMoney(st.grossFare) || 8000;
+    const grandTotal = foodSubtotal + deliveryFee;
+    const hasCartItems = foodSubtotal > 0;
 
     area.innerHTML = `
       <div class="animate-dopen-card">
-        <div class="mb-2"><input type="text" value="${productSearchQuery}" oninput="productSearchQuery=this.value; renderDopenUmkmCatalog();" placeholder="Cari produk UMKM, fashion, semen, pasir..." class="w-full px-3 py-2 bg-white/95 border border-slate-300 rounded-xl text-xs font-semibold focus:outline-none" /></div>
-        ${productSearchQuery.trim().length >= 2 ? `<div class="space-y-1.5 max-h-48 overflow-y-auto">${searchedProducts.map(p => `<button onclick="openMerchantShop('${p.merchant.id}')" class="w-full text-left p-2 bg-white/95 border border-slate-200 rounded-xl flex gap-2.5 items-center text-xs">${p.image_url ? `<img src="${p.image_url}" class="w-11 h-11 rounded-lg object-cover shrink-0" />` : `<div class="w-11 h-11 rounded-lg bg-slate-100 flex items-center justify-center shrink-0">${DOPEN_ICONS.umkm3d}</div>`}<div class="flex-1 min-w-0"><div class="font-bold truncate">${p.name}</div><div class="text-dopen font-extrabold">Rp ${safeMoney(p.price).toLocaleString('id-ID')}</div><div class="text-[10px] text-slate-500">${p.merchant.shop_name}</div></div></button>`).join('') || '<p class="text-xs text-slate-500 text-center py-3">Tidak ditemukan.</p>'}</div>` : `
-          <div class="flex gap-1.5 overflow-x-auto pb-2 mb-2">${categories.map(c => `<button onclick="selectedShopCategory='${c}'; renderDopenUmkmCatalog();" class="px-2.5 py-1 rounded-full text-[11px] font-bold shrink-0 border transition ${selectedShopCategory === c ? 'bg-dopen text-white border-amber-400' : 'bg-white/95 text-slate-600 border-slate-200'}">${c}</button>`).join('')}</div>
-          <div class="space-y-1.5 max-h-48 overflow-y-auto">${filteredShops.map(s => `<button onclick="openMerchantShop('${s.id}')" class="w-full text-left p-3 bg-white/95 border border-slate-200 hover:border-amber-400 rounded-xl flex justify-between items-center"><div><div class="font-extrabold text-xs text-slate-800">${s.shop_name}</div><div class="text-[10px] text-amber-700 font-bold">${s.category} • ${s.address}</div></div><span class="text-[11px] font-extrabold text-dopen bg-blue-50 px-2.5 py-1 rounded-lg">Buka</span></button>`).join('') || '<p class="text-xs text-slate-500 text-center py-4">Belum ada mitra UMKM di kategori ini.</p>'}</div>
-        `}
+        <div class="bg-blue-50/95 border border-amber-300 rounded-xl p-2.5 mb-2 flex justify-between items-center">
+          <div><div class="font-extrabold text-xs text-dopen">${selectedMerchant.shop_name}</div><div class="text-[10px] text-slate-600">${selectedMerchant.address}</div></div>
+          <button onclick="selectedMerchant=null; renderDopenUmkmCatalog();" class="text-[11px] bg-white text-slate-700 px-2.5 py-1 rounded-lg border border-slate-200 font-bold">Ganti Toko</button>
+        </div>
+        <div class="space-y-2 mb-2.5 max-h-44 overflow-y-auto">
+          ${(products || []).map(p => {
+            const qty = foodCart[p.id]?.qty || 0, unitLabel = p.unit || 'porsi';
+            return `<div class="p-2 bg-white/95 border border-slate-200 rounded-xl flex gap-2.5 items-center text-xs">${p.image_url ? `<img src="${p.image_url}" class="w-12 h-12 rounded-lg object-cover shrink-0" />` : `<div class="w-12 h-12 rounded-lg bg-slate-100 flex items-center justify-center shrink-0">${DOPEN_ICONS.umkm3d}</div>`}<div class="flex-1 min-w-0"><div class="font-bold truncate">${p.name}</div><div class="text-dopen font-extrabold">Rp ${safeMoney(p.price).toLocaleString('id-ID')} / ${unitLabel}</div>${p.material_type ? `<div class="text-[9px] font-bold ${p.has_delivery_fleet ? 'text-emerald-700' : 'text-amber-700'}">${p.has_delivery_fleet ? '✓ Armada Toko Siap' : '⚠ Butuh Pick Up/Truck'}</div>` : ''}<div class="flex items-center gap-2 mt-1">${qty > 0 ? `<button onclick="updateFoodCart('${p.id}', '${p.name.replace(/'/g, "\\'")}', ${p.price}, '${unitLabel}', -1)" class="w-6 h-6 rounded bg-slate-200 font-bold">-</button><span class="font-bold">${qty}</span>` : ''}<button onclick="updateFoodCart('${p.id}', '${p.name.replace(/'/g, "\\'")}', ${p.price}, '${unitLabel}', 1)" class="px-2.5 h-6 rounded bg-dopen text-white font-bold text-[10px]">+ Tambah</button></div></div></div>`;
+          }).join('') || '<p class="text-xs text-slate-500 text-center py-3">Belum ada produk.</p>'}
+        </div>
+
+        ${hasCartItems ? `
+          <input id="foodDeliveryAddr" type="text" value="Lokasi Saya (${st.pickupCoords.lat.toFixed(4)}, ${st.pickupCoords.lng.toFixed(4)})" class="w-full px-3 py-2 bg-white/95 border border-slate-200 rounded-xl text-xs mb-2" />
+          <div class="bg-white/95 backdrop-blur-md border-2 border-amber-400 rounded-2xl p-3 text-xs space-y-1 shadow-xl">
+            <div class="flex justify-between"><span class="text-slate-600">Total Belanja</span><strong>Rp ${foodSubtotal.toLocaleString('id-ID')}</strong></div>
+            <div class="flex justify-between"><span class="text-slate-600">Ongkir Dopen (${safeMoney(st.distanceKm) || 1} km)</span><strong>Rp ${deliveryFee.toLocaleString('id-ID')}</strong></div>
+            <div class="flex justify-between text-base font-black text-dopen border-t border-blue-200 pt-1.5"><span>Total Bayar</span><span>Rp ${grandTotal.toLocaleString('id-ID')}</span></div>
+            ${renderModernPaymentSelector('renderDopenUmkmCatalog')}
+            <div class="grid grid-cols-3 gap-2 pt-2">
+              <button type="button" onclick="resetCustomerDraft()" class="col-span-1 bg-slate-100 text-slate-700 font-extrabold py-2.5 rounded-xl border border-slate-300">Batal</button>
+              <button type="button" onclick="submitFoodOrder(${foodSubtotal}, ${deliveryFee})" class="col-span-2 bg-dopen text-white font-extrabold py-2.5 rounded-xl border-2 border-amber-400 shadow">Pesan & Antar</button>
+            </div>
+          </div>
+        ` : `<div class="text-center text-[11px] font-bold text-dopen bg-blue-50/90 p-2 rounded-xl border border-amber-300">Pilih produk terlebih dahulu untuk melihat total bayar</div>`}
       </div>
     `;
-    return;
+  } finally {
+    if (typeof setDopenLoading === 'function') setDopenLoading(false);
   }
-
-  const { data: products } = await window.sb.from('merchant_products').select('*').eq('merchant_id', selectedMerchant.id).eq('is_available', true);
-  const foodSubtotal = Object.values(foodCart).reduce((sum, item) => sum + (safeMoney(item.price) * safeMoney(item.qty)), 0);
-  const deliveryFee = safeMoney(st.grossFare) || 8000;
-  const grandTotal = foodSubtotal + deliveryFee;
-  const hasCartItems = foodSubtotal > 0;
-
-  area.innerHTML = `
-    <div class="animate-dopen-card">
-      <div class="bg-blue-50/95 border border-amber-300 rounded-xl p-2.5 mb-2 flex justify-between items-center">
-        <div><div class="font-extrabold text-xs text-dopen">${selectedMerchant.shop_name}</div><div class="text-[10px] text-slate-600">${selectedMerchant.address}</div></div>
-        <button onclick="selectedMerchant=null; renderDopenUmkmCatalog();" class="text-[11px] bg-white text-slate-700 px-2.5 py-1 rounded-lg border border-slate-200 font-bold">Ganti Toko</button>
-      </div>
-      <div class="space-y-2 mb-2.5 max-h-44 overflow-y-auto">
-        ${(products || []).map(p => {
-          const qty = foodCart[p.id]?.qty || 0, unitLabel = p.unit || 'porsi';
-          return `<div class="p-2 bg-white/95 border border-slate-200 rounded-xl flex gap-2.5 items-center text-xs">${p.image_url ? `<img src="${p.image_url}" class="w-12 h-12 rounded-lg object-cover shrink-0" />` : `<div class="w-12 h-12 rounded-lg bg-slate-100 flex items-center justify-center shrink-0">${DOPEN_ICONS.umkm3d}</div>`}<div class="flex-1 min-w-0"><div class="font-bold truncate">${p.name}</div><div class="text-dopen font-extrabold">Rp ${safeMoney(p.price).toLocaleString('id-ID')} / ${unitLabel}</div>${p.material_type ? `<div class="text-[9px] font-bold ${p.has_delivery_fleet ? 'text-emerald-700' : 'text-amber-700'}">${p.has_delivery_fleet ? '✓ Armada Toko Siap' : '⚠ Butuh Pick Up/Truck'}</div>` : ''}<div class="flex items-center gap-2 mt-1">${qty > 0 ? `<button onclick="updateFoodCart('${p.id}', '${p.name.replace(/'/g, "\\'")}', ${p.price}, '${unitLabel}', -1)" class="w-6 h-6 rounded bg-slate-200 font-bold">-</button><span class="font-bold">${qty}</span>` : ''}<button onclick="updateFoodCart('${p.id}', '${p.name.replace(/'/g, "\\'")}', ${p.price}, '${unitLabel}', 1)" class="px-2.5 h-6 rounded bg-dopen text-white font-bold text-[10px]">+ Tambah</button></div></div></div>`;
-        }).join('') || '<p class="text-xs text-slate-500 text-center py-3">Belum ada produk.</p>'}
-      </div>
-
-      ${hasCartItems ? `
-        <input id="foodDeliveryAddr" type="text" value="Lokasi Saya (${st.pickupCoords.lat.toFixed(4)}, ${st.pickupCoords.lng.toFixed(4)})" class="w-full px-3 py-2 bg-white/95 border border-slate-200 rounded-xl text-xs mb-2" />
-        <div class="bg-white/95 backdrop-blur-md border-2 border-amber-400 rounded-2xl p-3 text-xs space-y-1 shadow-xl">
-          <div class="flex justify-between"><span class="text-slate-600">Total Belanja</span><strong>Rp ${foodSubtotal.toLocaleString('id-ID')}</strong></div>
-          <div class="flex justify-between"><span class="text-slate-600">Ongkir Dopen (${safeMoney(st.distanceKm) || 1} km)</span><strong>Rp ${deliveryFee.toLocaleString('id-ID')}</strong></div>
-          <div class="flex justify-between text-base font-black text-dopen border-t border-blue-200 pt-1.5"><span>Total Bayar</span><span>Rp ${grandTotal.toLocaleString('id-ID')}</span></div>
-          ${renderModernPaymentSelector('renderDopenUmkmCatalog')}
-          <div class="grid grid-cols-3 gap-2 pt-2">
-            <button type="button" onclick="resetCustomerDraft()" class="col-span-1 bg-slate-100 text-slate-700 font-extrabold py-2.5 rounded-xl border border-slate-300">Batal</button>
-            <button type="button" onclick="submitFoodOrder(${foodSubtotal}, ${deliveryFee})" class="col-span-2 bg-dopen text-white font-extrabold py-2.5 rounded-xl border-2 border-amber-400 shadow">Pesan & Antar</button>
-          </div>
-        </div>
-      ` : `<div class="text-center text-[11px] font-bold text-dopen bg-blue-50/90 p-2 rounded-xl border border-amber-300">Pilih produk terlebih dahulu untuk melihat total bayar</div>`}
-    </div>
-  `;
 }
 
 async function openMerchantShop(merchantId) {
   const st = window.DOPEN_STATE;
-  const { data: shop } = await window.sb.from('merchants').select('*').eq('id', merchantId).single();
-  if (!shop) return;
-  selectedMerchant = shop;
-  const customerLoc = { ...st.pickupCoords };
-  st.pickupCoords = { lat: Number(shop.lat), lng: Number(shop.lng) };
-  setDropoffPin(customerLoc.lat, customerLoc.lng);
-  await calculateRouteAndFare();
-  st.pickupCoords = customerLoc;
-  renderDopenUmkmCatalog();
+  if (typeof setDopenLoading === 'function') setDopenLoading(true);
+  try {
+    const { data: shop } = await window.sb.from('merchants').select('*').eq('id', merchantId).single();
+    if (!shop) return;
+    selectedMerchant = shop;
+    const customerLoc = { ...st.pickupCoords };
+    st.pickupCoords = { lat: Number(shop.lat), lng: Number(shop.lng) };
+    setDropoffPin(customerLoc.lat, customerLoc.lng);
+    await calculateRouteAndFare();
+    st.pickupCoords = customerLoc;
+    renderDopenUmkmCatalog();
+  } finally {
+    if (typeof setDopenLoading === 'function') setDopenLoading(false);
+  }
 }
 
 function updateFoodCart(id, name, price, unit, delta) {
@@ -682,7 +691,6 @@ async function renderCustomerActiveOrder() {
   const o = st.activeOrder;
   if (!o) return renderCustomerForm();
 
-  // Nyalakan animasi gelombang radar biru-emas pada titik jemput di peta saat status searching
   if (typeof setPickupRadarPulse === 'function') {
     setPickupRadarPulse(o.status === 'searching');
   }

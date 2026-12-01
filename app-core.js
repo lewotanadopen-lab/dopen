@@ -1,4 +1,4 @@
-// app-core.js - Inti Dopen (Full-Screen Map + Transparent Overlay Sheet, Anti-Back Logout & Ikon 3D Lengkap)
+// app-core.js - Inti Dopen (RBAC Super Admin & City Admin, Activity Logs, Full-Screen Map & Neon Loader)
 let isRegisterMode = false;
 let gpsInterval = null;
 let wakeLock = null;
@@ -7,6 +7,40 @@ let pinnedAnnouncement = '';
 let html5QrScanner = null;
 let isCustomerMapOpen = false;
 
+// =========================================================================
+// HELPER RBAC & ADMIN ACTIVITY LOGS
+// =========================================================================
+function isSuperAdmin() {
+  const r = window.DOPEN_STATE?.profile?.role;
+  return r === 'super_admin' || r === 'admin';
+}
+
+function isCityAdmin() {
+  return window.DOPEN_STATE?.profile?.role === 'city_admin';
+}
+
+function isAnyAdmin() {
+  return isSuperAdmin() || isCityAdmin();
+}
+
+async function logAdminActivity(actionType, targetInfo = '', details = '', zoneIdOverride = null) {
+  try {
+    const st = window.DOPEN_STATE;
+    if (!st.user || !isAnyAdmin()) return;
+    const zId = zoneIdOverride || st.profile?.assigned_zone_id || st.activeZone?.id || null;
+    await window.sb.from('admin_logs').insert([{
+      admin_id: st.user.id,
+      zone_id: zId,
+      action_type: actionType,
+      target_info: targetInfo,
+      details: details
+    }]);
+  } catch (e) {}
+}
+
+// =========================================================================
+// POP-UP, TOAST & TOP NEON LOADER
+// =========================================================================
 function showDopenToast(message, type = 'info') {
   const container = document.getElementById('dopenToastContainer');
   if (!container) return;
@@ -95,9 +129,6 @@ function showDopenPrompt(title, placeholderText = 'Ketik di sini...') {
   });
 }
 
-// =========================================================================
-// TOP NEON PROGRESS BAR & DUAL-RING SPINNER YANG BERSIH DAN UNIK
-// =========================================================================
 function setDopenLoading(isLoading) {
   const bar = document.getElementById('dopenGlobalLoader');
   if (bar) bar.classList.toggle('hidden', !isLoading);
@@ -377,8 +408,17 @@ function renderEmbeddedUserStrip() {
   const st = window.DOPEN_STATE;
   const p = st.profile;
   if (!p) return '';
-  const roleLabel = p.role === 'merchant' ? 'MITRA UMKM' : p.role.toUpperCase();
-  const zoneBadge = isZoneAvailable && st.activeZone ? st.activeZone.zone_name : 'Luar Area';
+  const roleLabel = isSuperAdmin() ? 'SUPER ADMIN'
+    : isCityAdmin() ? 'ADMIN KOTA'
+    : (p.role === 'merchant' ? 'MITRA UMKM' : p.role.toUpperCase());
+
+  const assignedZone = isCityAdmin() && st.allZones
+    ? st.allZones.find(z => z.id === p.assigned_zone_id)
+    : null;
+  const zoneBadge = isSuperAdmin()
+    ? 'Pusat (Multi-Kota)'
+    : (assignedZone ? assignedZone.zone_name : (isZoneAvailable && st.activeZone ? st.activeZone.zone_name : 'Luar Area'));
+
   const avatarSrc = p.avatar_url || 'icon-dopen.png?v=2';
 
   return `
@@ -398,8 +438,8 @@ function renderEmbeddedUserStrip() {
           </div>
         </button>
         <div class="text-right">
-          <div class="text-[10px] text-amber-200 font-semibold">Saldo Dopen</div>
-          <div class="text-sm font-black text-white">Rp ${Number(p.wallet_balance).toLocaleString('id-ID')}</div>
+          <div class="text-[10px] text-amber-200 font-semibold">${isAnyAdmin() ? 'Akses Panel' : 'Saldo Dopen'}</div>
+          <div class="text-sm font-black text-white">${isAnyAdmin() ? (isSuperAdmin() ? 'FULL RBAC' : 'CABANG') : 'Rp ' + Number(p.wallet_balance).toLocaleString('id-ID')}</div>
         </div>
       </div>
     </div>
@@ -529,11 +569,16 @@ function renderNavigation() {
     { id: 'history', icon: DOPEN_ICONS.navHistory, label: 'Dagangan' },
     { id: 'wallet', icon: DOPEN_ICONS.navWallet, label: 'Lapak' },
     { id: 'profile', icon: DOPEN_ICONS.navProfile, label: 'Identitas' }
-  ] : role === 'admin' ? [
-    { id: 'home', icon: DOPEN_ICONS.navHome, label: 'Pantau' },
-    { id: 'history', icon: DOPEN_ICONS.navHistory, label: 'Audit' },
-    { id: 'wallet', icon: DOPEN_ICONS.navWallet, label: 'Mitra' },
-    { id: 'profile', icon: DOPEN_ICONS.navProfile, label: 'Pengaturan' }
+  ] : isSuperAdmin() ? [
+    { id: 'home', icon: DOPEN_ICONS.navHome, label: 'Analitik' },
+    { id: 'history', icon: DOPEN_ICONS.navHistory, label: 'Audit & Log' },
+    { id: 'wallet', icon: DOPEN_ICONS.navWallet, label: 'Approval' },
+    { id: 'profile', icon: DOPEN_ICONS.navProfile, label: 'Kota & RBAC' }
+  ] : isCityAdmin() ? [
+    { id: 'home', icon: DOPEN_ICONS.navHome, label: 'Pantau Kota' },
+    { id: 'history', icon: DOPEN_ICONS.navHistory, label: 'Order Kota' },
+    { id: 'wallet', icon: DOPEN_ICONS.navWallet, label: 'Mitra & Usul' },
+    { id: 'profile', icon: DOPEN_ICONS.navProfile, label: 'Identitas' }
   ] : [
     { id: 'home', icon: DOPEN_ICONS.navHome, label: 'Pesan' },
     { id: 'history', icon: DOPEN_ICONS.navHistory, label: 'Aktivitas' },
@@ -607,7 +652,7 @@ async function renderHomeTab() {
     toggleCustomerMapPicker(false);
     if (st.profile.role === 'driver') renderDriverHome();
     else if (st.profile.role === 'merchant') renderMerchantOrders();
-    else if (st.profile.role === 'admin') renderAdminHome();
+    else if (isAnyAdmin()) renderAdminHome();
   }
 }
 
@@ -637,7 +682,7 @@ function subscribeRealtime() {
     } else if (st.profile.role === 'merchant') {
       if (payload.eventType === 'INSERT' && payload.new.service_type === 'dopen_food') playDopenRingtone();
       if (st.currentTab === 'home') renderMerchantOrders();
-    } else if (st.profile.role === 'admin' && st.currentTab === 'home') renderAdminHome();
+    } else if (isAnyAdmin() && st.currentTab === 'home') renderAdminHome();
   }).subscribe();
 }
 

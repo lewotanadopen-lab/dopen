@@ -1,7 +1,285 @@
-// app-admin.js - Modul Khusus Mitra UMKM (Fashion & Bahan Bangunan) & Dashboard Admin
+// app-admin.js - Dashboard Eksekutif Super Admin, Operasional City Admin, Approval System, Audit Log & Mitra UMKM
+let adminOrderPeriod = 'monthly'; // 'daily' | 'weekly' | 'monthly'
+let adminAuditSubTab = 'orders';  // 'orders' | 'logs'
+
+function moneyFmt(val) {
+  return 'Rp ' + (Number(val) || 0).toLocaleString('id-ID');
+}
+
+// =========================================================================
+// 1. DASHBOARD UTAMA: SUPER ADMIN (EKSEKUTIF) & CITY ADMIN (OPERASIONAL)
+// =========================================================================
+async function renderAdminHome() {
+  const st = window.DOPEN_STATE;
+  const panel = document.getElementById('rolePanel');
+  if (typeof setDopenLoading === 'function') setDopenLoading(true);
+
+  try {
+    const isSuper = isSuperAdmin();
+    const myZoneId = st.profile?.assigned_zone_id;
+
+    const [
+      { data: zones },
+      { data: orders },
+      { data: profiles },
+      { data: onlineDrivers },
+      { data: logs },
+      { data: pendingApprovals }
+    ] = await Promise.all([
+      window.sb.from('service_zones').select('*').order('created_at', { ascending: true }),
+      window.sb.from('orders').select('*').order('created_at', { ascending: false }),
+      window.sb.from('profiles').select('id, full_name, role, total_trips, assigned_zone_id, dopen_kit_issued, wallet_balance'),
+      window.sb.from('driver_locations').select('*').eq('is_online', true),
+      window.sb.from('admin_logs').select('*').order('created_at', { ascending: false }).limit(200),
+      window.sb.from('approval_requests').select('id').eq('status', 'pending')
+    ]);
+
+    const allZones = zones || [];
+    const zoneMap = Object.fromEntries(allZones.map(z => [z.id, z.zone_name]));
+    const allOrders = orders || [];
+    const allProfiles = profiles || [];
+    const allOnline = onlineDrivers || [];
+    const allLogs = logs || [];
+
+    // ---------------- TAMPILAN KHUSUS CITY ADMIN ----------------
+    if (!isSuper) {
+      const cityName = zoneMap[myZoneId] || 'Kota Belum Ditugaskan';
+      const cityOrders = myZoneId ? allOrders.filter(o => o.zone_id === myZoneId) : [];
+      const cityOnline = myZoneId ? allOnline.filter(d => d.zone_id === myZoneId) : [];
+      const todayStr = new Date().toISOString().slice(0, 10);
+      const todayOrders = cityOrders.filter(o => (o.created_at || '').startsWith(todayStr));
+      const completedCity = cityOrders.filter(o => o.status === 'completed');
+      const cancelledCity = cityOrders.filter(o => o.status === 'cancelled');
+      const cancelRate = cityOrders.length ? Math.round((cancelledCity.length / cityOrders.length) * 100) : 0;
+      const cityOmzet = completedCity.reduce((s, o) => s + (Number(o.gross_fare) || 0), 0);
+      const sosCity = cityOrders.filter(o => o.sos_alert && o.status !== 'completed' && o.status !== 'cancelled');
+
+      panel.innerHTML = `
+        ${renderEmbeddedUserStrip()}
+        <div class="bg-gradient-to-br from-[#051E4A] via-[#0F4CA8] to-[#1264D8] text-white rounded-3xl p-4 mb-3.5 border-2 border-amber-400 shadow-lg animate-dopen-card">
+          <div class="flex justify-between items-center mb-2">
+            <div>
+              <span class="px-2.5 py-0.5 rounded-full bg-amber-400 text-slate-900 text-[9px] font-black uppercase">OPERASIONAL CABANG</span>
+              <h3 class="text-lg font-black mt-1 leading-tight">${cityName}</h3>
+            </div>
+            <div class="text-right">
+              <div class="text-[10px] text-amber-200 font-semibold">Driver Online</div>
+              <div class="text-2xl font-black text-amber-300">${cityOnline.length}</div>
+            </div>
+          </div>
+          <div class="grid grid-cols-3 gap-2 pt-2.5 border-t border-white/15 text-center">
+            <div class="bg-white/10 rounded-xl p-2"><div class="text-[10px] text-blue-100">Order Hari Ini</div><div class="font-black text-sm">${todayOrders.length}</div></div>
+            <div class="bg-white/10 rounded-xl p-2"><div class="text-[10px] text-blue-100">Omzet Kota</div><div class="font-black text-xs mt-0.5">${moneyFmt(cityOmzet)}</div></div>
+            <div class="bg-white/10 rounded-xl p-2"><div class="text-[10px] text-blue-100">Tingkat Batal</div><div class="font-black text-sm ${cancelRate > 20 ? 'text-amber-300' : 'text-emerald-300'}">${cancelRate}%</div></div>
+          </div>
+        </div>
+
+        ${sosCity.length > 0 ? `
+          <div class="bg-slate-900 text-amber-300 border-2 border-amber-400 p-3.5 rounded-2xl mb-3 text-xs animate-dopen-card">
+            <div class="font-black mb-1">${DOPEN_ICONS.shield} DARURAT SOS KOTA (${sosCity.length})</div>
+            ${sosCity.map(s => `<div class="py-1 border-t border-slate-700"><strong>${s.order_code}</strong> • ${s.incident_note || s.dropoff_address}</div>`).join('')}
+          </div>
+        ` : `<div class="bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-2xl p-3 mb-3 text-xs font-bold text-center">✓ Kondisi lapangan ${cityName} aman terkendali (0 SOS aktif).</div>`}
+
+        <div class="grid grid-cols-2 gap-2.5">
+          <button onclick="switchTab('wallet')" class="p-3.5 rounded-2xl bg-blue-50 border-2 border-amber-300 text-left">
+            <div class="text-xs font-black text-dopen">Verifikasi & Usul</div>
+            <div class="text-[10px] text-slate-600 mt-0.5">Kit Driver, Saldo & Usul Promo ke Pusat</div>
+          </button>
+          <button onclick="switchTab('history')" class="p-3.5 rounded-2xl bg-slate-50 border-2 border-slate-200 text-left">
+            <div class="text-xs font-black text-slate-800">Pantau Order Kota</div>
+            <div class="text-[10px] text-slate-600 mt-0.5">Riwayat transaksi & ekspor laporan kota</div>
+          </button>
+        </div>
+      `;
+      return;
+    }
+
+    // ---------------- TAMPILAN EKSEKUTIF SUPER ADMIN ----------------
+    const activeCitiesCount = allZones.filter(z => z.is_active).length;
+    const totalDrivers = allProfiles.filter(p => p.role === 'driver').length;
+    const totalCustomers = allProfiles.filter(p => p.role === 'customer').length;
+    const cityAdmins = allProfiles.filter(p => p.role === 'city_admin');
+
+    const now = new Date();
+    const startDay = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+    const startWeek = startDay - (6 * 86400000);
+    const startMonth = new Date(now.getFullYear(), now.getMonth(), 1).getTime();
+
+    const ordersDaily = allOrders.filter(o => new Date(o.created_at).getTime() >= startDay);
+    const ordersWeekly = allOrders.filter(o => new Date(o.created_at).getTime() >= startWeek);
+    const ordersMonthly = allOrders.filter(o => new Date(o.created_at).getTime() >= startMonth);
+
+    const periodOrders = adminOrderPeriod === 'daily' ? ordersDaily : (adminOrderPeriod === 'weekly' ? ordersWeekly : ordersMonthly);
+    const completedAll = allOrders.filter(o => o.status === 'completed');
+    const cancelledAll = allOrders.filter(o => o.status === 'cancelled');
+    const cancelRatePct = allOrders.length ? ((cancelledAll.length / allOrders.length) * 100).toFixed(1) : '0.0';
+    const totalPlatformRevenue = completedAll.reduce((s, o) => s + (Number(o.platform_fee) || 0), 0);
+    const totalGrossOmzet = completedAll.reduce((s, o) => s + (Number(o.gross_fare) || 0), 0);
+
+    // Pendapatan & Transaksi per Kota
+    const cityStats = allZones.map(z => {
+      const zOrders = allOrders.filter(o => o.zone_id === z.id);
+      const zComp = zOrders.filter(o => o.status === 'completed');
+      const rev = zComp.reduce((s, o) => s + (Number(o.platform_fee) || 0), 0);
+      return { id: z.id, name: z.zone_name, txCount: zOrders.length, revenue: rev };
+    }).sort((a, b) => b.revenue - a.revenue || b.txCount - a.txCount);
+
+    const maxCityRev = Math.max(1, ...cityStats.map(c => c.revenue));
+    const topCity = cityStats[0] || { name: '-', txCount: 0, revenue: 0 };
+
+    // Driver Paling Aktif
+    const driverCounts = {};
+    completedAll.forEach(o => { if (o.driver_id) driverCounts[o.driver_id] = (driverCounts[o.driver_id] || 0) + 1; });
+    let topDriver = null, topDriverTrips = 0;
+    allProfiles.filter(p => p.role === 'driver').forEach(d => {
+      const cnt = Math.max(Number(d.total_trips) || 0, driverCounts[d.id] || 0);
+      if (cnt >= topDriverTrips) { topDriverTrips = cnt; topDriver = d; }
+    });
+
+    // Performa Masing-Masing City Admin (berdasarkan jumlah aksi di admin_logs)
+    const adminPerf = cityAdmins.map(ca => {
+      const myLogs = allLogs.filter(l => l.admin_id === ca.id);
+      const lastAct = myLogs[0]?.created_at ? new Date(myLogs[0].created_at).toLocaleDateString('id-ID') : 'Belum ada aksi';
+      return { name: ca.full_name, city: zoneMap[ca.assigned_zone_id] || 'Belum Diplot', actions: myLogs.length, lastAct };
+    }).sort((a, b) => b.actions - a.actions);
+
+    const sosOrders = allOrders.filter(o => o.sos_alert && o.status !== 'completed' && o.status !== 'cancelled');
+    const pendingAppCount = (pendingApprovals || []).length;
+
+    panel.innerHTML = `
+      ${renderEmbeddedUserStrip()}
+
+      ${sosOrders.length > 0 ? `
+        <div class="bg-slate-900 text-amber-300 border-2 border-amber-400 p-3.5 rounded-2xl mb-3 text-xs animate-dopen-card shadow-lg">
+          <div class="font-black mb-1">${DOPEN_ICONS.shield} PERINGATAN SOS GLOBAL (${sosOrders.length})</div>
+          ${sosOrders.map(s => `<div class="py-1 border-t border-slate-700"><strong>${s.order_code}</strong> (${zoneMap[s.zone_id] || '-'}) • ${s.incident_note || s.dropoff_address}</div>`).join('')}
+        </div>
+      ` : ''}
+
+      ${pendingAppCount > 0 ? `
+        <button onclick="switchTab('wallet')" class="w-full bg-amber-50 hover:bg-amber-100 border-2 border-amber-400 rounded-2xl p-3 mb-3 flex justify-between items-center text-left transition shadow-sm animate-dopen-card">
+          <div>
+            <div class="text-xs font-black text-amber-900">Menunggu Persetujuan Pusat (${pendingAppCount})</div>
+            <div class="text-[10px] text-amber-800 font-semibold">Ada usulan promo, iklan UMKM, atau tarif dari Admin Kota</div>
+          </div>
+          <span class="px-2.5 py-1 rounded-xl bg-dopen text-white text-[10px] font-black shrink-0">Tinjau →</span>
+        </button>
+      ` : ''}
+
+      <!-- HERO KARTU PENDAPATAN PLATFORM TERPUSAT -->
+      <div class="bg-gradient-to-br from-[#051E4A] via-[#0B3E8C] to-[#1264D8] text-white rounded-3xl p-4 mb-3.5 border-2 border-amber-400 shadow-xl animate-dopen-card">
+        <div class="flex justify-between items-start">
+          <div>
+            <div class="text-[10px] font-extrabold text-amber-300 uppercase tracking-widest">Total Pendapatan Platform</div>
+            <div class="text-2xl font-black mt-0.5 tracking-tight">${moneyFmt(totalPlatformRevenue)}</div>
+            <div class="text-[10px] text-blue-200 mt-0.5">Omzet Bruto Ekosistem: <strong class="text-white">${moneyFmt(totalGrossOmzet)}</strong></div>
+          </div>
+          <span class="px-2.5 py-1 rounded-xl bg-white/15 border border-amber-300/60 text-[10px] font-black text-amber-200">${allOnline.length} Online</span>
+        </div>
+
+        <div class="grid grid-cols-3 gap-2 mt-3.5 pt-3 border-t border-white/15 text-center">
+          <div class="bg-white/10 rounded-xl p-2"><div class="text-[10px] text-blue-100">Kota Aktif</div><div class="text-base font-black text-amber-300">${activeCitiesCount}</div></div>
+          <div class="bg-white/10 rounded-xl p-2"><div class="text-[10px] text-blue-100">Total Driver</div><div class="text-base font-black">${totalDrivers}</div></div>
+          <div class="bg-white/10 rounded-xl p-2"><div class="text-[10px] text-blue-100">Pelanggan</div><div class="text-base font-black">${totalCustomers}</div></div>
+        </div>
+      </div>
+
+      <!-- TOTAL ORDER HARIAN / MINGGUAN / BULANAN + TINGKAT PEMBATALAN -->
+      <div class="bg-white border-2 border-slate-200 rounded-2xl p-3.5 mb-3.5 shadow-sm animate-dopen-card">
+        <div class="flex justify-between items-center mb-2.5">
+          <span class="text-xs font-black text-slate-800">Volume Order</span>
+          <div class="flex gap-1 bg-slate-100 p-1 rounded-xl">
+            <button onclick="adminOrderPeriod='daily'; renderAdminHome();" class="px-2 py-1 rounded-lg text-[10px] font-extrabold ${adminOrderPeriod === 'daily' ? 'bg-dopen text-white' : 'text-slate-600'}">Harian</button>
+            <button onclick="adminOrderPeriod='weekly'; renderAdminHome();" class="px-2 py-1 rounded-lg text-[10px] font-extrabold ${adminOrderPeriod === 'weekly' ? 'bg-dopen text-white' : 'text-slate-600'}">Mingguan</button>
+            <button onclick="adminOrderPeriod='monthly'; renderAdminHome();" class="px-2 py-1 rounded-lg text-[10px] font-extrabold ${adminOrderPeriod === 'monthly' ? 'bg-dopen text-white' : 'text-slate-600'}">Bulanan</button>
+          </div>
+        </div>
+        <div class="grid grid-cols-3 gap-2 text-center">
+          <div class="bg-blue-50 border border-blue-200 rounded-xl p-2.5">
+            <div class="text-[10px] text-slate-500 font-bold">Total Order</div>
+            <div class="text-lg font-black text-dopen">${periodOrders.length}</div>
+          </div>
+          <div class="bg-emerald-50 border border-emerald-200 rounded-xl p-2.5">
+            <div class="text-[10px] text-slate-500 font-bold">Selesai</div>
+            <div class="text-lg font-black text-emerald-700">${periodOrders.filter(o => o.status === 'completed').length}</div>
+          </div>
+          <div class="bg-amber-50 border border-amber-200 rounded-xl p-2.5">
+            <div class="text-[10px] text-slate-500 font-bold">Tingkat Batal</div>
+            <div class="text-lg font-black text-amber-800">${cancelRatePct}%</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- SOROTAN: KOTA TRANSAKSI TERTINGGI & DRIVER PALING AKTIF -->
+      <div class="grid grid-cols-2 gap-2.5 mb-3.5 animate-dopen-card">
+        <div class="bg-blue-50/80 border-2 border-amber-300 rounded-2xl p-3">
+          <div class="text-[10px] font-extrabold text-amber-700 uppercase">Kota Tertinggi</div>
+          <div class="text-sm font-black text-dopen truncate mt-0.5">${topCity.name}</div>
+          <div class="text-[11px] font-bold text-slate-600">${topCity.txCount} transaksi</div>
+        </div>
+        <div class="bg-blue-50/80 border-2 border-amber-300 rounded-2xl p-3">
+          <div class="text-[10px] font-extrabold text-amber-700 uppercase">Driver Teraktif</div>
+          <div class="text-sm font-black text-dopen truncate mt-0.5">${topDriver ? topDriver.full_name : 'Belum ada'}</div>
+          <div class="text-[11px] font-bold text-slate-600">${topDriverTrips} trip selesai</div>
+        </div>
+      </div>
+
+      <!-- GRAFIK BATANG PENDAPATAN BERDASARKAN KOTA -->
+      <div class="bg-white border-2 border-slate-200 rounded-2xl p-3.5 mb-3.5 shadow-sm animate-dopen-card">
+        <div class="text-xs font-black text-slate-800 mb-2.5">Pendapatan Platform per Kota</div>
+        <div class="space-y-2.5">
+          ${cityStats.map(c => {
+            const widthPct = Math.max(6, Math.round((c.revenue / maxCityRev) * 100));
+            return `
+              <div>
+                <div class="flex justify-between text-[11px] font-bold mb-1">
+                  <span class="text-slate-700">${c.name} <span class="text-slate-400 font-normal">(${c.txCount} order)</span></span>
+                  <span class="text-dopen font-black">${moneyFmt(c.revenue)}</span>
+                </div>
+                <div class="w-full h-2.5 bg-slate-100 rounded-full overflow-hidden">
+                  <div class="h-full bg-gradient-to-r from-[#1264D8] to-[#F59E0B] rounded-full" style="width:${widthPct}%"></div>
+                </div>
+              </div>
+            `;
+          }).join('') || '<p class="text-xs text-slate-400 text-center py-2">Belum ada data kota.</p>'}
+        </div>
+      </div>
+
+      <!-- PERFORMA MASING-MASING CITY ADMIN -->
+      <div class="bg-white border-2 border-slate-200 rounded-2xl p-3.5 shadow-sm animate-dopen-card">
+        <div class="flex justify-between items-center mb-2">
+          <span class="text-xs font-black text-slate-800">Performa City Admin</span>
+          <button onclick="switchTab('profile')" class="text-[10px] font-extrabold text-dopen underline">+ Kelola RBAC</button>
+        </div>
+        <div class="space-y-2">
+          ${adminPerf.map(ap => `
+            <div class="p-2.5 bg-slate-50 border border-slate-200 rounded-xl flex justify-between items-center text-xs">
+              <div>
+                <div class="font-extrabold text-slate-800">${ap.name}</div>
+                <div class="text-[10px] text-amber-700 font-bold">${ap.city} • Aktif: ${ap.lastAct}</div>
+              </div>
+              <span class="px-2.5 py-1 rounded-lg bg-blue-100 text-dopen font-black text-[11px]">${ap.actions} Aksi</span>
+            </div>
+          `).join('') || '<p class="text-xs text-slate-400 text-center py-3">Belum ada akun City Admin. Angkat di tab Kota & RBAC.</p>'}
+        </div>
+      </div>
+    `;
+  } finally {
+    if (typeof setDopenLoading === 'function') setDopenLoading(false);
+  }
+}
+
+// =========================================================================
+// 2. TAB RIWAYAT, DAGANGAN UMKM, AUDIT ORDER & ADMIN ACTIVITY LOGS
+// =========================================================================
 async function exportOrdersAuditCSV() {
-  const { data: orders } = await window.sb.from('orders').select('*').order('created_at', { ascending: false });
-  if (!orders || orders.length === 0) return alert('Belum ada data transaksi.');
+  const st = window.DOPEN_STATE;
+  let query = window.sb.from('orders').select('*').order('created_at', { ascending: false });
+  if (isCityAdmin() && st.profile?.assigned_zone_id) query = query.eq('zone_id', st.profile.assigned_zone_id);
+  const { data: orders } = await query;
+  if (!orders || orders.length === 0) return showDopenToast('Belum ada data transaksi.', 'error');
+
   const headers = ['Kode_Order', 'Tanggal', 'Layanan', 'Asal', 'Singgah', 'Tujuan', 'Jarak_KM', 'Total_Bayar', 'Komisi_Dopen', 'Status', 'Alasan_Batal', 'Kompensasi_Driver'];
   const rows = orders.map(o => [
     o.order_code, new Date(o.created_at).toLocaleString('id-ID').replace(/,/g, ''), o.service_type,
@@ -14,6 +292,7 @@ async function exportOrdersAuditCSV() {
   link.setAttribute('href', encodeURI(csvContent));
   link.setAttribute('download', `Laporan_Audit_Dopen_${new Date().toISOString().slice(0,10)}.csv`);
   document.body.appendChild(link); link.click(); document.body.removeChild(link);
+  await logAdminActivity('EXPORT_CSV', 'Laporan Audit Order', `Ekspor ${orders.length} baris transaksi`);
 }
 
 function toggleCustomMaterialInput(val) {
@@ -40,19 +319,11 @@ async function renderHistoryTab() {
           <div class="space-y-2 bg-white p-2.5 rounded-xl border border-amber-300">
             <label class="block text-xs font-extrabold text-dopen">Jenis Material Bangunan:</label>
             <select id="materialTypeSelect" onchange="toggleCustomMaterialInput(this.value)" class="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg font-bold text-xs">
-              <option value="Kayu">Kayu</option>
-              <option value="Batu Sertu">Batu Sertu</option>
-              <option value="Batu Bata">Batu Bata</option>
-              <option value="Bata Ringan">Bata Ringan</option>
-              <option value="Batako">Batako</option>
-              <option value="Semen">Semen</option>
-              <option value="Pasir Halus">Pasir Halus</option>
-              <option value="Pasir Kasar">Pasir Kasar</option>
-              <option value="Lainnya">Lainnya (Ketik Manual)</option>
+              <option value="Kayu">Kayu</option><option value="Batu Sertu">Batu Sertu</option><option value="Batu Bata">Batu Bata</option>
+              <option value="Bata Ringan">Bata Ringan</option><option value="Batako">Batako</option><option value="Semen">Semen</option>
+              <option value="Pasir Halus">Pasir Halus</option><option value="Pasir Kasar">Pasir Kasar</option><option value="Lainnya">Lainnya (Ketik Manual)</option>
             </select>
-            <div id="customMaterialBox" class="hidden">
-              <input id="customMaterialInput" type="text" placeholder="Ketik jenis material lainnya..." class="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-xs" />
-            </div>
+            <div id="customMaterialBox" class="hidden"><input id="customMaterialInput" type="text" placeholder="Ketik jenis material lainnya..." class="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-xs" /></div>
             <label class="block text-xs font-extrabold text-slate-700 pt-1">Kesiapan Kendaraan Pengantar Toko:</label>
             <select id="hasFleetSelect" class="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg font-bold text-xs">
               <option value="true">Sudah Siap Kendaraan Toko (Langsung Antar)</option>
@@ -60,32 +331,18 @@ async function renderHistoryTab() {
             </select>
           </div>
         ` : ''}
-
-        <input id="prodNameInput" type="text" placeholder="${isBuildingShop ? 'Nama/Ukuran Material (cth: Semen Kupang 40kg, Pasir 1 Ret)' : 'Nama Barang / Produk...'}" class="w-full px-3.5 py-2.5 bg-white border border-slate-200 rounded-xl" />
+        <input id="prodNameInput" type="text" placeholder="${isBuildingShop ? 'Nama/Ukuran Material (cth: Semen Kupang 40kg)' : 'Nama Barang / Produk...'}" class="w-full px-3.5 py-2.5 bg-white border border-slate-200 rounded-xl text-xs" />
         <div class="grid grid-cols-2 gap-2">
-          <input id="prodPriceInput" type="number" placeholder="Harga (Rp)" class="w-full px-3.5 py-2.5 bg-white border border-slate-200 rounded-xl" />
-          <select id="prodUnitInput" class="w-full px-3.5 py-2.5 bg-white border border-slate-200 rounded-xl font-bold">
-            ${isBuildingShop ? `
-              <option value="sak">per Sak</option>
-              <option value="ret">per Ret / Truk</option>
-              <option value="kubik">per Kubik (m³)</option>
-              <option value="batang">per Batang / Lembar</option>
-              <option value="buah">per Buah / Biji</option>
-            ` : `
-              <option value="pcs">per Pcs / Potong</option>
-              <option value="ikat">per Ikat</option>
-              <option value="tumpuk">per Tumpuk</option>
-              <option value="kg">per Kg</option>
-              <option value="bungkus">per Bungkus</option>
-              <option value="porsi">per Porsi</option>
-            `}
+          <input id="prodPriceInput" type="number" placeholder="Harga (Rp)" class="w-full px-3.5 py-2.5 bg-white border border-slate-200 rounded-xl text-xs" />
+          <select id="prodUnitInput" class="w-full px-3.5 py-2.5 bg-white border border-slate-200 rounded-xl font-bold text-xs">
+            ${isBuildingShop ? `<option value="sak">per Sak</option><option value="ret">per Ret / Truk</option><option value="kubik">per Kubik (m³)</option><option value="batang">per Batang</option><option value="buah">per Buah</option>` : `<option value="pcs">per Pcs</option><option value="ikat">per Ikat</option><option value="tumpuk">per Tumpuk</option><option value="kg">per Kg</option><option value="bungkus">per Bungkus</option><option value="porsi">per Porsi</option>`}
           </select>
         </div>
         <label class="block border-2 border-dashed border-amber-400 bg-white rounded-xl p-3 text-center cursor-pointer">
           ${DOPEN_ICONS.camera} <span id="photoLabel" class="text-xs font-bold text-slate-700">Pilih Foto Produk</span>
           <input id="prodPhotoInput" type="file" accept="image/*" onchange="document.getElementById('photoLabel').innerText = this.files[0]?.name || 'Foto dipilih'" class="hidden" />
         </label>
-        <button id="btnAddProd" onclick="addMerchantProduct('${shop.id}', ${isBuildingShop})" class="w-full bg-dopen text-white font-extrabold py-3 rounded-xl border border-amber-400">+ Tampilkan di Etalase</button>
+        <button id="btnAddProd" onclick="addMerchantProduct('${shop.id}', ${isBuildingShop})" class="w-full bg-dopen text-white font-extrabold py-3 rounded-xl border border-amber-400 text-xs">+ Tampilkan di Etalase</button>
       </div>
       <div class="space-y-2">
         ${(products || []).map(p => `
@@ -93,12 +350,10 @@ async function renderHistoryTab() {
             ${p.image_url ? `<img src="${p.image_url}" class="w-14 h-14 rounded-xl object-cover border shrink-0" />` : `<div class="w-14 h-14 rounded-xl bg-slate-100 flex items-center justify-center text-dopen shrink-0">${DOPEN_ICONS.umkm3d}</div>`}
             <div class="flex-1 min-w-0">
               <div class="font-bold text-slate-800 truncate">${p.name} ${p.material_type ? `(${p.material_type})` : ''}</div>
-              <div class="text-dopen font-extrabold">Rp ${Number(p.price).toLocaleString('id-ID')} / ${p.unit || 'pcs'}</div>
+              <div class="text-dopen font-extrabold">${moneyFmt(p.price)} / ${p.unit || 'pcs'}</div>
               ${p.material_type ? `<div class="text-[10px] font-bold ${p.has_delivery_fleet ? 'text-emerald-700' : 'text-amber-700'}">${p.has_delivery_fleet ? '✓ Armada Toko Siap' : '⚠ Butuh Pick Up / Dump Truck'}</div>` : ''}
             </div>
-            <button onclick="toggleProductStock('${p.id}', ${p.is_available})" class="px-2.5 py-1.5 rounded-xl text-xs font-extrabold ${p.is_available ? 'bg-blue-50 text-dopen border border-amber-400' : 'bg-slate-200 text-slate-600'}">
-              ${p.is_available ? 'STOK ADA' : 'HABIS'}
-            </button>
+            <button onclick="toggleProductStock('${p.id}', ${p.is_available})" class="px-2.5 py-1.5 rounded-xl text-xs font-extrabold ${p.is_available ? 'bg-blue-50 text-dopen border border-amber-400' : 'bg-slate-200 text-slate-600'}">${p.is_available ? 'STOK ADA' : 'HABIS'}</button>
             <button onclick="deleteMerchantProduct('${p.id}')" class="text-slate-400 font-bold text-lg px-1">×</button>
           </div>
         `).join('')}
@@ -107,6 +362,62 @@ async function renderHistoryTab() {
     return;
   }
 
+  // TAMPILAN ADMIN (SUPER ADMIN & CITY ADMIN): AUDIT ORDER + ACTIVITY LOGS
+  if (isAnyAdmin()) {
+    let ordQuery = window.sb.from('orders').select('*').order('created_at', { ascending: false }).limit(40);
+    if (isCityAdmin() && st.profile?.assigned_zone_id) ordQuery = ordQuery.eq('zone_id', st.profile.assigned_zone_id);
+
+    let logQuery = window.sb.from('admin_logs').select('*, admin:profiles!admin_id(full_name, role)').order('created_at', { ascending: false }).limit(50);
+    if (isCityAdmin()) logQuery = logQuery.eq('admin_id', st.user.id);
+
+    const [{ data: orders }, { data: logs }] = await Promise.all([ordQuery, logQuery]);
+
+    panel.innerHTML = `
+      ${renderEmbeddedUserStrip()}
+      <div class="flex justify-between items-center mb-3">
+        <div class="flex gap-1.5 bg-slate-100 p-1 rounded-xl">
+          <button onclick="adminAuditSubTab='orders'; renderHistoryTab();" class="px-3 py-1.5 rounded-lg text-xs font-extrabold ${adminAuditSubTab === 'orders' ? 'bg-dopen text-white' : 'text-slate-600'}">Audit Order</button>
+          <button onclick="adminAuditSubTab='logs'; renderHistoryTab();" class="px-3 py-1.5 rounded-lg text-xs font-extrabold ${adminAuditSubTab === 'logs' ? 'bg-dopen text-white' : 'text-slate-600'}">Activity Log</button>
+        </div>
+        <button onclick="exportOrdersAuditCSV()" class="bg-dopen text-white text-[11px] font-extrabold px-3 py-2 rounded-xl border border-amber-400">Ekspor CSV</button>
+      </div>
+
+      ${adminAuditSubTab === 'orders' ? `
+        <div class="space-y-2.5 animate-dopen-card">
+          ${(orders || []).map(o => `
+            <div class="p-3.5 bg-white border border-slate-200 rounded-2xl text-xs">
+              <div class="flex justify-between font-extrabold mb-1">
+                <span class="text-dopen">${o.order_code} • ${o.service_type}</span>
+                <span class="uppercase px-2 py-0.5 rounded-lg bg-slate-100 text-[10px]">${o.status}</span>
+              </div>
+              <p class="text-slate-600">${o.pickup_address} → ${o.dropoff_address}</p>
+              ${o.cancel_reason ? `<p class="text-amber-800 bg-amber-50 p-1.5 rounded-lg mt-1 font-semibold">Batal: ${o.cancel_reason}</p>` : ''}
+              <div class="flex justify-between items-center mt-1.5 pt-1.5 border-t border-slate-100">
+                <span class="font-black text-slate-900">${moneyFmt(o.final_fare)}</span>
+                <span class="text-emerald-700 font-bold">Komisi: ${moneyFmt(o.platform_fee)}</span>
+              </div>
+            </div>
+          `).join('') || '<p class="text-xs text-slate-400 text-center py-6">Belum ada transaksi.</p>'}
+        </div>
+      ` : `
+        <div class="space-y-2 animate-dopen-card">
+          ${(logs || []).map(l => `
+            <div class="p-3 bg-blue-50/50 border border-blue-200 rounded-2xl text-xs">
+              <div class="flex justify-between items-center mb-0.5">
+                <span class="font-black text-dopen">${l.action_type}</span>
+                <span class="text-[10px] text-slate-400 font-semibold">${new Date(l.created_at).toLocaleString('id-ID')}</span>
+              </div>
+              <div class="font-bold text-slate-800">${l.admin?.full_name || 'Admin'} <span class="text-[10px] text-amber-700">(${l.target_info || '-'})</span></div>
+              <p class="text-[11px] text-slate-600 mt-0.5">${l.details || ''}</p>
+            </div>
+          `).join('') || '<p class="text-xs text-slate-400 text-center py-6">Belum ada catatan aktivitas admin.</p>'}
+        </div>
+      `}
+    `;
+    return;
+  }
+
+  // CUSTOMER & DRIVER HISTORY
   let query = window.sb.from('orders').select('*').order('created_at', { ascending: false }).limit(25);
   if (st.profile.role === 'customer') query = query.eq('customer_id', st.user.id);
   if (st.profile.role === 'driver') query = query.eq('driver_id', st.user.id);
@@ -114,26 +425,22 @@ async function renderHistoryTab() {
 
   panel.innerHTML = `
     ${renderEmbeddedUserStrip()}
-    <div class="flex justify-between items-center mb-3">
-      <h3 class="font-extrabold text-base text-slate-800">${st.profile.role === 'admin' ? 'Audit & Semua Order' : 'Riwayat Aktivitas'}</h3>
-      ${st.profile.role === 'admin' ? `<button onclick="exportOrdersAuditCSV()" class="bg-dopen text-white text-xs font-extrabold px-3 py-2 rounded-xl border border-amber-400">Ekspor CSV</button>` : ''}
-    </div>
+    <h3 class="font-extrabold text-base text-slate-800 mb-3">Riwayat Aktivitas</h3>
     <div class="space-y-2.5">
       ${(orders || []).map(o => `
         <div class="p-3.5 bg-white border border-slate-200 rounded-2xl text-sm">
-          <div class="flex justify-between font-extrabold mb-1">
-            <span class="text-dopen">${o.order_code}</span>
-            <span class="uppercase px-2.5 py-0.5 rounded-lg bg-slate-100 text-xs">${o.status}</span>
-          </div>
+          <div class="flex justify-between font-extrabold mb-1"><span class="text-dopen">${o.order_code}</span><span class="uppercase px-2.5 py-0.5 rounded-lg bg-slate-100 text-xs">${o.status}</span></div>
           <p class="text-xs text-slate-600">${o.pickup_address} → ${o.dropoff_address}</p>
-          ${o.cancel_reason ? `<p class="text-xs text-amber-800 bg-amber-50 p-1.5 rounded-lg mt-1 font-semibold">Batal: ${o.cancel_reason} ${Number(o.cancel_compensation) > 0 ? `(Kompensasi: Rp ${Number(o.cancel_compensation).toLocaleString('id-ID')})` : ''}</p>` : ''}
-          <p class="font-black text-slate-800 mt-1">Rp ${Number(o.final_fare).toLocaleString('id-ID')}</p>
+          <p class="font-black text-slate-800 mt-1">${moneyFmt(o.final_fare)}</p>
         </div>
       `).join('') || '<p class="text-sm text-slate-400 text-center py-6">Belum ada transaksi.</p>'}
     </div>
   `;
 }
 
+// =========================================================================
+// 3. TAB APPROVAL SYSTEM (SUPER ADMIN) & MITRA + USULAN (CITY ADMIN)
+// =========================================================================
 async function renderWalletOrPromoTab() {
   const st = window.DOPEN_STATE;
   const panel = document.getElementById('rolePanel');
@@ -142,16 +449,21 @@ async function renderWalletOrPromoTab() {
     const { data: promos } = await window.sb.from('promos').select('*').eq('is_active', true);
     panel.innerHTML = `
       ${renderEmbeddedUserStrip()}
-      <h3 class="font-extrabold text-base text-slate-800 mb-3">Voucher Promo</h3>
+      <h3 class="font-extrabold text-base text-slate-800 mb-3">Voucher Promo Aktif</h3>
       <div class="space-y-2.5">
-        ${(promos || []).map(p => `<div class="p-3.5 bg-blue-50 border-2 border-amber-400 rounded-2xl"><div class="font-black text-dopen text-base">${p.code}</div><p class="text-xs text-slate-600 mt-0.5">${p.description}</p></div>`).join('')}
+        ${(promos || []).map(p => `<div class="p-3.5 bg-blue-50 border-2 border-amber-400 rounded-2xl"><div class="font-black text-dopen text-base">${p.code}</div><p class="text-xs text-slate-600 mt-0.5">${p.description}</p></div>`).join('') || '<p class="text-xs text-slate-400 text-center py-6">Belum ada promo aktif.</p>'}
       </div>
     `;
-  } else if (st.profile.role === 'merchant') {
-    renderMerchantOrders();
-  } else if (st.profile.role === 'driver') {
-    const { data: txs } = await window.sb.from('wallet_transactions').select('*').eq('user_id', st.user.id).order('created_at', { ascending: false }).limit(15);
-    const { data: myReqs } = await window.sb.from('withdrawals').select('*').eq('driver_id', st.user.id).eq('status', 'pending');
+    return;
+  }
+
+  if (st.profile.role === 'merchant') return renderMerchantOrders();
+
+  if (st.profile.role === 'driver') {
+    const [{ data: txs }, { data: myReqs }] = await Promise.all([
+      window.sb.from('wallet_transactions').select('*').eq('user_id', st.user.id).order('created_at', { ascending: false }).limit(15),
+      window.sb.from('withdrawals').select('*').eq('driver_id', st.user.id).eq('status', 'pending')
+    ]);
 
     panel.innerHTML = `
       ${renderEmbeddedUserStrip()}
@@ -162,7 +474,7 @@ async function renderWalletOrPromoTab() {
           <button type="button" onclick="document.getElementById('topupAmount').value=50000" class="py-1.5 bg-white border border-amber-300 rounded-xl font-extrabold text-xs text-dopen">Rp 50rb</button>
           <button type="button" onclick="document.getElementById('topupAmount').value=100000" class="py-1.5 bg-white border border-amber-300 rounded-xl font-extrabold text-xs text-dopen">Rp 100rb</button>
         </div>
-        <input id="topupAmount" type="number" placeholder="Nominal top-up (min. Rp 20.000)" class="w-full px-3.5 py-2.5 bg-white border border-slate-200 rounded-xl" />
+        <input id="topupAmount" type="number" placeholder="Nominal top-up (min. Rp 20.000)" class="w-full px-3.5 py-2.5 bg-white border border-slate-200 rounded-xl text-xs" />
         <select id="topupMethod" class="w-full px-3.5 py-2.5 bg-white border border-slate-200 rounded-xl font-bold text-xs">
           <option value="Setor Tunai di Posko Dopen">Setor Tunai di Posko Dopen</option>
           <option value="Transfer Bank / QRIS Dopen">Transfer Bank / QRIS Dopen</option>
@@ -171,82 +483,215 @@ async function renderWalletOrPromoTab() {
           ${DOPEN_ICONS.camera} <span id="topupProofLabel">Foto Bukti Setor / Transfer</span>
           <input id="topupProofInput" type="file" accept="image/*" onchange="document.getElementById('topupProofLabel').innerText = this.files[0]?.name || 'Bukti dipilih'" class="hidden" />
         </label>
-        <button onclick="requestDriverTopup()" class="w-full bg-dopen text-white font-extrabold py-3 rounded-xl border border-amber-400 shadow">Ajukan Top-Up Deposit</button>
+        <button onclick="requestDriverTopup()" class="w-full bg-dopen text-white font-extrabold py-3 rounded-xl border border-amber-400 shadow text-xs">Ajukan Top-Up Deposit</button>
       </div>
-
-      ${(myReqs && myReqs.length > 0) ? `
-        <div class="bg-amber-50 border border-amber-300 rounded-2xl p-3 mb-3 text-xs space-y-1">
-          <div class="font-extrabold text-amber-800">Menunggu Verifikasi Admin (${myReqs.length}):</div>
-          ${myReqs.map(r => `<div>• ${r.request_type === 'topup' ? 'Top-Up' : 'Tarik Saldo'} <strong>Rp ${Number(r.amount).toLocaleString('id-ID')}</strong> (${r.bank_info})</div>`).join('')}
-        </div>
-      ` : ''}
-
+      ${(myReqs && myReqs.length > 0) ? `<div class="bg-amber-50 border border-amber-300 rounded-2xl p-3 mb-3 text-xs space-y-1"><div class="font-extrabold text-amber-800">Menunggu Verifikasi (${myReqs.length}):</div>${myReqs.map(r => `<div>• ${r.request_type === 'topup' ? 'Top-Up' : 'Tarik Saldo'} <strong>${moneyFmt(r.amount)}</strong></div>`).join('')}</div>` : ''}
       <div class="bg-slate-50 border border-slate-200 rounded-2xl p-3.5 mb-4 space-y-2.5 text-sm">
         <div class="font-extrabold text-slate-800">Tarik Saldo ke Rekening / E-Wallet</div>
-        <input id="wdAmount" type="number" placeholder="Nominal tarik (min. Rp 20.000)" class="w-full px-3.5 py-2.5 bg-white border border-slate-200 rounded-xl" />
-        <input id="wdBank" type="text" placeholder="Bank / E-Wallet & No. Rek" class="w-full px-3.5 py-2.5 bg-white border border-slate-200 rounded-xl" />
-        <button onclick="requestDriverWithdraw()" class="w-full bg-slate-800 text-white font-extrabold py-3 rounded-xl">Ajukan Penarikan</button>
+        <input id="wdAmount" type="number" placeholder="Nominal tarik (min. Rp 20.000)" class="w-full px-3.5 py-2.5 bg-white border border-slate-200 rounded-xl text-xs" />
+        <input id="wdBank" type="text" placeholder="Bank / E-Wallet & No. Rek" class="w-full px-3.5 py-2.5 bg-white border border-slate-200 rounded-xl text-xs" />
+        <button onclick="requestDriverWithdraw()" class="w-full bg-slate-800 text-white font-extrabold py-3 rounded-xl text-xs">Ajukan Penarikan</button>
       </div>
-
-      <div class="space-y-2">
-        ${(txs || []).map(t => `<div class="p-3 border rounded-xl flex justify-between text-xs"><span>${t.notes || t.type}</span><strong class="text-dopen">${Number(t.amount) >= 0 ? '+' : ''}Rp ${Number(t.amount).toLocaleString('id-ID')}</strong></div>`).join('')}
-      </div>
+      <div class="space-y-2">${(txs || []).map(t => `<div class="p-3 border rounded-xl flex justify-between text-xs"><span>${t.notes || t.type}</span><strong class="text-dopen">${Number(t.amount) >= 0 ? '+' : ''}${moneyFmt(t.amount)}</strong></div>`).join('')}</div>
     `;
-  } else {
-    const { data: drivers } = await window.sb.from('profiles').select('*').eq('role', 'driver');
-    const { data: pendingReqs } = await window.sb.from('withdrawals').select('*, driver:profiles!driver_id(full_name, wallet_balance)').eq('status', 'pending').order('created_at', { ascending: false });
+    return;
+  }
 
-    panel.innerHTML = `
-      ${renderEmbeddedUserStrip()}
-      <h3 class="font-extrabold text-base text-dopen mb-2">Antrean Verifikasi Saldo (${(pendingReqs || []).length})</h3>
-      <div class="space-y-2.5 mb-5">
-        ${(pendingReqs || []).map(r => {
-          const isTopup = r.request_type === 'topup';
-          return `
-            <div class="p-3.5 bg-blue-50 border-2 border-amber-400 rounded-2xl text-xs space-y-2">
-              <div class="flex justify-between font-extrabold">
-                <span class="text-dopen">${isTopup ? 'SETOR DEPOSIT' : 'TARIK SALDO'} • ${r.driver?.full_name}</span>
-                <span class="text-sm text-slate-900">Rp ${Number(r.amount).toLocaleString('id-ID')}</span>
-              </div>
-              <div class="text-slate-600">Keterangan: <strong>${r.bank_info}</strong></div>
-              ${r.proof_url ? `<img src="${r.proof_url}" class="w-full max-h-40 object-cover rounded-xl border border-slate-300" />` : ''}
-              <div class="grid grid-cols-2 gap-2 pt-1">
-                <button onclick="rejectWalletRequest('${r.id}')" class="bg-slate-200 text-slate-700 font-bold py-2.5 rounded-xl">Tolak Pengajuan</button>
-                <button onclick="approveWalletRequest('${r.id}', '${r.driver_id}', ${r.amount}, ${r.driver?.wallet_balance || 0}, '${r.request_type || 'withdraw'}')" class="bg-dopen text-white font-extrabold py-2.5 rounded-xl border border-amber-400">Setujui Sesuai Nominal</button>
-              </div>
-            </div>
-          `;
-        }).join('') || '<p class="text-xs text-slate-400 text-center py-4 bg-slate-50 rounded-2xl">Tidak ada pengajuan saldo tertunda.</p>'}
-      </div>
+  // ---------------- ADMIN (SUPER ADMIN & CITY ADMIN) ----------------
+  const isSuper = isSuperAdmin();
+  const [
+    { data: drivers },
+    { data: pendingReqs },
+    { data: approvals },
+    { data: shops }
+  ] = await Promise.all([
+    window.sb.from('profiles').select('*').eq('role', 'driver'),
+    window.sb.from('withdrawals').select('*, driver:profiles!driver_id(full_name, wallet_balance)').eq('status', 'pending').order('created_at', { ascending: false }),
+    window.sb.from('approval_requests').select('*, requester:profiles!requester_id(full_name), zone:service_zones!zone_id(zone_name)').order('created_at', { ascending: false }).limit(30),
+    window.sb.from('merchants').select('id, shop_name, zone_id, is_featured_ad').eq('is_open', true)
+  ]);
 
-      <h3 class="font-extrabold text-base text-dopen mb-3">Status Dopen Kit Mitra (${(drivers || []).length})</h3>
-      <div class="space-y-2.5 mb-4">
-        ${(drivers || []).map(d => {
-          const tier = getDriverTierBadge(d.total_trips, d.avg_rating);
-          return `
-            <div class="p-3.5 border-2 border-slate-200 rounded-2xl text-sm space-y-2">
+  const pendingApprovals = (approvals || []).filter(a => a.status === 'pending');
+  const myCityShops = isSuper ? (shops || []) : (shops || []).filter(s => s.zone_id === st.profile?.assigned_zone_id);
+
+  panel.innerHTML = `
+    ${renderEmbeddedUserStrip()}
+
+    <!-- 1. SECURE APPROVAL SYSTEM -->
+    ${isSuper ? `
+      <div class="mb-5 animate-dopen-card">
+        <h3 class="font-black text-sm text-dopen mb-2">Persetujuan Perubahan Penting (${pendingApprovals.length})</h3>
+        <div class="space-y-2.5">
+          ${pendingApprovals.map(a => `
+            <div class="p-3.5 bg-amber-50/90 border-2 border-amber-400 rounded-2xl text-xs space-y-2 shadow-sm">
               <div class="flex justify-between items-start">
                 <div>
-                  <strong>${d.full_name}</strong> <span class="text-xs text-dopen font-bold">(${tier.tierName})</span>
-                  <div class="text-xs text-slate-500">HP: ${d.phone || '-'} • Saldo: <strong>Rp ${Number(d.wallet_balance).toLocaleString('id-ID')}</strong></div>
+                  <span class="px-2 py-0.5 rounded bg-dopen text-white text-[9px] font-black uppercase">${a.request_type.replace('_', ' ')}</span>
+                  <div class="font-extrabold text-sm text-slate-900 mt-1">${a.title}</div>
+                  <div class="text-[10px] text-slate-600">Usulan: <strong>${a.requester?.full_name || 'Admin Kota'}</strong> (${a.zone?.zone_name || 'Global'})</div>
                 </div>
-                <span class="px-2.5 py-1 rounded-lg text-[10px] font-extrabold ${d.dopen_kit_issued ? 'bg-blue-50 text-dopen border border-amber-400' : 'bg-slate-200 text-slate-600'}">
-                  ${d.dopen_kit_issued ? 'KIT AKTIF' : 'BELUM KIT'}
-                </span>
               </div>
-              <button onclick="toggleDopenKit('${d.id}', ${d.dopen_kit_issued})" class="w-full bg-slate-100 hover:bg-slate-200 text-slate-800 py-2 rounded-xl font-bold text-xs">
-                ${d.dopen_kit_issued ? 'Nonaktifkan Dopen Kit' : 'Aktifkan Dopen Kit'}
-              </button>
+              <div class="bg-white/90 p-2 rounded-xl border border-amber-200 text-[11px] text-slate-700 font-semibold">
+                ${a.request_type === 'promo_new' ? `Kode: <strong>${a.payload?.code}</strong> • Diskon: ${a.payload?.discount_value}% (Maks ${moneyFmt(a.payload?.max_discount)})` :
+                  a.request_type === 'umkm_ad' ? `Sorot Iklan Beranda untuk Toko: <strong>${a.payload?.shop_name}</strong>` :
+                  `Usul Tarif Baru: Motor ${moneyFmt(a.payload?.base_fare_bike)} + ${moneyFmt(a.payload?.per_km_bike)}/km`}
+              </div>
+              <div class="grid grid-cols-2 gap-2">
+                <button onclick="processApprovalRequest('${a.id}', 'rejected')" class="bg-slate-200 text-slate-800 font-bold py-2 rounded-xl">Tolak</button>
+                <button onclick="processApprovalRequest('${a.id}', 'approved')" class="bg-dopen text-white font-extrabold py-2 rounded-xl border border-amber-400">Setujui & Aktifkan</button>
+              </div>
             </div>
-          `;
-        }).join('')}
+          `).join('') || '<p class="text-xs text-slate-400 text-center py-3 bg-slate-50 rounded-2xl">Semua pengajuan cabang sudah ditinjau.</p>'}
+        </div>
       </div>
-    `;
-  }
+    ` : `
+      <!-- FORM PENGAJUAN CITY ADMIN KE SUPER ADMIN -->
+      <div class="bg-blue-50/80 border-2 border-amber-400 rounded-2xl p-3.5 mb-5 space-y-2.5 text-xs animate-dopen-card">
+        <div class="font-black text-dopen text-sm">Ajukan Persetujuan ke Super Admin</div>
+        <select id="cityReqType" onchange="toggleCityReqFields(this.value)" class="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl font-bold">
+          <option value="promo_new">Usul Kode Promo / Voucher Lokal</option>
+          <option value="umkm_ad">Usul Slot Iklan Beranda UMKM</option>
+        </select>
+        <div id="cityReqPromoBox" class="space-y-2">
+          <input id="reqPromoCode" type="text" placeholder="Kode Promo (cth: KUPANGHEMAT)" class="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl uppercase font-bold" />
+          <div class="grid grid-cols-2 gap-2">
+            <input id="reqPromoPct" type="number" placeholder="Diskon (%)" class="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl" />
+            <input id="reqPromoMax" type="number" placeholder="Maks Potongan (Rp)" class="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl" />
+          </div>
+          <input id="reqPromoDesc" type="text" placeholder="Deskripsi singkat promo..." class="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl" />
+        </div>
+        <div id="cityReqAdBox" class="hidden space-y-2">
+          <select id="reqAdShopId" class="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl font-bold">
+            ${myCityShops.map(s => `<option value="${s.id}">${s.shop_name}</option>`).join('') || '<option value="">Belum ada toko UMKM di kota ini</option>'}
+          </select>
+        </div>
+        <button onclick="submitCityApprovalRequest()" class="w-full bg-dopen text-white font-extrabold py-2.5 rounded-xl border border-amber-400 shadow">Kirim Usulan ke Pusat</button>
+      </div>
+    `}
+
+    <!-- 2. ANTREAN VERIFIKASI SALDO -->
+    <h3 class="font-black text-sm text-dopen mb-2">Antrean Verifikasi Saldo (${(pendingReqs || []).length})</h3>
+    <div class="space-y-2.5 mb-5">
+      ${(pendingReqs || []).map(r => {
+        const isTopup = r.request_type === 'topup';
+        return `
+          <div class="p-3.5 bg-blue-50 border-2 border-amber-400 rounded-2xl text-xs space-y-2">
+            <div class="flex justify-between font-extrabold">
+              <span class="text-dopen">${isTopup ? 'SETOR DEPOSIT' : 'TARIK SALDO'} • ${r.driver?.full_name}</span>
+              <span class="text-sm text-slate-900">${moneyFmt(r.amount)}</span>
+            </div>
+            <div class="text-slate-600">Keterangan: <strong>${r.bank_info}</strong></div>
+            ${r.proof_url ? `<img src="${r.proof_url}" class="w-full max-h-40 object-cover rounded-xl border border-slate-300" />` : ''}
+            <div class="grid grid-cols-2 gap-2 pt-1">
+              <button onclick="rejectWalletRequest('${r.id}')" class="bg-slate-200 text-slate-700 font-bold py-2.5 rounded-xl">Tolak</button>
+              <button onclick="approveWalletRequest('${r.id}', '${r.driver_id}', ${r.amount}, ${r.driver?.wallet_balance || 0}, '${r.request_type || 'withdraw'}')" class="bg-dopen text-white font-extrabold py-2.5 rounded-xl border border-amber-400">Setujui</button>
+            </div>
+          </div>
+        `;
+      }).join('') || '<p class="text-xs text-slate-400 text-center py-3 bg-slate-50 rounded-2xl">Tidak ada pengajuan saldo tertunda.</p>'}
+    </div>
+
+    <!-- 3. STATUS DOPEN KIT MITRA DRIVER -->
+    <h3 class="font-black text-sm text-dopen mb-2">Status Dopen Kit Mitra (${(drivers || []).length})</h3>
+    <div class="space-y-2 mb-4">
+      ${(drivers || []).map(d => {
+        const tier = getDriverTierBadge(d.total_trips, d.avg_rating);
+        return `
+          <div class="p-3 border-2 border-slate-200 rounded-2xl text-xs space-y-2">
+            <div class="flex justify-between items-start">
+              <div>
+                <strong class="text-sm">${d.full_name}</strong> <span class="text-[10px] text-dopen font-bold">(${tier.tierName})</span>
+                <div class="text-slate-500">HP: ${d.phone || '-'} • Saldo: <strong>${moneyFmt(d.wallet_balance)}</strong></div>
+              </div>
+              <span class="px-2 py-1 rounded-lg text-[10px] font-extrabold ${d.dopen_kit_issued ? 'bg-blue-50 text-dopen border border-amber-400' : 'bg-slate-200 text-slate-600'}">${d.dopen_kit_issued ? 'KIT AKTIF' : 'BELUM KIT'}</span>
+            </div>
+            <button onclick="toggleDopenKit('${d.id}', ${d.dopen_kit_issued}, '${(d.full_name || '').replace(/'/g, '')}')" class="w-full bg-slate-100 hover:bg-slate-200 text-slate-800 py-2 rounded-xl font-bold text-xs">
+              ${d.dopen_kit_issued ? 'Nonaktifkan Dopen Kit' : 'Aktifkan Dopen Kit'}
+            </button>
+          </div>
+        `;
+      }).join('')}
+    </div>
+  `;
 }
 
-async function toggleDopenKit(id, current) {
+function toggleCityReqFields(val) {
+  document.getElementById('cityReqPromoBox')?.classList.toggle('hidden', val !== 'promo_new');
+  document.getElementById('cityReqAdBox')?.classList.toggle('hidden', val !== 'umkm_ad');
+}
+
+async function submitCityApprovalRequest() {
+  const st = window.DOPEN_STATE;
+  const reqType = document.getElementById('cityReqType').value;
+  let title = '', payload = {};
+
+  if (reqType === 'promo_new') {
+    const code = document.getElementById('reqPromoCode').value.trim().toUpperCase();
+    const pct = Number(document.getElementById('reqPromoPct').value) || 0;
+    const maxDisc = Number(document.getElementById('reqPromoMax').value) || 5000;
+    const desc = document.getElementById('reqPromoDesc').value.trim() || `Diskon ${pct}% kode ${code}`;
+    if (!code || pct <= 0) return showDopenToast('Isi kode promo & persentase diskon!', 'error');
+    title = `Promo Baru: ${code} (${pct}%)`;
+    payload = { code, discount_type: 'percent', discount_value: pct, max_discount: maxDisc, description: desc };
+  } else {
+    const sel = document.getElementById('reqAdShopId');
+    if (!sel || !sel.value) return showDopenToast('Pilih mitra UMKM terlebih dahulu!', 'error');
+    const shopName = sel.options[sel.selectedIndex].text;
+    title = `Iklan Beranda UMKM: ${shopName}`;
+    payload = { merchant_id: sel.value, shop_name: shopName };
+  }
+
+  const { error } = await window.sb.from('approval_requests').insert([{
+    requester_id: st.user.id,
+    zone_id: st.profile?.assigned_zone_id || st.activeZone?.id,
+    request_type: reqType,
+    title,
+    payload,
+    status: 'pending'
+  }]);
+
+  if (error) return showDopenAlert('Gagal Mengajukan', error.message);
+  await logAdminActivity('SUBMIT_APPROVAL', title, `Pengajuan ${reqType} dikirim ke Super Admin`);
+  showDopenToast('Usulan berhasil dikirim ke Super Admin!');
+  renderWalletOrPromoTab();
+}
+
+async function processApprovalRequest(reqId, decision) {
+  const st = window.DOPEN_STATE;
+  const { data: req } = await window.sb.from('approval_requests').select('*').eq('id', reqId).single();
+  if (!req) return;
+
+  if (decision === 'approved') {
+    if (req.request_type === 'promo_new' && req.payload?.code) {
+      await window.sb.from('promos').insert([{
+        code: req.payload.code,
+        description: req.payload.description || req.title,
+        discount_type: req.payload.discount_type || 'percent',
+        discount_value: Number(req.payload.discount_value) || 10,
+        max_discount: Number(req.payload.max_discount) || 5000,
+        zone_id: req.zone_id,
+        is_active: true
+      }]);
+    } else if (req.request_type === 'umkm_ad' && req.payload?.merchant_id) {
+      await window.sb.from('merchants').update({ is_featured_ad: true }).eq('id', req.payload.merchant_id);
+    }
+  }
+
+  await window.sb.from('approval_requests').update({
+    status: decision,
+    reviewed_by: st.user.id,
+    reviewed_at: new Date().toISOString()
+  }).eq('id', reqId);
+
+  await logAdminActivity(decision === 'approved' ? 'APPROVE_REQUEST' : 'REJECT_REQUEST', req.title, `Status: ${decision}`, req.zone_id);
+  showDopenToast(decision === 'approved' ? 'Usulan disetujui & langsung aktif!' : 'Usulan ditolak.');
+  renderWalletOrPromoTab();
+}
+
+async function toggleDopenKit(id, current, driverName = 'Driver') {
   await window.sb.from('profiles').update({ dopen_kit_issued: !current, is_verified: !current }).eq('id', id);
+  await logAdminActivity('TOGGLE_DOPEN_KIT', driverName, !current ? 'Aktivasi Dopen Kit' : 'Nonaktifkan Dopen Kit');
+  showDopenToast(!current ? `Dopen Kit ${driverName} diaktifkan!` : `Dopen Kit ${driverName} dinonaktifkan.`);
   renderWalletOrPromoTab();
 }
 
@@ -259,17 +704,23 @@ async function approveWalletRequest(reqId, driverId, amount, currentBal, reqType
     user_id: driverId, type: isTopup ? 'topup' : 'withdrawal', amount: isTopup ? Number(amount) : -Number(amount),
     balance_after: newBal, notes: isTopup ? `Top-Up Disetujui (Ref: ${reqId.slice(0, 6)})` : `Pencairan Disetujui (Ref: ${reqId.slice(0, 6)})`
   }]);
-  alert(isTopup ? 'Saldo deposit mitra berhasil ditambahkan!' : 'Penarikan saldo disetujui!');
+  await logAdminActivity(isTopup ? 'APPROVE_TOPUP' : 'APPROVE_WITHDRAW', `Ref ${reqId.slice(0, 6)}`, `Nominal ${moneyFmt(amount)}`);
+  showDopenToast(isTopup ? 'Saldo deposit berhasil ditambahkan!' : 'Penarikan saldo disetujui!');
   renderWalletOrPromoTab();
 }
 
 async function rejectWalletRequest(reqId) {
-  if (!confirm('Tolak pengajuan saldo ini?')) return;
+  const ok = await showDopenConfirm('Tolak Pengajuan Saldo?', 'Pengajuan ini akan ditandai ditolak dan saldo mitra tidak berubah.', 'Ya, Tolak', 'Batal');
+  if (!ok) return;
   await window.sb.from('withdrawals').update({ status: 'rejected', processed_at: new Date().toISOString() }).eq('id', reqId);
-  alert('Pengajuan ditolak.');
+  await logAdminActivity('REJECT_WALLET_REQ', `Ref ${reqId.slice(0, 6)}`, 'Pengajuan saldo ditolak');
+  showDopenToast('Pengajuan ditolak.');
   renderWalletOrPromoTab();
 }
 
+// =========================================================================
+// 4. TAB IDENTITAS, MULTI-CITY CONFIG & RBAC (SUPER ADMIN)
+// =========================================================================
 async function renderProfileTab() {
   const st = window.DOPEN_STATE;
   const p = st.profile;
@@ -287,15 +738,15 @@ async function renderProfileTab() {
         </label>
       </div>
       <div class="space-y-2">
-        <input id="profNameInput" type="text" value="${p.full_name || ''}" placeholder="Nama Lengkap" class="w-full px-3.5 py-2.5 bg-white border border-slate-200 rounded-xl font-semibold" />
-        <input id="profPhoneInput" type="tel" value="${p.phone || ''}" placeholder="Nomor WhatsApp Aktif" class="w-full px-3.5 py-2.5 bg-white border border-slate-200 rounded-xl font-semibold" />
-        <input id="emergencyContactInput" type="tel" value="${p.emergency_contact || ''}" placeholder="No. WA Kontak Darurat Keluarga" class="w-full px-3.5 py-2.5 bg-white border border-slate-200 rounded-xl font-semibold" />
+        <input id="profNameInput" type="text" value="${p.full_name || ''}" placeholder="Nama Lengkap" class="w-full px-3.5 py-2.5 bg-white border border-slate-200 rounded-xl font-semibold text-xs" />
+        <input id="profPhoneInput" type="tel" value="${p.phone || ''}" placeholder="Nomor WhatsApp Aktif" class="w-full px-3.5 py-2.5 bg-white border border-slate-200 rounded-xl font-semibold text-xs" />
+        <input id="emergencyContactInput" type="tel" value="${p.emergency_contact || ''}" placeholder="No. WA Kontak Darurat Keluarga" class="w-full px-3.5 py-2.5 bg-white border border-slate-200 rounded-xl font-semibold text-xs" />
       </div>
-      <button id="btnSaveIdentity" onclick="saveUserIdentity()" class="w-full bg-dopen text-white font-extrabold py-3 rounded-xl border border-amber-400 shadow">Simpan Perubahan Identitas</button>
+      <button id="btnSaveIdentity" onclick="saveUserIdentity()" class="w-full bg-dopen text-white font-extrabold py-3 rounded-xl border border-amber-400 shadow text-xs">Simpan Perubahan Identitas</button>
     </div>
   `;
 
-  if (p.role !== 'admin') {
+  if (!isSuperAdmin()) {
     document.getElementById('rolePanel').innerHTML = `
       ${renderEmbeddedUserStrip()}
       ${tier ? `<div class="mb-3 text-center"><span class="inline-block px-3.5 py-1 rounded-full bg-blue-50 text-dopen border border-amber-400 text-xs font-extrabold">${DOPEN_ICONS.shield} ${tier.tierName} (${tier.pct}%)</span></div>` : ''}
@@ -311,64 +762,144 @@ async function renderProfileTab() {
     return;
   }
 
-  const { data: zones } = await window.sb.from('service_zones').select('*').order('created_at', { ascending: true });
-  const { data: bgSetting } = await window.sb.from('app_settings').select('setting_value').eq('setting_key', 'login_bg_url').single();
+  // PENGATURAN KHUSUS SUPER ADMIN: MULTI-CITY CONFIG, RBAC CITY ADMIN, PENGUMUMAN & LOGIN BG
+  const [{ data: zones }, { data: bgSetting }, { data: usersList }] = await Promise.all([
+    window.sb.from('service_zones').select('*').order('created_at', { ascending: true }),
+    window.sb.from('app_settings').select('setting_value').eq('setting_key', 'login_bg_url').single(),
+    window.sb.from('profiles').select('id, full_name, role, assigned_zone_id').order('full_name', { ascending: true })
+  ]);
+
+  const allZones = zones || [];
+  const candidates = (usersList || []).filter(u => u.id !== st.user.id && u.role !== 'super_admin');
 
   document.getElementById('rolePanel').innerHTML = `
     ${renderEmbeddedUserStrip()}
     ${identityEditorHtml}
-    <div class="bg-amber-50 border-2 border-amber-400 rounded-2xl p-3.5 mb-4 space-y-2.5 text-sm">
-      <div class="font-extrabold text-slate-900">${DOPEN_ICONS.pin} Pengumuman Pin (Tampil di Semua Pengguna)</div>
-      <textarea id="pinnedNoticeInput" rows="2" placeholder="Ketik info update aplikasi..." class="w-full px-3.5 py-2 bg-white border border-amber-300 rounded-xl text-xs font-medium">${pinnedAnnouncement}</textarea>
+
+    <!-- MANAJEMEN RBAC: ANGKAT / ATUR CITY ADMIN -->
+    <div class="bg-white border-2 border-amber-400 rounded-2xl p-3.5 mb-4 space-y-2.5 text-xs shadow-sm">
+      <div class="font-black text-sm text-dopen">Manajemen RBAC (Angkat Admin Kota)</div>
+      <select id="rbacUserSelect" class="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-bold">
+        ${candidates.map(u => `<option value="${u.id}">${u.full_name} (${u.role})</option>`).join('') || '<option value="">Belum ada akun pengguna lain</option>'}
+      </select>
+      <select id="rbacZoneSelect" class="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-bold">
+        ${allZones.map(z => `<option value="${z.id}">Tugaskan di: ${z.zone_name}</option>`).join('')}
+      </select>
       <div class="grid grid-cols-2 gap-2">
-        <button onclick="clearPinnedNotice()" class="bg-slate-200 text-slate-700 font-bold py-2 rounded-xl text-xs">Hapus Pin</button>
-        <button onclick="savePinnedNotice()" class="bg-dopen text-white font-extrabold py-2 rounded-xl border border-amber-400 text-xs">Pasang Pin Info</button>
+        <button onclick="assignCityAdminRole('customer')" class="bg-slate-200 text-slate-800 font-bold py-2.5 rounded-xl">Cabut Akses</button>
+        <button onclick="assignCityAdminRole('city_admin')" class="bg-dopen text-white font-extrabold py-2.5 rounded-xl border border-amber-400">Angkat City Admin</button>
       </div>
     </div>
 
-    <div class="bg-blue-50/70 border-2 border-amber-400 rounded-2xl p-3.5 mb-4 space-y-2.5 text-sm">
-      <div class="font-extrabold text-dopen">${DOPEN_ICONS.camera} Background Halaman Login</div>
-      ${bgSetting?.setting_value ? `<img src="${bgSetting.setting_value}" class="w-full h-24 object-cover rounded-xl border border-amber-300" />` : ''}
-      <label class="block border-2 border-dashed border-amber-400 bg-white rounded-xl p-2.5 text-center cursor-pointer text-xs font-bold text-slate-700">
-        <span id="loginBgLabel">Pilih Foto Background dari Galeri</span>
-        <input id="loginBgInput" type="file" accept="image/*" onchange="document.getElementById('loginBgLabel').innerText = this.files[0]?.name || 'Foto dipilih'" class="hidden" />
-      </label>
-      <div class="grid grid-cols-2 gap-2">
-        ${bgSetting?.setting_value ? `<button onclick="resetLoginBackground()" class="bg-slate-200 text-slate-700 font-bold py-2 rounded-xl text-xs">Hapus Foto</button>` : '<div></div>'}
-        <button id="btnSaveLoginBg" onclick="saveLoginBackground()" class="bg-dopen text-white font-extrabold py-2 rounded-xl border border-amber-400 text-xs">Simpan Background</button>
-      </div>
-    </div>
-
-    <h3 class="font-extrabold text-base text-dopen mb-3">Wilayah & Kompensasi Batal Driver</h3>
+    <!-- KONFIGURASI SPESIFIK PER KOTA (TARIF, KOMISI & KOMPENSASI) -->
+    <h3 class="font-black text-sm text-dopen mb-2.5">Konfigurasi Wilayah & Tarif (${allZones.length} Kota)</h3>
     <div class="space-y-2.5 mb-4">
-      ${(zones || []).map(z => `
-        <div class="p-3.5 bg-slate-50 border border-slate-200 rounded-2xl text-xs space-y-2">
+      ${allZones.map(z => `
+        <div class="p-3.5 bg-slate-50 border-2 border-slate-200 rounded-2xl text-xs space-y-2">
           <div class="flex justify-between items-center">
-            <strong class="text-sm text-slate-800">${z.zone_name}</strong>
-            <span class="text-dopen font-bold">Komisi ${z.commission_pct}%</span>
+            <strong class="text-sm text-slate-900">${z.zone_name}</strong>
+            <span class="px-2 py-0.5 rounded bg-blue-100 text-dopen font-black text-[10px]">${z.is_active ? 'AKTIF' : 'NONAKTIF'}</span>
           </div>
-          <div class="flex items-center justify-between gap-2 pt-1 border-t border-slate-200">
-            <span class="text-slate-600 font-semibold">Kompensasi Batal Driver (%):</span>
-            <div class="flex items-center gap-1.5">
-              <input id="compPct-${z.id}" type="number" min="0" max="80" value="${z.cancel_compensation_pct ?? 40}" class="w-16 px-2 py-1 border border-slate-300 rounded-lg text-center font-extrabold bg-white" />
-              <button onclick="updateZoneCancelComp('${z.id}')" class="bg-dopen text-white px-2.5 py-1 rounded-lg font-bold border border-amber-400">Simpan</button>
-            </div>
+          <div class="grid grid-cols-2 gap-2 pt-1 border-t border-slate-200">
+            <div><label class="text-[10px] text-slate-500 font-bold">Komisi Platform (%)</label><input id="commPct-${z.id}" type="number" value="${z.commission_pct ?? 15}" class="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg font-extrabold" /></div>
+            <div><label class="text-[10px] text-slate-500 font-bold">Kompensasi Batal (%)</label><input id="compPct-${z.id}" type="number" value="${z.cancel_compensation_pct ?? 40}" class="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg font-extrabold" /></div>
+            <div><label class="text-[10px] text-slate-500 font-bold">Tarif Dasar Motor</label><input id="baseBike-${z.id}" type="number" value="${z.base_fare_bike ?? 5000}" class="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg font-extrabold" /></div>
+            <div><label class="text-[10px] text-slate-500 font-bold">Per KM Motor</label><input id="kmBike-${z.id}" type="number" value="${z.per_km_bike ?? 2500}" class="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg font-extrabold" /></div>
           </div>
+          <button onclick="updateZoneConfig('${z.id}', '${z.zone_name}')" class="w-full bg-dopen text-white py-2 rounded-xl font-extrabold border border-amber-400">Simpan Konfigurasi ${z.zone_name}</button>
         </div>
       `).join('')}
     </div>
 
-    <div class="bg-blue-50/70 border-2 border-amber-300 rounded-2xl p-3.5 mb-4 space-y-2.5 text-sm">
-      <div class="font-extrabold text-dopen">Buka Wilayah Baru (Misal: Maumere, Soe)</div>
-      <input id="newZoneName" type="text" placeholder="Nama Kota/Kab" class="w-full px-3.5 py-2.5 bg-white border rounded-xl" />
+    <!-- BUKA WILAYAH KOTA BARU -->
+    <div class="bg-blue-50/70 border-2 border-amber-300 rounded-2xl p-3.5 mb-4 space-y-2 text-xs">
+      <div class="font-extrabold text-dopen text-sm">Buka Wilayah Kota Baru (Ekspansi)</div>
+      <input id="newZoneName" type="text" placeholder="Nama Kota/Kab (cth: Soe, Maumere, Labuan Bajo)" class="w-full px-3 py-2 bg-white border rounded-xl font-semibold" />
       <div class="grid grid-cols-2 gap-2">
-        <input id="newZoneLat" type="number" step="any" placeholder="Latitude" class="w-full px-3.5 py-2.5 bg-white border rounded-xl" />
-        <input id="newZoneLng" type="number" step="any" placeholder="Longitude" class="w-full px-3.5 py-2.5 bg-white border rounded-xl" />
+        <input id="newZoneLat" type="number" step="any" placeholder="Latitude" class="w-full px-3 py-2 bg-white border rounded-xl" />
+        <input id="newZoneLng" type="number" step="any" placeholder="Longitude" class="w-full px-3 py-2 bg-white border rounded-xl" />
       </div>
-      <button onclick="createNewZone()" class="w-full bg-dopen text-white font-extrabold py-3 rounded-xl border border-amber-400">Aktifkan Wilayah</button>
+      <button onclick="createNewZone()" class="w-full bg-dopen text-white font-extrabold py-2.5 rounded-xl border border-amber-400">Aktifkan Kota Baru</button>
     </div>
-    <button onclick="logoutUser()" class="w-full bg-slate-800 text-white font-extrabold py-3.5 rounded-2xl text-sm">Keluar Akun Admin</button>
+
+    <!-- PENGUMUMAN PIN & BACKGROUND LOGIN -->
+    <div class="bg-amber-50 border-2 border-amber-400 rounded-2xl p-3.5 mb-4 space-y-2 text-xs">
+      <div class="font-extrabold text-slate-900">${DOPEN_ICONS.pin} Pengumuman Pin Global</div>
+      <textarea id="pinnedNoticeInput" rows="2" placeholder="Ketik info update aplikasi..." class="w-full px-3 py-2 bg-white border border-amber-300 rounded-xl font-medium">${pinnedAnnouncement}</textarea>
+      <div class="grid grid-cols-2 gap-2">
+        <button onclick="clearPinnedNotice()" class="bg-slate-200 text-slate-700 font-bold py-2 rounded-xl">Hapus Pin</button>
+        <button onclick="savePinnedNotice()" class="bg-dopen text-white font-extrabold py-2 rounded-xl border border-amber-400">Pasang Pin</button>
+      </div>
+    </div>
+
+    <div class="bg-blue-50/70 border-2 border-amber-400 rounded-2xl p-3.5 mb-4 space-y-2 text-xs">
+      <div class="font-extrabold text-dopen">${DOPEN_ICONS.camera} Background Halaman Login</div>
+      ${bgSetting?.setting_value ? `<img src="${bgSetting.setting_value}" class="w-full h-24 object-cover rounded-xl border border-amber-300" />` : ''}
+      <label class="block border-2 border-dashed border-amber-400 bg-white rounded-xl p-2.5 text-center cursor-pointer font-bold text-slate-700">
+        <span id="loginBgLabel">Pilih Foto Background</span>
+        <input id="loginBgInput" type="file" accept="image/*" onchange="document.getElementById('loginBgLabel').innerText = this.files[0]?.name || 'Foto dipilih'" class="hidden" />
+      </label>
+      <div class="grid grid-cols-2 gap-2">
+        ${bgSetting?.setting_value ? `<button onclick="resetLoginBackground()" class="bg-slate-200 text-slate-700 font-bold py-2 rounded-xl">Hapus Foto</button>` : '<div></div>'}
+        <button id="btnSaveLoginBg" onclick="saveLoginBackground()" class="bg-dopen text-white font-extrabold py-2 rounded-xl border border-amber-400">Simpan Background</button>
+      </div>
+    </div>
+
+    <button onclick="logoutUser()" class="w-full bg-slate-800 text-white font-extrabold py-3.5 rounded-2xl text-sm">Keluar Akun Super Admin</button>
   `;
+}
+
+async function assignCityAdminRole(targetRole) {
+  const userSel = document.getElementById('rbacUserSelect');
+  const zoneSel = document.getElementById('rbacZoneSelect');
+  if (!userSel || !userSel.value) return showDopenToast('Pilih pengguna terlebih dahulu!', 'error');
+
+  const userName = userSel.options[userSel.selectedIndex].text;
+  const zoneId = targetRole === 'city_admin' ? zoneSel.value : null;
+  const zoneName = zoneSel?.options[zoneSel.selectedIndex]?.text || '-';
+
+  const { error } = await window.sb.from('profiles').update({ role: targetRole, assigned_zone_id: zoneId }).eq('id', userSel.value);
+  if (error) return showDopenAlert('Gagal Ubah RBAC', error.message);
+
+  await logAdminActivity('UPDATE_RBAC', userName, targetRole === 'city_admin' ? `Diangkat menjadi City Admin (${zoneName})` : 'Akses City Admin dicabut', zoneId);
+  showDopenToast(targetRole === 'city_admin' ? 'City Admin berhasil diangkat!' : 'Akses City Admin dicabut.');
+  renderProfileTab();
+}
+
+async function updateZoneConfig(zoneId, zoneName) {
+  const comm = Math.min(50, Math.max(0, Number(document.getElementById(`commPct-${zoneId}`).value) || 15));
+  const comp = Math.min(80, Math.max(0, Number(document.getElementById(`compPct-${zoneId}`).value) || 40));
+  const baseBike = Math.max(2000, Number(document.getElementById(`baseBike-${zoneId}`).value) || 5000);
+  const kmBike = Math.max(1000, Number(document.getElementById(`kmBike-${zoneId}`).value) || 2500);
+
+  await window.sb.from('service_zones').update({
+    commission_pct: comm,
+    cancel_compensation_pct: comp,
+    base_fare_bike: baseBike,
+    per_km_bike: kmBike
+  }).eq('id', zoneId);
+
+  await logAdminActivity('UPDATE_CITY_CONFIG', zoneName, `Komisi ${comm}%, Batal ${comp}%, Motor ${moneyFmt(baseBike)}+${moneyFmt(kmBike)}/km`, zoneId);
+  showDopenToast(`Konfigurasi ${zoneName} disimpan!`);
+  renderProfileTab();
+}
+
+async function createNewZone() {
+  const name = document.getElementById('newZoneName').value.trim();
+  const lat = Number(document.getElementById('newZoneLat').value);
+  const lng = Number(document.getElementById('newZoneLng').value);
+  if (!name || !lat || !lng) return showDopenToast('Isi nama wilayah, Latitude, dan Longitude.', 'error');
+
+  const { data } = await window.sb.from('service_zones').insert([{
+    zone_name: name, center_lat: lat, center_lng: lng, is_active: true,
+    base_fare_bike: 5000, per_km_bike: 2500, min_fare_bike: 8000,
+    base_fare_car: 10000, per_km_car: 4500, min_fare_car: 15000,
+    commission_pct: 15, cancel_compensation_pct: 40
+  }]).select().single();
+
+  await logAdminActivity('CREATE_CITY', name, `Kota baru dibuka di (${lat}, ${lng})`, data?.id);
+  showDopenToast(`Wilayah ${name} resmi aktif!`);
+  renderProfileTab();
 }
 
 async function saveUserIdentity() {
@@ -378,70 +909,60 @@ async function saveUserIdentity() {
   const emergency = document.getElementById('emergencyContactInput').value.trim();
   const fileEl = document.getElementById('avatarFileInput');
   const btn = document.getElementById('btnSaveIdentity');
-  if (!fullName) return alert('Nama lengkap tidak boleh kosong!');
+  if (!fullName) return showDopenToast('Nama lengkap tidak boleh kosong!', 'error');
   btn.disabled = true; btn.innerText = 'Menyimpan...';
   try {
     const updates = { full_name: fullName, phone, emergency_contact: emergency };
     if (fileEl && fileEl.files[0]) updates.avatar_url = await compressProductImage(fileEl.files[0], 300);
     await window.sb.from('profiles').update(updates).eq('id', st.user.id);
     await refreshProfile();
-    alert('Identitas & foto profil berhasil diperbarui!');
+    showDopenToast('Identitas & foto profil diperbarui!');
     renderProfileTab();
   } finally { btn.disabled = false; }
 }
 
 async function savePinnedNotice() {
   const text = document.getElementById('pinnedNoticeInput').value.trim();
-  if (!text) return alert('Tulis teks pengumuman terlebih dahulu.');
+  if (!text) return showDopenToast('Tulis teks pengumuman terlebih dahulu.', 'error');
   await window.sb.from('app_settings').upsert({ setting_key: 'pinned_notice', setting_value: text, updated_at: new Date().toISOString() });
   pinnedAnnouncement = text;
-  alert('Pengumuman pin dipasang!');
+  await logAdminActivity('SET_PINNED_NOTICE', 'Global', text);
+  showDopenToast('Pengumuman pin dipasang!');
   renderProfileTab();
 }
 
 async function clearPinnedNotice() {
   await window.sb.from('app_settings').delete().eq('setting_key', 'pinned_notice');
   pinnedAnnouncement = '';
-  alert('Pengumuman pin dihapus.');
+  await logAdminActivity('CLEAR_PINNED_NOTICE', 'Global', 'Pengumuman dihapus');
+  showDopenToast('Pengumuman pin dihapus.');
   renderProfileTab();
 }
 
 async function saveLoginBackground() {
   const fileEl = document.getElementById('loginBgInput');
   const btn = document.getElementById('btnSaveLoginBg');
-  if (!fileEl || !fileEl.files[0]) return alert('Pilih foto background terlebih dahulu!');
+  if (!fileEl || !fileEl.files[0]) return showDopenToast('Pilih foto background terlebih dahulu!', 'error');
   btn.disabled = true; btn.innerText = 'Menyimpan...';
   try {
     const bgDataUrl = await compressProductImage(fileEl.files[0], 900);
     await window.sb.from('app_settings').upsert({ setting_key: 'login_bg_url', setting_value: bgDataUrl, updated_at: new Date().toISOString() });
-    alert('Background halaman login diperbarui!');
+    await logAdminActivity('UPDATE_LOGIN_BG', 'Global', 'Background halaman login diperbarui');
+    showDopenToast('Background halaman login diperbarui!');
     renderProfileTab();
   } finally { btn.disabled = false; }
 }
 
 async function resetLoginBackground() {
   await window.sb.from('app_settings').delete().eq('setting_key', 'login_bg_url');
-  alert('Background login dikembalikan ke biru standar Dopen.');
+  await logAdminActivity('RESET_LOGIN_BG', 'Global', 'Background dikembalikan ke standar');
+  showDopenToast('Background login dikembalikan ke standar.');
   renderProfileTab();
 }
 
-async function updateZoneCancelComp(zoneId) {
-  const val = Math.min(80, Math.max(0, Number(document.getElementById(`compPct-${zoneId}`).value) || 0));
-  await window.sb.from('service_zones').update({ cancel_compensation_pct: val }).eq('id', zoneId);
-  alert(`Kompensasi batal driver diperbarui menjadi ${val}%!`);
-  renderProfileTab();
-}
-
-async function createNewZone() {
-  const name = document.getElementById('newZoneName').value.trim();
-  const lat = Number(document.getElementById('newZoneLat').value);
-  const lng = Number(document.getElementById('newZoneLng').value);
-  if (!name || !lat || !lng) return alert('Isi nama wilayah, Latitude, dan Longitude.');
-  await window.sb.from('service_zones').insert([{ zone_name: name, center_lat: lat, center_lng: lng, is_active: true }]);
-  alert(`Wilayah ${name} resmi aktif!`);
-  renderProfileTab();
-}
-
+// =========================================================================
+// 5. MODUL MITRA UMKM (LAPAK & ETALASE PRODUK)
+// =========================================================================
 async function renderMerchantOrders() {
   const st = window.DOPEN_STATE;
   const panel = document.getElementById('rolePanel');
@@ -454,12 +975,9 @@ async function renderMerchantOrders() {
       <div class="space-y-2.5 text-sm">
         <input id="shopNameInput" type="text" placeholder="Nama Lapak / Toko / Warung" class="w-full px-3.5 py-2.5 border border-slate-200 rounded-xl" />
         <select id="shopCatInput" class="w-full px-3.5 py-2.5 border border-slate-200 rounded-xl bg-white font-bold">
-          <option value="Sayur & Bumbu">Sayur & Bumbu</option>
-          <option value="Buah Segar">Buah Segar</option>
-          <option value="Ikan & Lauk">Ikan & Lauk</option>
-          <option value="Kuliner">Kuliner</option>
-          <option value="Fashion">Fashion & Tenun</option>
-          <option value="Bahan Bangunan">Bahan Bangunan & Material</option>
+          <option value="Sayur & Bumbu">Sayur & Bumbu</option><option value="Buah Segar">Buah Segar</option>
+          <option value="Ikan & Lauk">Ikan & Lauk</option><option value="Kuliner">Kuliner</option>
+          <option value="Fashion">Fashion & Tenun</option><option value="Bahan Bangunan">Bahan Bangunan & Material</option>
           <option value="Kios & Sembako">Kios & Sembako</option>
         </select>
         <input id="shopAddrInput" type="text" placeholder="Lokasi Lapak / Toko" class="w-full px-3.5 py-2.5 border border-slate-200 rounded-xl" />
@@ -474,22 +992,11 @@ async function renderMerchantOrders() {
   panel.innerHTML = `
     ${renderEmbeddedUserStrip()}
     <div class="flex justify-between items-center mb-3 pb-2 border-b border-slate-200">
-      <div>
-        <h3 class="font-extrabold text-base text-slate-800">${shop.shop_name}</h3>
-        <p class="text-xs text-amber-600 font-bold">${shop.category}</p>
-      </div>
-      <button onclick="toggleMerchantOpen('${shop.id}', ${shop.is_open})" class="px-3.5 py-2 rounded-xl text-xs font-extrabold border-2 ${shop.is_open ? 'bg-dopen text-white border-amber-400' : 'bg-slate-200 text-slate-600 border-transparent'}">
-        ${shop.is_open ? 'BUKA' : 'TUTUP'}
-      </button>
+      <div><h3 class="font-extrabold text-base text-slate-800">${shop.shop_name}</h3><p class="text-xs text-amber-600 font-bold">${shop.category}</p></div>
+      <button onclick="toggleMerchantOpen('${shop.id}', ${shop.is_open})" class="px-3.5 py-2 rounded-xl text-xs font-extrabold border-2 ${shop.is_open ? 'bg-dopen text-white border-amber-400' : 'bg-slate-200 text-slate-600 border-transparent'}">${shop.is_open ? 'BUKA' : 'TUTUP'}</button>
     </div>
     <div class="space-y-2.5">
-      ${(orders || []).map(o => `
-        <div class="p-3.5 bg-blue-50 border-2 border-amber-300 rounded-2xl text-sm">
-          <div class="flex justify-between font-extrabold mb-1"><span class="text-dopen">${o.order_code}</span><span>Rp ${Number(o.food_subtotal).toLocaleString('id-ID')}</span></div>
-          <p class="font-bold text-slate-800 mb-1">${o.item_description}</p>
-          <p class="text-xs text-slate-500 uppercase font-bold">Status: ${o.status}</p>
-        </div>
-      `).join('') || '<p class="text-sm text-slate-400 text-center py-6 bg-slate-50 rounded-2xl">Belum ada pesanan masuk.</p>'}
+      ${(orders || []).map(o => `<div class="p-3.5 bg-blue-50 border-2 border-amber-300 rounded-2xl text-sm"><div class="flex justify-between font-extrabold mb-1"><span class="text-dopen">${o.order_code}</span><span>${moneyFmt(o.food_subtotal)}</span></div><p class="font-bold text-slate-800 mb-1">${o.item_description}</p><p class="text-xs text-slate-500 uppercase font-bold">Status: ${o.status}</p></div>`).join('') || '<p class="text-sm text-slate-400 text-center py-6 bg-slate-50 rounded-2xl">Belum ada pesanan masuk.</p>'}
     </div>
   `;
 }
@@ -499,8 +1006,12 @@ async function saveMerchantProfile() {
   const name = document.getElementById('shopNameInput').value.trim();
   const cat = document.getElementById('shopCatInput').value;
   const addr = document.getElementById('shopAddrInput').value.trim();
-  if (!name || !addr) return alert('Nama lapak dan lokasi wajib diisi!');
-  await window.sb.from('merchants').insert([{ owner_id: st.user.id, shop_name: name, category: cat, address: addr, lat: st.pickupCoords.lat, lng: st.pickupCoords.lng, is_open: true }]);
+  if (!name || !addr) return showDopenToast('Nama lapak dan lokasi wajib diisi!', 'error');
+  await window.sb.from('merchants').insert([{
+    owner_id: st.user.id, shop_name: name, category: cat, address: addr,
+    lat: st.pickupCoords.lat, lng: st.pickupCoords.lng, zone_id: st.activeZone?.id || null, is_open: true
+  }]);
+  showDopenToast('Lapak UMKM berhasil dibuka!');
   renderMerchantOrders();
 }
 
@@ -515,15 +1026,12 @@ async function addMerchantProduct(merchantId, isBuildingShop = false) {
   const unit = document.getElementById('prodUnitInput').value;
   const fileInput = document.getElementById('prodPhotoInput');
   const btn = document.getElementById('btnAddProd');
-  if (!name || !price) return alert('Nama dagangan dan harga wajib diisi!');
+  if (!name || !price) return showDopenToast('Nama dagangan dan harga wajib diisi!', 'error');
 
-  let materialType = null;
-  let hasDeliveryFleet = false;
+  let materialType = null, hasDeliveryFleet = false;
   if (isBuildingShop) {
     const selMat = document.getElementById('materialTypeSelect')?.value;
-    materialType = selMat === 'Lainnya'
-      ? (document.getElementById('customMaterialInput')?.value.trim() || 'Material Lainnya')
-      : selMat;
+    materialType = selMat === 'Lainnya' ? (document.getElementById('customMaterialInput')?.value.trim() || 'Material Lainnya') : selMat;
     hasDeliveryFleet = document.getElementById('hasFleetSelect')?.value === 'true';
   }
 
@@ -531,15 +1039,9 @@ async function addMerchantProduct(merchantId, isBuildingShop = false) {
   try {
     const compressedImg = fileInput.files[0] ? await compressProductImage(fileInput.files[0]) : null;
     await window.sb.from('merchant_products').insert([{
-      merchant_id: merchantId,
-      name,
-      price,
-      unit,
-      material_type: materialType,
-      has_delivery_fleet: hasDeliveryFleet,
-      image_url: compressedImg,
-      is_available: true
+      merchant_id: merchantId, name, price, unit, material_type: materialType, has_delivery_fleet: hasDeliveryFleet, image_url: compressedImg, is_available: true
     }]);
+    showDopenToast('Produk berhasil ditambahkan!');
     renderHistoryTab();
   } finally { btn.disabled = false; }
 }
@@ -551,40 +1053,8 @@ async function toggleProductStock(prodId, current) {
 
 async function deleteMerchantProduct(prodId) {
   await window.sb.from('merchant_products').delete().eq('id', prodId);
+  showDopenToast('Produk dihapus.');
   renderHistoryTab();
-}
-
-async function renderAdminHome() {
-  const { data: orders } = await window.sb.from('orders').select('*');
-  const { data: onlineDrivers } = await window.sb.from('driver_locations').select('*').eq('is_online', true);
-  const sosOrders = (orders || []).filter(o => o.sos_alert && o.status !== 'completed' && o.status !== 'cancelled');
-  const completed = (orders || []).filter(o => o.status === 'completed');
-  const omzet = completed.reduce((s, o) => s + Number(o.gross_fare), 0);
-  const komisi = completed.reduce((s, o) => s + Number(o.platform_fee), 0);
-
-  document.getElementById('rolePanel').innerHTML = `
-    ${renderEmbeddedUserStrip()}
-    ${sosOrders.length > 0 ? `
-      <div class="bg-slate-900 text-amber-300 border-2 border-amber-400 p-3.5 rounded-2xl mb-3 text-xs">
-        <div class="font-black mb-1">${DOPEN_ICONS.shield} PERINGATAN SOS (${sosOrders.length})</div>
-        ${sosOrders.map(s => `<div>Order <strong>${s.order_code}</strong> • ${s.incident_note || s.dropoff_address}</div>`).join('')}
-      </div>
-    ` : ''}
-    <div class="grid grid-cols-3 gap-2 text-center mb-3">
-      <div class="bg-blue-50 p-3 rounded-2xl border-2 border-amber-300">
-        <div class="text-[11px] text-slate-500 font-bold">Omzet</div>
-        <div class="font-black text-sm text-dopen mt-0.5">Rp ${omzet.toLocaleString('id-ID')}</div>
-      </div>
-      <div class="bg-slate-50 p-3 rounded-2xl border border-slate-200">
-        <div class="text-[11px] text-slate-500 font-bold">Komisi</div>
-        <div class="font-black text-sm text-slate-800 mt-0.5">Rp ${komisi.toLocaleString('id-ID')}</div>
-      </div>
-      <div class="bg-blue-50 p-3 rounded-2xl border-2 border-amber-300">
-        <div class="text-[11px] text-slate-500 font-bold">Online</div>
-        <div class="font-black text-sm text-dopen mt-0.5">${(onlineDrivers || []).length}</div>
-      </div>
-    </div>
-  `;
 }
 
 checkSession();

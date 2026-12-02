@@ -214,112 +214,119 @@ async function renderAdminHome() {
       ${renderEmbeddedUserStrip()}
 
       ${sosOrders.length > 0 ? `
-        <div class="bg-slate-900 text-amber-300 border-2 border-amber-400 p-3.5 rounded-2xl mb-3 text-xs animate-dopen-card shadow-lg">
+        <div class="bg-slate-900 text-amber-300 border-2 border-amber-400 p-3.5 rounded-2xl mb-4 text-xs animate-dopen-card shadow-lg">
           <div class="font-black mb-1">${DOPEN_ICONS.shield} PERINGATAN SOS GLOBAL (${sosOrders.length})</div>
           ${sosOrders.map(s => `<div class="py-1 border-t border-slate-700"><strong>${s.order_code}</strong> (${zoneMap[s.zone_id] || '-'}) • ${s.incident_note || s.dropoff_address}</div>`).join('')}
         </div>
       ` : ''}
 
       ${pendingAppCount > 0 ? `
-        <button onclick="switchTab('wallet')" class="w-full bg-amber-50 hover:bg-amber-100 border-2 border-amber-400 rounded-2xl p-3 mb-3 flex justify-between items-center text-left transition shadow-sm animate-dopen-card">
+        <button onclick="switchTab('wallet')" class="w-full bg-amber-50 hover:bg-amber-100 border-2 border-amber-400 rounded-2xl p-3.5 mb-4 flex justify-between items-center text-left transition shadow-sm animate-dopen-card">
           <div>
             <div class="text-xs font-black text-amber-900">Menunggu Persetujuan Pusat (${pendingAppCount})</div>
-            <div class="text-[10px] text-amber-800 font-semibold">Ada usulan promo, iklan UMKM, atau tarif dari Admin Kota</div>
+            <div class="text-[11px] text-amber-800 font-semibold">Ada usulan promo, iklan UMKM, atau tarif dari Admin Kota</div>
           </div>
-          <span class="px-2.5 py-1 rounded-xl bg-dopen text-white text-[10px] font-black shrink-0">Tinjau →</span>
+          <span class="px-3 py-1.5 rounded-xl bg-dopen text-white text-[11px] font-black shrink-0">Tinjau →</span>
         </button>
       ` : ''}
 
-      <div class="bg-gradient-to-br from-[#051E4A] via-[#0B3E8C] to-[#1264D8] text-white rounded-3xl p-4 mb-3.5 border-2 border-amber-400 shadow-xl animate-dopen-card">
-        <div class="flex justify-between items-start">
-          <div>
-            <div class="text-[10px] font-extrabold text-amber-300 uppercase tracking-widest">Total Pendapatan Platform</div>
-            <div class="text-2xl font-black mt-0.5 tracking-tight">${moneyFmt(totalPlatformRevenue)}</div>
-            <div class="text-[10px] text-blue-200 mt-0.5">Omzet Bruto Ekosistem: <strong class="text-white">${moneyFmt(totalGrossOmzet)}</strong></div>
-          </div>
-          <span class="px-2.5 py-1 rounded-xl bg-white/15 border border-amber-300/60 text-[10px] font-black text-amber-200">${allOnline.length} Online</span>
-        </div>
-
-        <div class="grid grid-cols-3 gap-2 mt-3.5 pt-3 border-t border-white/15 text-center">
-          <div class="bg-white/10 rounded-xl p-2"><div class="text-[10px] text-blue-100">Kota Aktif</div><div class="text-base font-black text-amber-300">${activeCitiesCount}</div></div>
-          <div class="bg-white/10 rounded-xl p-2"><div class="text-[10px] text-blue-100">Total Driver</div><div class="text-base font-black">${totalDrivers}</div></div>
-          <div class="bg-white/10 rounded-xl p-2"><div class="text-[10px] text-blue-100">Pelanggan</div><div class="text-base font-black">${totalCustomers}</div></div>
-        </div>
-      </div>
-
-      <div class="bg-white border-2 border-slate-200 rounded-2xl p-3.5 mb-3.5 shadow-sm animate-dopen-card">
-        <div class="flex justify-between items-center mb-2.5">
-          <span class="text-xs font-black text-slate-800">Volume Order</span>
-          <div class="flex gap-1 bg-slate-100 p-1 rounded-xl">
-            <button onclick="adminOrderPeriod='daily'; renderAdminHome();" class="px-2 py-1 rounded-lg text-[10px] font-extrabold ${adminOrderPeriod === 'daily' ? 'bg-dopen text-white' : 'text-slate-600'}">Harian</button>
-            <button onclick="adminOrderPeriod='weekly'; renderAdminHome();" class="px-2 py-1 rounded-lg text-[10px] font-extrabold ${adminOrderPeriod === 'weekly' ? 'bg-dopen text-white' : 'text-slate-600'}">Mingguan</button>
-            <button onclick="adminOrderPeriod='monthly'; renderAdminHome();" class="px-2 py-1 rounded-lg text-[10px] font-extrabold ${adminOrderPeriod === 'monthly' ? 'bg-dopen text-white' : 'text-slate-600'}">Bulanan</button>
-          </div>
-        </div>
-        <div class="grid grid-cols-3 gap-2 text-center">
-          <div class="bg-blue-50 border border-blue-200 rounded-xl p-2.5">
-            <div class="text-[10px] text-slate-500 font-bold">Total Order</div>
-            <div class="text-lg font-black text-dopen">${periodOrders.length}</div>
-          </div>
-          <div class="bg-emerald-50 border border-emerald-200 rounded-xl p-2.5">
-            <div class="text-[10px] text-slate-500 font-bold">Selesai</div>
-            <div class="text-lg font-black text-emerald-700">${periodOrders.filter(o => o.status === 'completed').length}</div>
-          </div>
-          <div class="bg-amber-50 border border-amber-200 rounded-xl p-2.5">
-            <div class="text-[10px] text-slate-500 font-bold">Tingkat Batal</div>
-            <div class="text-lg font-black text-amber-800">${cancelRatePct}%</div>
-          </div>
-        </div>
-      </div>
-
-      <div class="grid grid-cols-2 gap-2.5 mb-3.5 animate-dopen-card">
-        <div class="bg-blue-50/80 border-2 border-amber-300 rounded-2xl p-3">
-          <div class="text-[10px] font-extrabold text-amber-700 uppercase">Kota Tertinggi</div>
-          <div class="text-sm font-black text-dopen truncate mt-0.5">${topCity.name}</div>
-          <div class="text-[11px] font-bold text-slate-600">${topCity.txCount} transaksi</div>
-        </div>
-        <div class="bg-blue-50/80 border-2 border-amber-300 rounded-2xl p-3">
-          <div class="text-[10px] font-extrabold text-amber-700 uppercase">Driver Teraktif</div>
-          <div class="text-sm font-black text-dopen truncate mt-0.5">${topDriver ? topDriver.full_name : 'Belum ada'}</div>
-          <div class="text-[11px] font-bold text-slate-600">${topDriverTrips} trip selesai</div>
-        </div>
-      </div>
-
-      <div class="bg-white border-2 border-slate-200 rounded-2xl p-3.5 mb-3.5 shadow-sm animate-dopen-card">
-        <div class="text-xs font-black text-slate-800 mb-2.5">Pendapatan Platform per Kota</div>
-        <div class="space-y-2.5">
-          ${cityStats.map(c => {
-            const widthPct = Math.max(6, Math.round((c.revenue / maxCityRev) * 100));
-            return `
-              <div>
-                <div class="flex justify-between text-[11px] font-bold mb-1">
-                  <span class="text-slate-700">${c.name} <span class="text-slate-400 font-normal">(${c.txCount} order)</span></span>
-                  <span class="text-dopen font-black">${moneyFmt(c.revenue)}</span>
-                </div>
-                <div class="w-full h-2.5 bg-slate-100 rounded-full overflow-hidden">
-                  <div class="h-full bg-gradient-to-r from-[#1264D8] to-[#F59E0B] rounded-full" style="width:${widthPct}%"></div>
-                </div>
-              </div>
-            `;
-          }).join('') || '<p class="text-xs text-slate-400 text-center py-2">Belum ada data kota.</p>'}
-        </div>
-      </div>
-
-      <div class="bg-white border-2 border-slate-200 rounded-2xl p-3.5 shadow-sm animate-dopen-card">
-        <div class="flex justify-between items-center mb-2">
-          <span class="text-xs font-black text-slate-800">Performa City Admin</span>
-          <button onclick="switchTab('profile')" class="text-[10px] font-extrabold text-dopen underline">+ Kelola RBAC</button>
-        </div>
-        <div class="space-y-2">
-          ${adminPerf.map(ap => `
-            <div class="p-2.5 bg-slate-50 border border-slate-200 rounded-xl flex justify-between items-center text-xs">
-              <div>
-                <div class="font-extrabold text-slate-800">${ap.name}</div>
-                <div class="text-[10px] text-amber-700 font-bold">${ap.city} • Aktif: ${ap.lastAct}</div>
-              </div>
-              <span class="px-2.5 py-1 rounded-lg bg-blue-100 text-dopen font-black text-[11px]">${ap.actions} Aksi</span>
+      <!-- BARIS ATAS: PENDAPATAN PLATFORM + VOLUME ORDER -->
+      <div class="grid grid-cols-1 xl:grid-cols-2 gap-4 mb-4 animate-dopen-card">
+        <div class="bg-gradient-to-br from-[#051E4A] via-[#0B3E8C] to-[#1264D8] text-white rounded-3xl p-5 border-2 border-amber-400 shadow-xl flex flex-col justify-between">
+          <div class="flex justify-between items-start">
+            <div>
+              <div class="text-[10px] font-extrabold text-amber-300 uppercase tracking-widest">Total Pendapatan Platform</div>
+              <div class="text-3xl font-black mt-1 tracking-tight">${moneyFmt(totalPlatformRevenue)}</div>
+              <div class="text-[11px] text-blue-200 mt-1">Omzet Bruto Ekosistem: <strong class="text-white">${moneyFmt(totalGrossOmzet)}</strong></div>
             </div>
-          `).join('') || '<p class="text-xs text-slate-400 text-center py-3">Belum ada akun City Admin. Angkat di tab Kota & RBAC.</p>'}
+            <span class="px-3 py-1 rounded-xl bg-white/15 border border-amber-300/60 text-[11px] font-black text-amber-200">${allOnline.length} Online</span>
+          </div>
+
+          <div class="grid grid-cols-3 gap-2.5 mt-4 pt-3.5 border-t border-white/15 text-center">
+            <div class="bg-white/10 rounded-xl p-2.5"><div class="text-[10px] text-blue-100">Kota Aktif</div><div class="text-lg font-black text-amber-300">${activeCitiesCount}</div></div>
+            <div class="bg-white/10 rounded-xl p-2.5"><div class="text-[10px] text-blue-100">Total Driver</div><div class="text-lg font-black">${totalDrivers}</div></div>
+            <div class="bg-white/10 rounded-xl p-2.5"><div class="text-[10px] text-blue-100">Pelanggan</div><div class="text-lg font-black">${totalCustomers}</div></div>
+          </div>
+        </div>
+
+        <div class="bg-white border-2 border-slate-200 rounded-3xl p-5 shadow-sm flex flex-col justify-between">
+          <div class="flex justify-between items-center mb-3">
+            <span class="text-sm font-black text-slate-800">Volume Order & Pembatalan</span>
+            <div class="flex gap-1 bg-slate-100 p-1 rounded-xl">
+              <button onclick="adminOrderPeriod='daily'; renderAdminHome();" class="px-2.5 py-1 rounded-lg text-[10px] font-extrabold ${adminOrderPeriod === 'daily' ? 'bg-dopen text-white' : 'text-slate-600'}">Harian</button>
+              <button onclick="adminOrderPeriod='weekly'; renderAdminHome();" class="px-2.5 py-1 rounded-lg text-[10px] font-extrabold ${adminOrderPeriod === 'weekly' ? 'bg-dopen text-white' : 'text-slate-600'}">Mingguan</button>
+              <button onclick="adminOrderPeriod='monthly'; renderAdminHome();" class="px-2.5 py-1 rounded-lg text-[10px] font-extrabold ${adminOrderPeriod === 'monthly' ? 'bg-dopen text-white' : 'text-slate-600'}">Bulanan</button>
+            </div>
+          </div>
+          <div class="grid grid-cols-3 gap-2.5 text-center">
+            <div class="bg-blue-50 border border-blue-200 rounded-2xl p-3">
+              <div class="text-[10px] text-slate-500 font-bold">Total Order</div>
+              <div class="text-xl font-black text-dopen mt-0.5">${periodOrders.length}</div>
+            </div>
+            <div class="bg-emerald-50 border border-emerald-200 rounded-2xl p-3">
+              <div class="text-[10px] text-slate-500 font-bold">Selesai</div>
+              <div class="text-xl font-black text-emerald-700 mt-0.5">${periodOrders.filter(o => o.status === 'completed').length}</div>
+            </div>
+            <div class="bg-amber-50 border border-amber-200 rounded-2xl p-3">
+              <div class="text-[10px] text-slate-500 font-bold">Tingkat Batal</div>
+              <div class="text-xl font-black text-amber-800 mt-0.5">${cancelRatePct}%</div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- BARIS TENGAH: KOTA TERTINGGI + DRIVER TERAKTIF -->
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mb-4 animate-dopen-card">
+        <div class="bg-blue-50/80 border-2 border-amber-300 rounded-2xl p-4">
+          <div class="text-[10px] font-extrabold text-amber-700 uppercase">Kota Transaksi Tertinggi</div>
+          <div class="text-base font-black text-dopen truncate mt-1">${topCity.name}</div>
+          <div class="text-xs font-bold text-slate-600 mt-0.5">${topCity.txCount} transaksi tercatat</div>
+        </div>
+        <div class="bg-blue-50/80 border-2 border-amber-300 rounded-2xl p-4">
+          <div class="text-[10px] font-extrabold text-amber-700 uppercase">Driver Paling Aktif</div>
+          <div class="text-base font-black text-dopen truncate mt-1">${topDriver ? topDriver.full_name : 'Belum ada'}</div>
+          <div class="text-xs font-bold text-slate-600 mt-0.5">${topDriverTrips} trip selesai</div>
+        </div>
+      </div>
+
+      <!-- BARIS BAWAH: GRAFIK PER KOTA + PERFORMA CITY ADMIN -->
+      <div class="grid grid-cols-1 xl:grid-cols-2 gap-4 animate-dopen-card">
+        <div class="bg-white border-2 border-slate-200 rounded-2xl p-4 shadow-sm">
+          <div class="text-xs font-black text-slate-800 mb-3">Pendapatan Platform per Kota</div>
+          <div class="space-y-3">
+            ${cityStats.map(c => {
+              const widthPct = Math.max(6, Math.round((c.revenue / maxCityRev) * 100));
+              return `
+                <div>
+                  <div class="flex justify-between text-xs font-bold mb-1">
+                    <span class="text-slate-700">${c.name} <span class="text-slate-400 font-normal">(${c.txCount} order)</span></span>
+                    <span class="text-dopen font-black">${moneyFmt(c.revenue)}</span>
+                  </div>
+                  <div class="w-full h-2.5 bg-slate-100 rounded-full overflow-hidden">
+                    <div class="h-full bg-gradient-to-r from-[#1264D8] to-[#F59E0B] rounded-full" style="width:${widthPct}%"></div>
+                  </div>
+                </div>
+              `;
+            }).join('') || '<p class="text-xs text-slate-400 text-center py-2">Belum ada data kota.</p>'}
+          </div>
+        </div>
+
+        <div class="bg-white border-2 border-slate-200 rounded-2xl p-4 shadow-sm">
+          <div class="flex justify-between items-center mb-3">
+            <span class="text-xs font-black text-slate-800">Performa Masing-Masing City Admin</span>
+            <button onclick="switchTab('profile')" class="text-[11px] font-extrabold text-dopen underline">+ Kelola RBAC</button>
+          </div>
+          <div class="space-y-2">
+            ${adminPerf.map(ap => `
+              <div class="p-2.5 bg-slate-50 border border-slate-200 rounded-xl flex justify-between items-center text-xs">
+                <div>
+                  <div class="font-extrabold text-slate-800">${ap.name}</div>
+                  <div class="text-[10px] text-amber-700 font-bold">${ap.city} • Aktif: ${ap.lastAct}</div>
+                </div>
+                <span class="px-2.5 py-1 rounded-lg bg-blue-100 text-dopen font-black text-[11px]">${ap.actions} Aksi</span>
+              </div>
+            `).join('') || '<p class="text-xs text-slate-400 text-center py-4">Belum ada akun City Admin. Angkat di tab Kota & RBAC.</p>'}
+          </div>
         </div>
       </div>
     `;

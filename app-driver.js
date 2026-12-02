@@ -1,4 +1,4 @@
-// app-driver.js - Modul Mitra Driver (GPS Live, Kuota Slot Online, Jam Rawan, Auto-Dispatch Adil, SOS & Klaim Insiden)
+// app-driver.js - Modul Mitra Driver (GPS Live, Kuota Slot Online, Jam Rawan, Auto-Dispatch Adil, SOS, Klaim, Selfie & Rating)
 let driverActiveTab = 'available';
 let driverTripSubTab = 'active';
 let driverOrderTypeFilter = 'all';
@@ -31,6 +31,15 @@ async function renderDriverHome() {
   const minDeposit = 5000;
   const hasMinDeposit = Number(p.wallet_balance) >= minDeposit;
   const tier = getDriverTierBadge(p.total_trips, p.avg_rating);
+  const avgRatingVal = Number(p.avg_rating || 5).toFixed(1);
+
+  const needsSelfie = (typeof needsDriverSelfieCheck === 'function')
+    ? needsDriverSelfieCheck(st.activeZone, p)
+    : false;
+
+  const [{ data: recentReviews }] = await Promise.all([
+    window.sb.from('reviews').select('rating, comment, created_at').eq('target_id', st.user.id).order('created_at', { ascending: false }).limit(3)
+  ]);
 
   const curfew = (typeof getZoneCurfewStatus === 'function')
     ? getZoneCurfewStatus(st.activeZone)
@@ -47,8 +56,16 @@ async function renderDriverHome() {
 
     ${p.is_suspended ? `
       <div class="bg-slate-900 text-amber-300 border-2 border-amber-400 rounded-2xl p-3.5 mb-3 text-xs shadow-sm animate-dopen-card">
-        <div class="font-black mb-1">${DOPEN_ICONS.shield} AKUN DALAM PENINJAUAN POSKO</div>
+        <div class="font-black mb-1">${DOPEN_ICONS.shield} AKUN DIBLOKIR SEMENTARA</div>
         <p class="leading-relaxed text-amber-100">${p.suspension_reason || 'Silakan hubungi Admin Posko Dopen untuk klarifikasi akun Anda.'}</p>
+      </div>
+    ` : ''}
+
+    ${needsSelfie && !p.is_suspended ? `
+      <div class="bg-amber-50 border-2 border-amber-400 rounded-2xl p-3.5 mb-3 text-xs space-y-2 shadow-sm animate-dopen-card">
+        <div class="font-black text-amber-900">${DOPEN_ICONS.camera} VERIFIKASI SELFIE HARIAN WAJIB (ANTI-JOKI)</div>
+        <p class="text-slate-700 leading-relaxed">Wilayah <strong>${st.activeZone?.zone_name || 'Anda'}</strong> mewajibkan swafoto verifikasi sebelum <strong>Go Online</strong>. Jika tidak dilakukan, tombol Go Online terkunci.</p>
+        <button onclick="captureDriverSelfieVerification()" class="w-full bg-dopen text-white font-extrabold py-2.5 rounded-xl border border-amber-400 shadow">Ambil Foto Selfie Verifikasi Sekarang</button>
       </div>
     ` : ''}
 
@@ -64,10 +81,10 @@ async function renderDriverHome() {
         <div>
           <span class="text-xs font-extrabold text-slate-500 uppercase">Status Radar</span>
           <div class="text-base font-black ${st.isDriverOnline ? 'text-dopen' : 'text-slate-600'}">${st.isDriverOnline ? 'ONLINE (SIAP)' : 'OFFLINE'}</div>
-          <div class="text-[10px] font-bold text-dopen mt-0.5">${DOPEN_ICONS.shield} ${tier.tierName} • ${tier.pct}%</div>
+          <div class="text-[10px] font-bold text-dopen mt-0.5">${DOPEN_ICONS.shield} ${tier.tierName} • ★ ${avgRatingVal}/5.0 (${p.total_trips || 0} trip)</div>
         </div>
-        <button id="btnToggleOnline" onclick="toggleDriverOnline()" class="px-5 py-3 rounded-2xl font-extrabold text-sm text-white shadow border-2 border-amber-400 ${st.isDriverOnline ? 'bg-slate-800' : 'bg-dopen'}">
-          ${st.isDriverOnline ? 'Matikan' : 'Go Online'}
+        <button id="btnToggleOnline" onclick="toggleDriverOnline()" class="px-5 py-3 rounded-2xl font-extrabold text-sm text-white shadow border-2 border-amber-400 ${st.isDriverOnline ? 'bg-slate-800' : (needsSelfie ? 'bg-slate-400 cursor-not-allowed' : 'bg-dopen')}">
+          ${st.isDriverOnline ? 'Matikan' : (needsSelfie ? 'Verifikasi Dulu' : 'Go Online')}
         </button>
       </div>
       <div class="text-xs pt-2 border-t border-slate-200 flex flex-wrap gap-2 justify-between items-center">
@@ -75,6 +92,22 @@ async function renderDriverHome() {
         <span>Deposit: <strong class="${hasMinDeposit ? 'text-dopen' : 'text-amber-700'}">Rp ${Number(p.wallet_balance).toLocaleString('id-ID')}</strong></span>
         ${!hasMinDeposit ? `<button onclick="switchTab('wallet')" class="text-xs bg-dopen text-white px-2.5 py-1 rounded-lg font-bold border border-amber-400">+ Top-Up</button>` : ''}
       </div>
+    </div>
+
+    <!-- KARTU RATING & CARA MEMPERBAIKI RATING DRIVER -->
+    <div class="bg-white border border-slate-200 rounded-2xl p-3 mb-3.5 text-xs space-y-1.5 shadow-sm">
+      <div class="flex justify-between items-center">
+        <span class="font-black text-slate-800">Rating & Perbaikan Performa</span>
+        <span class="px-2 py-0.5 rounded bg-blue-50 text-dopen font-black text-[10px]">★ ${avgRatingVal}</span>
+      </div>
+      <p class="text-[11px] text-slate-600 leading-relaxed">
+        Kendala <strong>Titik Jemput Meleset</strong> mendapat bobot ringan agar tidak merusak rating secara tidak adil. Selesaikan perjalanan tepat waktu, konfirmasi titik jemput, & jaga keselamatan untuk menaikkan rating secara bertahap.
+      </p>
+      ${(recentReviews && recentReviews.length > 0) ? `
+        <div class="pt-1 border-t border-slate-100 space-y-1">
+          ${recentReviews.map(rv => `<div class="text-[10px] text-slate-600">• <strong>★ ${rv.rating}</strong>: ${rv.comment || 'Ulasan pelanggan'}</div>`).join('')}
+        </div>
+      ` : ''}
     </div>
 
     <div class="grid grid-cols-2 gap-2 mb-3">
@@ -88,13 +121,42 @@ async function renderDriverHome() {
   loadDriverOrders();
 }
 
+async function captureDriverSelfieVerification() {
+  const st = window.DOPEN_STATE;
+  const input = document.createElement('input');
+  input.type = 'file';
+  input.accept = 'image/*';
+  input.capture = 'user';
+  input.onchange = async () => {
+    if (!input.files[0]) return showDopenToast('Foto selfie tidak dipilih.', 'error');
+    showDopenToast('Memproses verifikasi selfie...');
+    const selfieBase64 = await compressProductImage(input.files[0], 420);
+    await window.sb.from('profiles').update({
+      last_selfie_verified_at: new Date().toISOString(),
+      last_selfie_photo_url: selfieBase64
+    }).eq('id', st.user.id);
+    await refreshProfile();
+    showDopenToast('Verifikasi selfie harian berhasil! Silakan Go Online.');
+    renderDriverHome();
+  };
+  input.click();
+}
+
 async function toggleDriverOnline() {
   const st = window.DOPEN_STATE;
   const p = st.profile;
 
   if (!st.isDriverOnline) {
     if (p.is_suspended) {
-      return showDopenAlert('Akun Ditangguhkan Sementara', p.suspension_reason || 'Akun Anda sedang dalam peninjauan posko. Hubungi Admin untuk klarifikasi.', 'Mengerti');
+      return showDopenAlert('Akun Diblokir Sementara', p.suspension_reason || 'Akun Anda sedang ditangguhkan sementara. Hubungi Admin untuk klarifikasi.', 'Mengerti');
+    }
+
+    if (typeof needsDriverSelfieCheck === 'function' && needsDriverSelfieCheck(st.activeZone, p)) {
+      return showDopenAlert(
+        'Verifikasi Selfie Diperlukan',
+        'Silakan lakukan swafoto verifikasi harian terlebih dahulu sebelum mengaktifkan status Go Online.',
+        'Ambil Selfie'
+      ).then(() => captureDriverSelfieVerification());
     }
 
     const curfew = (typeof getZoneCurfewStatus === 'function')

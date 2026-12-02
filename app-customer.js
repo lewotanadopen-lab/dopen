@@ -1,4 +1,4 @@
-// app-customer.js - Modul Pelanggan Dopen (Clean Neon Top Loader, Slider Promo/Iklan, Card Animasi & Radar)
+// app-customer.js - Modul Pelanggan Dopen (Layanan per Kota, Pesan Rawan/Darurat Santun, Tarif Medan Rusak/Bukit & Radar)
 let selectedMerchant = null;
 let selectedShopCategory = 'Semua';
 let productSearchQuery = '';
@@ -14,6 +14,7 @@ let selectedCargoSubtype = 'motor_kurir';
 let selectedPaymentMethod = 'cash';
 let isServiceExpanded = false;
 let isOrderForOther = false;
+let lastTerrainInfo = { extraAmount: 0, matchedAreas: [] };
 
 function safeMoney(val) {
   const num = Number(val);
@@ -33,6 +34,7 @@ function resetCustomerDraft() {
   selectedMerchant = null;
   isOrderForOther = false;
   isServiceExpanded = false;
+  lastTerrainInfo = { extraAmount: 0, matchedAreas: [] };
   if (typeof setPickupRadarPulse === 'function') setPickupRadarPulse(false);
   if (typeof resetMapRoute === 'function') resetMapRoute();
   toggleCustomerMapPicker(false);
@@ -65,7 +67,19 @@ function applySavedPlace(targetType, idx) {
   selectSearchedPlace(targetType, place.lat, place.lng, place.name);
 }
 
+function checkCurfewBeforeOrder() {
+  const st = window.DOPEN_STATE;
+  if (typeof getZoneCurfewStatus !== 'function') return false;
+  const status = getZoneCurfewStatus(st.activeZone);
+  if (status.blocked) {
+    showDopenAlert(status.reason || 'Layanan Sementara Dihentikan', status.message, 'Saya Mengerti');
+    return true;
+  }
+  return false;
+}
+
 function selectService(type) {
+  if (checkCurfewBeforeOrder()) return;
   window.DOPEN_STATE.selectedService = type;
   isServiceExpanded = true;
   selectedMerchant = null;
@@ -78,29 +92,74 @@ function selectService(type) {
   renderCustomerForm();
 }
 
+function getEnabledServicesMap(zone) {
+  const defaults = {
+    ojek_motor: true,
+    mobil: true,
+    kurir_barang: true,
+    dopen_food: true,
+    titip_belanja: true,
+    isi_galon: true,
+    air_tangki: false,
+    tambal_ban: false,
+    laundry: false,
+    gunting_rambut: false
+  };
+  const raw = zone?.enabled_services;
+  if (!raw || typeof raw !== 'object') return defaults;
+  return { ...defaults, ...raw };
+}
+
 async function renderCustomerForm() {
   const st = window.DOPEN_STATE;
   const panel = document.getElementById('rolePanel');
 
-  if (!isZoneAvailable) {
+  if (!isZoneAvailable || !st.activeZone) {
     panel.innerHTML = `${renderEmbeddedUserStrip()}<div class="bg-blue-50 border-2 border-amber-400 rounded-2xl p-5 text-center space-y-2"><div class="text-base font-black text-dopen">Wilayah Belum Aktif</div><p class="text-sm text-slate-600">Layanan Dopen belum dibuka di lokasi Anda saat ini.</p></div>`;
     return;
   }
 
-  const activeServices = [
-    { id: 'ojek_motor', icon: DOPEN_ICONS.motor3d, title: 'Motor', desc: 'Cepat & hemat' },
-    { id: 'mobil', icon: DOPEN_ICONS.mobil3d, title: 'Mobil', desc: 'Nyaman ber-AC' },
-    { id: 'kurir_barang', icon: DOPEN_ICONS.kurir3d, title: 'Angkut Barang', desc: 'Paket & material' },
-    { id: 'dopen_food', icon: DOPEN_ICONS.umkm3d, title: 'UMKM', desc: 'Belanja lokal' },
-    { id: 'titip_belanja', icon: DOPEN_ICONS.titip3d, title: 'Titip Belanja', desc: 'Jasa ke pasar' },
-    { id: 'isi_galon', icon: DOPEN_ICONS.galon3d, title: 'Galon PP', desc: 'Isi ulang air' }
+  if (typeof loadTerrainSurcharges === 'function') {
+    await loadTerrainSurcharges(st.activeZone.id);
+  }
+
+  const curfew = typeof getZoneCurfewStatus === 'function'
+    ? getZoneCurfewStatus(st.activeZone)
+    : { blocked: false, reason: '', message: '' };
+
+  if (curfew.blocked) {
+    panel.innerHTML = `
+      ${renderEmbeddedUserStrip()}
+      <div class="bg-amber-50 border-2 border-amber-400 rounded-3xl p-5 text-center space-y-2.5 shadow-md animate-dopen-card">
+        <div class="w-12 h-12 rounded-2xl bg-slate-900 text-amber-300 flex items-center justify-center mx-auto font-black">${DOPEN_ICONS.shield}</div>
+        <div class="text-xs font-black uppercase tracking-wider text-amber-800">${curfew.reason}</div>
+        <div class="text-base font-black text-slate-900">Layanan Dopen Sementara Nonaktif</div>
+        <p class="text-xs text-slate-700 leading-relaxed">${curfew.message}</p>
+        <button onclick="renderCustomerForm()" class="mt-2 px-4 py-2 rounded-xl bg-dopen text-white text-xs font-extrabold border border-amber-400">Periksa Status Kembali</button>
+      </div>
+    `;
+    return;
+  }
+
+  const allCatalogServices = [
+    { id: 'ojek_motor', icon: DOPEN_ICONS.motor3d, title: 'Motor', desc: 'Cepat & hemat', defaultActive: true },
+    { id: 'mobil', icon: DOPEN_ICONS.mobil3d, title: 'Mobil', desc: 'Nyaman ber-AC', defaultActive: true },
+    { id: 'kurir_barang', icon: DOPEN_ICONS.kurir3d, title: 'Angkut Barang', desc: 'Paket & material', defaultActive: true },
+    { id: 'dopen_food', icon: DOPEN_ICONS.umkm3d, title: 'UMKM', desc: 'Belanja lokal', defaultActive: true },
+    { id: 'titip_belanja', icon: DOPEN_ICONS.titip3d, title: 'Titip Belanja', desc: 'Jasa ke pasar', defaultActive: true },
+    { id: 'isi_galon', icon: DOPEN_ICONS.galon3d, title: 'Galon PP', desc: 'Isi ulang air', defaultActive: true },
+    { id: 'air_tangki', icon: DOPEN_ICONS.airTangki3d, title: 'Air Tangki', desc: 'Air bersih 5000L', defaultActive: false },
+    { id: 'tambal_ban', icon: DOPEN_ICONS.tambalBan3d, title: 'Tambal Ban', desc: 'Panggilan darurat', defaultActive: false },
+    { id: 'laundry', icon: DOPEN_ICONS.laundry3d, title: 'Laundry', desc: 'Cuci antar-jemput', defaultActive: false },
+    { id: 'gunting_rambut', icon: DOPEN_ICONS.barber3d, title: 'Gunting Rambut', desc: 'Barber ke rumah', defaultActive: false }
   ];
 
+  const zoneFlags = getEnabledServicesMap(st.activeZone);
+  const activeServices = allCatalogServices.filter(s => Boolean(zoneFlags[s.id]));
+  const inactiveCatalog = allCatalogServices.filter(s => !Boolean(zoneFlags[s.id]));
+
   const upcomingServices = [
-    { icon: DOPEN_ICONS.airTangki3d, title: 'Air Tangki', desc: 'Air bersih 5000L' },
-    { icon: DOPEN_ICONS.tambalBan3d, title: 'Tambal Ban', desc: 'Panggilan darurat' },
-    { icon: DOPEN_ICONS.laundry3d, title: 'Laundry', desc: 'Cuci antar-jemput' },
-    { icon: DOPEN_ICONS.barber3d, title: 'Gunting Rambut', desc: 'Barber ke rumah' },
+    ...inactiveCatalog.map(ic => ({ icon: ic.icon, title: ic.title, desc: ic.desc })),
     { icon: DOPEN_ICONS.ticket3d, title: 'Tiketing', desc: 'Kapal & Travel' },
     { icon: DOPEN_ICONS.hotel3d, title: 'Hotel', desc: 'Booking kamar' },
     { icon: DOPEN_ICONS.hotel3d, title: 'Penginapan', desc: 'Homestay harian' },
@@ -112,7 +171,7 @@ async function renderCustomerForm() {
     panel.innerHTML = `
       ${renderEmbeddedUserStrip()}
 
-      <div class="text-xs font-extrabold text-slate-700 mb-2">Layanan Utama Dopen</div>
+      <div class="text-xs font-extrabold text-slate-700 mb-2">Layanan Utama Dopen (${st.activeZone.zone_name})</div>
       <div class="grid grid-cols-2 sm:grid-cols-3 gap-2.5 mb-4">
         ${activeServices.map(s => `
           <button onclick="selectService('${s.id}')" class="p-3.5 rounded-2xl flex flex-col items-center justify-center text-center menu-emboss text-slate-700">
@@ -147,12 +206,15 @@ async function renderCustomerForm() {
     try {
       const [{ data: promos }, { data: featuredShops }] = await Promise.all([
         window.sb.from('promos').select('*').eq('is_active', true).limit(4),
-        window.sb.from('merchants').select('*').eq('is_open', true).limit(5)
+        window.sb.from('merchants').select('*').eq('is_open', true).limit(6)
       ]);
+
+      const cityPromos = (promos || []).filter(p => !p.zone_id || p.zone_id === st.activeZone.id);
+      const cityShops = (featuredShops || []).filter(s => !s.zone_id || s.zone_id === st.activeZone.id);
 
       const carouselEl = document.getElementById('homePromoCarousel');
       if (carouselEl) {
-        const promoSlides = (promos || []).map(p => `
+        const promoSlides = cityPromos.map(p => `
           <div onclick="switchTab('wallet')" class="min-w-[240px] bg-dopen-hero text-white p-3.5 rounded-2xl border-2 border-amber-400 shadow-md shrink-0 cursor-pointer flex flex-col justify-between animate-dopen-card">
             <div>
               <span class="px-2 py-0.5 rounded bg-amber-400 text-slate-900 font-black text-[9px] uppercase">VOUCHER PROMO</span>
@@ -163,10 +225,10 @@ async function renderCustomerForm() {
           </div>
         `).join('');
 
-        const umkmAdSlides = (featuredShops || []).map(s => `
+        const umkmAdSlides = cityShops.map(s => `
           <div onclick="selectService('dopen_food'); setTimeout(() => openMerchantShop('${s.id}'), 250);" class="min-w-[240px] bg-gradient-to-br from-amber-50 to-blue-50 p-3.5 rounded-2xl border-2 border-amber-400 shadow-md shrink-0 cursor-pointer flex flex-col justify-between animate-dopen-card">
             <div>
-              <span class="px-2 py-0.5 rounded bg-dopen text-white font-extrabold text-[9px] uppercase">MITRA UMKM PILIHAN</span>
+              <span class="px-2 py-0.5 rounded ${s.is_featured_ad ? 'bg-amber-400 text-slate-900 font-black' : 'bg-dopen text-white font-extrabold'} text-[9px] uppercase">${s.is_featured_ad ? 'IKLAN SPONSOR UMKM' : 'MITRA UMKM PILIHAN'}</span>
               <div class="font-extrabold text-sm text-slate-900 mt-1.5 truncate">${s.shop_name}</div>
               <p class="text-[11px] text-slate-600 truncate mt-0.5">${s.category} • ${s.address}</p>
             </div>
@@ -178,7 +240,7 @@ async function renderCustomerForm() {
           <div class="min-w-[260px] bg-dopen-hero text-white p-3.5 rounded-2xl border-2 border-amber-400 shadow-md shrink-0 animate-dopen-card">
             <span class="px-2 py-0.5 rounded bg-amber-400 text-slate-900 font-black text-[9px] uppercase">SLOT IKLAN UMKM</span>
             <div class="font-extrabold text-sm mt-1.5">Promosikan Usaha Anda di Dopen!</div>
-            <p class="text-[11px] text-blue-100 mt-0.5">Jangkau ribuan pelanggan Kota Kupang setiap hari.</p>
+            <p class="text-[11px] text-blue-100 mt-0.5">Jangkau ribuan pelanggan lokal setiap hari.</p>
           </div>
         ` : '';
 
@@ -231,7 +293,7 @@ function renderModernPaymentSelector(onChangeCallback = 'renderTransportAndCouri
 }
 
 // =========================================================================
-// TRANSPORTASI & ANGKUT BARANG
+// TRANSPORTASI, ANGKUT BARANG & JASA LOKAL (DENGAN ZONA MEDAN KHUSUS)
 // =========================================================================
 function addExtraStop() {
   if (extraStops.length >= 3) return showDopenToast('Maksimal 3 titik singgah.', 'error');
@@ -275,6 +337,19 @@ function getFleetFareMultiplier() {
   return 1;
 }
 
+function computeRouteTerrainInfo(baseAdjustedFare) {
+  const st = window.DOPEN_STATE;
+  const pts = [
+    st.pickupCoords,
+    st.dropoffCoords,
+    ...extraStops.filter(s => s && s.lat && s.lng)
+  ];
+  if (typeof evaluateTerrainSurcharge === 'function') {
+    return evaluateTerrainSurcharge(baseAdjustedFare, pts, st.activeZone?.id || null);
+  }
+  return { extraAmount: 0, matchedAreas: [] };
+}
+
 function renderTransportAndCourierArea() {
   const st = window.DOPEN_STATE;
   const validStopsCount = extraStops.filter(s => s && (s.address.trim().length > 0 || (s.lat && s.lng))).length;
@@ -285,7 +360,10 @@ function renderTransportAndCourierArea() {
   const discountVal = safeMoney(st.discount);
   const mult = getFleetFareMultiplier();
   const adjustedGross = Math.round((baseGross * mult) / 500) * 500;
-  const totalWithStops = Math.max(0, adjustedGross - discountVal) + extraStopFee;
+  const terrain = computeRouteTerrainInfo(adjustedGross);
+  lastTerrainInfo = terrain;
+
+  const totalWithStops = Math.max(0, adjustedGross + terrain.extraAmount - discountVal) + extraStopFee;
   const savedPlaces = getSavedPlaces();
 
   const isStage2Complete = Boolean(st.dropoffCoords && safeMoney(st.distanceKm) > 0);
@@ -397,6 +475,7 @@ function renderTransportAndCourierArea() {
         <div class="space-y-1 pt-1">
           <div class="flex justify-between"><span class="text-slate-600">Total Jarak Rute</span><strong id="distDisplay">${safeMoney(st.distanceKm)} km</strong></div>
           <div class="flex justify-between"><span class="text-slate-600">Tarif Armada</span><span id="grossFareDisplay">Rp ${adjustedGross.toLocaleString('id-ID')}</span></div>
+          ${terrain.extraAmount > 0 ? `<div class="flex justify-between text-amber-800 font-bold"><span>Medan (${terrain.matchedAreas.join(', ')})</span><strong>+ Rp ${terrain.extraAmount.toLocaleString('id-ID')}</strong></div>` : ''}
           ${validStopsCount > 0 ? `<div class="flex justify-between ${extraStopFee === 0 ? 'text-dopen font-bold' : 'text-slate-700'}"><span>Singgah (${validStopsCount} titik • ${extraStopFee === 0 ? 'Searah' : 'Memutar'})</span><strong>${extraStopFee === 0 ? 'GRATIS (Rp 0)' : '+ Rp ' + extraStopFee.toLocaleString('id-ID')}</strong></div>` : ''}
           <div class="flex justify-between text-amber-700 font-semibold"><span>Diskon Promo</span><span id="discountDisplay">- Rp ${discountVal.toLocaleString('id-ID')}</span></div>
           <div class="flex justify-between text-base font-black text-dopen border-t border-blue-200 pt-1.5"><span>Total Bayar</span><span id="finalFareDisplay">Rp ${totalWithStops.toLocaleString('id-ID')}</span></div>
@@ -466,6 +545,7 @@ function checkTitipStage2Ready() {
 }
 
 async function submitTitipBelanjaOrder() {
+  if (checkCurfewBeforeOrder()) return;
   const st = window.DOPEN_STATE;
   const marketName = document.getElementById('titipMarketName').value.trim();
   const listText = document.getElementById('titipListInput').value.trim();
@@ -541,6 +621,7 @@ function renderDopenGalonForm() {
 }
 
 async function submitGallonOrder(deliveryFee, refillEstimate) {
+  if (checkCurfewBeforeOrder()) return;
   const st = window.DOPEN_STATE;
   const homeAddr = document.getElementById('gallonHomeAddr').value.trim();
   const depotName = gallonDepotMode === 'custom' ? (document.getElementById('customDepotInput')?.value.trim() || 'Depot Air Langganan') : 'Depot Air Terdekat';
@@ -576,7 +657,8 @@ async function renderDopenUmkmCatalog() {
         window.sb.from('merchants').select('*').eq('is_open', true),
         window.sb.from('merchant_products').select('*, merchant:merchants!merchant_id(id, shop_name, is_open)').eq('is_available', true)
       ]);
-      const filteredShops = (shops || []).filter(s => selectedShopCategory === 'Semua' || s.category === selectedShopCategory);
+      const zoneShops = (shops || []).filter(s => !s.zone_id || s.zone_id === st.activeZone?.id);
+      const filteredShops = zoneShops.filter(s => selectedShopCategory === 'Semua' || s.category === selectedShopCategory);
       const searchedProducts = productSearchQuery.trim().length >= 2 ? (allProducts || []).filter(p => p.merchant?.is_open && p.name.toLowerCase().includes(productSearchQuery.toLowerCase())) : [];
 
       area.innerHTML = `
@@ -656,6 +738,7 @@ function updateFoodCart(id, name, price, unit, delta) {
 }
 
 async function submitFoodOrder(foodSubtotal, deliveryFee) {
+  if (checkCurfewBeforeOrder()) return;
   const st = window.DOPEN_STATE;
   const itemsList = Object.values(foodCart);
   if (itemsList.length === 0) return showDopenToast('Pilih minimal 1 produk!', 'error');
@@ -677,7 +760,7 @@ async function submitFoodOrder(foodSubtotal, deliveryFee) {
 }
 
 // =========================================================================
-// ORDER AKTIF CUSTOMER + AKTIVASI RADAR PULSE DI PETA
+// ORDER AKTIF CUSTOMER + RADAR PULSE DI PETA
 // =========================================================================
 function togglePraiseStatus(status) { selectedPraiseStatus = status; selectedBadges = []; renderCustomerActiveOrder(); }
 function toggleBadgeTag(tag) {
@@ -813,6 +896,7 @@ async function applyPromoCode() {
 }
 
 async function submitOrder() {
+  if (checkCurfewBeforeOrder()) return;
   const st = window.DOPEN_STATE;
   if (!st.dropoffCoords || safeMoney(st.distanceKm) <= 0) return showDopenToast('Tentukan titik tujuan terlebih dahulu!', 'error');
   const validStops = extraStops.map(s => s.address.trim()).filter(Boolean);
@@ -820,8 +904,9 @@ async function submitOrder() {
 
   const mult = getFleetFareMultiplier();
   const adjustedGross = Math.round((safeMoney(st.grossFare) * mult) / 500) * 500;
-  const totalGross = adjustedGross + extraStopFee;
-  const totalFinal = Math.max(0, adjustedGross - safeMoney(st.discount)) + extraStopFee;
+  const terrain = computeRouteTerrainInfo(adjustedGross);
+  const totalGross = adjustedGross + terrain.extraAmount + extraStopFee;
+  const totalFinal = Math.max(0, adjustedGross + terrain.extraAmount - safeMoney(st.discount)) + extraStopFee;
 
   const commPct = safeMoney(st.activeZone?.commission_pct || 15);
   const platformFee = Math.round((totalGross * commPct) / 100);
@@ -837,13 +922,20 @@ async function submitOrder() {
     ? (document.getElementById('passengerPhoneInput')?.value.trim() || '')
     : (document.getElementById('recipientPhoneInput')?.value.trim() || '');
 
+  const noteParts = [];
+  if (terrain.matchedAreas.length > 0) noteParts.push(`Medan: ${terrain.matchedAreas.join(', ')} (+Rp ${terrain.extraAmount.toLocaleString('id-ID')})`);
+  if (isOrderForOther && passengerName) noteParts.push(`Jemput Tamu: ${passengerName}`);
+  if (st.selectedService === 'kurir_barang' && document.getElementById('itemDescInput')?.value) {
+    noteParts.unshift(document.getElementById('itemDescInput').value.trim());
+  }
+
   const { data, error } = await window.sb.from('orders').insert([{
     order_code: 'DPN-' + Date.now().toString().slice(-6), customer_id: st.user.id, zone_id: st.activeZone.id, service_type: st.selectedService,
     vehicle_subtype: chosenSubtype,
     pickup_address: document.getElementById('pickupText').value.trim() || 'Titik Jemput', pickup_lat: st.pickupCoords.lat, pickup_lng: st.pickupCoords.lng,
     dropoff_address: document.getElementById('dropoffText').value.trim() || 'Titik Tujuan', dropoff_lat: st.dropoffCoords.lat, dropoff_lng: st.dropoffCoords.lng,
     stops_info: validStops.length > 0 ? `${validStops.join(' → ')} (${extraStopFee === 0 ? 'Searah' : 'Memutar'})` : null, stops_count: validStops.length,
-    item_description: st.selectedService === 'kurir_barang' ? (document.getElementById('itemDescInput')?.value || '') : (isOrderForOther ? `Jemput Tamu: ${passengerName}` : null),
+    item_description: noteParts.length > 0 ? noteParts.join(' • ') : null,
     recipient_name: passengerName || null,
     recipient_phone: passengerPhone || null,
     distance_km: safeMoney(st.distanceKm), gross_fare: totalGross, promo_id: st.promoId, discount_amount: safeMoney(st.discount), final_fare: totalFinal,

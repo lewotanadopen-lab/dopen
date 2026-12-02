@@ -581,6 +581,17 @@ async function refreshProfile() {
 }
 
 function renderNavigation() {
+  const rolePanel = document.getElementById('rolePanel');
+  if (rolePanel) {
+    if (isAnyAdmin() && isDesktopViewport()) {
+      rolePanel.classList.remove('lg:w-[460px]', 'lg:shrink-0');
+      rolePanel.classList.add('lg:flex-1', 'lg:w-auto');
+    } else {
+      rolePanel.classList.remove('lg:flex-1', 'lg:w-auto');
+      rolePanel.classList.add('lg:w-[460px]', 'lg:shrink-0');
+    }
+  }
+  
   const role = window.DOPEN_STATE.profile?.role || 'customer';
   const nav = document.getElementById('bottomNav');
   const desktopNav = document.getElementById('desktopNavItems');

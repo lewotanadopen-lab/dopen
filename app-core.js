@@ -1,4 +1,4 @@
-// app-core.js - Inti Dopen (RBAC, Kas 1 Pintu, Verifikasi Selfie Driver, Kompensasi Terjamin, Curfew & Terrain)
+// app-core.js - Inti Dopen (RBAC, MFA Google Authenticator, Auto-Logout 20m, Chat Internal, Kas 1 Pintu, Selfie & Terrain)
 let isRegisterMode = false;
 let gpsInterval = null;
 let wakeLock = null;
@@ -7,9 +7,11 @@ let pinnedAnnouncement = '';
 let html5QrScanner = null;
 let isCustomerMapOpen = false;
 let cachedTerrainZones = [];
+let adminIdleTimer = null;
+let adminIdleGuardStarted = false;
 
 // =========================================================================
-// HELPER RBAC, DESKTOP GUARD, ADMIN LOGS & KOMPENSASI TERJAMIN
+// HELPER RBAC, DESKTOP GUARD, IDLE AUTO-LOGOUT & KOMPENSASI TERJAMIN
 // =========================================================================
 function isSuperAdmin() {
   const r = window.DOPEN_STATE?.profile?.role;
@@ -26,6 +28,97 @@ function isAnyAdmin() {
 
 function isDesktopViewport() {
   return window.innerWidth >= 1024;
+}
+
+function initAdminIdleLogoutGuard() {
+  if (!isAnyAdmin() || adminIdleGuardStarted) return;
+  adminIdleGuardStarted = true;
+  const IDLE_LIMIT_MS = 20 * 60 * 1000; // 20 menit
+
+  const resetTimer = () => {
+    if (adminIdleTimer) clearTimeout(adminIdleTimer);
+    adminIdleTimer = setTimeout(async () => {
+      await showDopenAlert(
+        'Sesi Berakhir Otomatis',
+        'Demi keamanan posko, akun Admin otomatis keluar karena tidak ada aktivitas selama 20 menit.',
+        'Login Ulang'
+      );
+      logoutUser();
+    }, IDLE_LIMIT_MS);
+  };
+
+  ['mousemove', 'keydown', 'click', 'scroll', 'touchstart'].forEach(evt => {
+    window.addEventListener(evt, resetTimer, { passive: true });
+  });
+  resetTimer();
+}
+
+async function enforceMfaChallengeIfNeeded() {
+  try {
+    const { data: aalData, error } = await window.sb.auth.mfa.getAuthenticatorAssuranceLevel();
+    if (error || !aalData) return true;
+    if (aalData.nextLevel === 'aal2' && aalData.currentLevel !== 'aal2') {
+      const { data: factorsData } = await window.sb.auth.mfa.listFactors();
+      const totpFactor = (factorsData?.totp || []).find(f => f.status === 'verified');
+      if (!totpFactor) return true;
+
+      return await new Promise((resolve) => {
+        const modal = document.getElementById('dopenCustomDialog');
+        const box = document.getElementById('dopenCustomDialogBox');
+        if (!modal || !box) return resolve(true);
+
+        box.innerHTML = `
+          <div class="w-12 h-12 rounded-2xl bg-dopen text-amber-300 border-2 border-amber-400 flex items-center justify-center mx-auto mb-3 font-black text-lg">${DOPEN_ICONS.shield}</div>
+          <div class="font-extrabold text-base text-slate-900 mb-1">Verifikasi Google Authenticator</div>
+          <p class="text-xs text-slate-600 leading-relaxed mb-3">Masukkan 6 digit kode dari aplikasi Google Authenticator di HP Anda untuk masuk ke Dashboard.</p>
+          <input id="mfaLoginCodeInput" type="text" inputmode="numeric" maxlength="6" placeholder="000000" class="w-full px-3.5 py-3 border-2 border-slate-300 focus:border-amber-400 rounded-xl text-center text-lg font-black tracking-[0.4em] mb-2 focus:outline-none" />
+          <p id="mfaLoginErr" class="text-[11px] text-red-600 font-bold mb-3 hidden"></p>
+          <div class="grid grid-cols-2 gap-2">
+            <button id="btnMfaCancel" class="bg-slate-100 text-slate-700 font-bold py-2.5 rounded-xl text-xs">Keluar</button>
+            <button id="btnMfaVerify" class="bg-dopen text-white font-extrabold py-2.5 rounded-xl border border-amber-400 text-xs">Verifikasi</button>
+          </div>
+        `;
+        modal.classList.remove('hidden');
+        const inp = document.getElementById('mfaLoginCodeInput');
+        const errEl = document.getElementById('mfaLoginErr');
+        inp.focus();
+
+        document.getElementById('btnMfaCancel').onclick = () => {
+          modal.classList.add('hidden');
+          logoutUser();
+          resolve(false);
+        };
+
+        document.getElementById('btnMfaVerify').onclick = async () => {
+          const code = inp.value.trim();
+          if (code.length !== 6) {
+            errEl.innerText = 'Masukkan tepat 6 digit angka.';
+            errEl.classList.remove('hidden');
+            return;
+          }
+          const btn = document.getElementById('btnMfaVerify');
+          btn.disabled = true; btn.innerText = 'Memeriksa...';
+          errEl.classList.add('hidden');
+          const { error: verErr } = await window.sb.auth.mfa.challengeAndVerify({
+            factorId: totpFactor.id,
+            code
+          });
+          if (verErr) {
+            btn.disabled = false; btn.innerText = 'Verifikasi';
+            errEl.innerText = 'Kode salah atau kedaluwarsa. Coba kode terbaru.';
+            errEl.classList.remove('hidden');
+          } else {
+            modal.classList.add('hidden');
+            showDopenToast('Verifikasi Google Authenticator berhasil!');
+            resolve(true);
+          }
+        };
+      });
+    }
+    return true;
+  } catch (e) {
+    return true;
+  }
 }
 
 function needsDriverSelfieCheck(zone, profile) {
@@ -116,20 +209,15 @@ function isHourInRange(currentHour, startHour, endHour) {
   const e = Number(endHour);
   if (!Number.isFinite(s) || !Number.isFinite(e)) return false;
   if (s === e) return false;
-  if (s < e) {
-    return currentHour >= s && currentHour < e;
-  }
+  if (s < e) return currentHour >= s && currentHour < e;
   return currentHour >= s || currentHour < e;
 }
 
 function getZoneCurfewStatus(zone) {
-  if (!zone) return { blocked: false, reason: '', message: '' };
-  if (!zone.curfew_enabled) return { blocked: false, reason: '', message: '' };
-
+  if (!zone || !zone.curfew_enabled) return { blocked: false, reason: '', message: '' };
   const nowHour = new Date().getHours();
   const hasSchedule = Number(zone.curfew_start_hour) !== Number(zone.curfew_end_hour);
   const inCurfewHour = hasSchedule ? isHourInRange(nowHour, zone.curfew_start_hour, zone.curfew_end_hour) : true;
-
   const isBlocked = !hasSchedule || inCurfewHour;
   const politeMsg = zone.curfew_notice ||
     `Demi keselamatan bersama, layanan Dopen di wilayah ${zone.zone_name} sedang dihentikan sementara karena situasi keamanan / jam rawan. Terima kasih atas pengertian Anda.`;
@@ -142,12 +230,9 @@ function getZoneCurfewStatus(zone) {
 }
 
 function isFairDispatchActive(zone) {
-  if (!zone) return false;
-  if (zone.dispatch_mode !== 'auto_fair') return false;
+  if (!zone || zone.dispatch_mode !== 'auto_fair') return false;
   if (zone.fair_dispatch_active) return true;
-
-  const nowHour = new Date().getHours();
-  return isHourInRange(nowHour, zone.fair_dispatch_start_hour, zone.fair_dispatch_end_hour);
+  return isHourInRange(new Date().getHours(), zone.fair_dispatch_start_hour, zone.fair_dispatch_end_hour);
 }
 
 async function loadTerrainSurcharges(zoneId) {
@@ -183,9 +268,7 @@ function evaluateTerrainSurcharge(baseFare, coordsList = [], zoneId = null) {
     );
     if (hitsPoint) {
       const val = Number(tz.surcharge_value) || 0;
-      const add = tz.surcharge_type === 'fixed'
-        ? val
-        : Math.round((fare * val) / 100);
+      const add = tz.surcharge_type === 'fixed' ? val : Math.round((fare * val) / 100);
       if (add > 0) {
         extraAmount += add;
         const labelMedan = tz.terrain_type === 'damaged_road' ? 'Jalan Rusak' : 'Medan Berbukit';
@@ -270,7 +353,7 @@ function showDopenPrompt(title, placeholderText = 'Ketik di sini...') {
 
     box.innerHTML = `
       <div class="font-extrabold text-base text-dopen mb-1">${title}</div>
-      <p class="text-[11px] text-slate-500 mb-3">Simpan titik ini agar mudah dipilih kembali</p>
+      <p class="text-[11px] text-slate-500 mb-3">Masukkan informasi di bawah ini</p>
       <input id="dopenDialogInput" type="text" placeholder="${placeholderText}" class="w-full px-3.5 py-2.5 border-2 border-slate-200 focus:border-amber-400 rounded-xl text-xs font-bold mb-4 focus:outline-none" />
       <div class="grid grid-cols-2 gap-2">
         <button id="btnPromptCancel" class="bg-slate-100 text-slate-700 font-bold py-2.5 rounded-xl text-xs">Batal</button>
@@ -424,6 +507,7 @@ const DOPEN_ICONS = {
   navHome: `<svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>`,
   navHistory: `<svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect width="8" height="4" x="8" y="2" rx="1" ry="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="M12 11h4"/><path d="M12 16h4"/><path d="M8 11h.01"/><path d="M8 16h.01"/></svg>`,
   navWallet: `<svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1"/><path d="M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4"/></svg>`,
+  navChat: `<svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>`,
   navProfile: `<svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>`,
   qris: `<svg class="w-5 h-5 inline mr-1 -mt-0.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect width="5" height="5" x="3" y="3" rx="1"/><rect width="5" height="5" x="16" y="3" rx="1"/><rect width="5" height="5" x="3" y="16" rx="1"/><path d="M21 16h-3a2 2 0 0 0-2 2v3"/><path d="M21 21v.01"/><path d="M12 7v3a2 2 0 0 1-2 2H7"/><path d="M3 12h.01"/><path d="M12 3h.01"/><path d="M12 16v.01"/><path d="M16 12h1"/><path d="M21 12v.01"/><path d="M12 21v-1"/></svg>`,
   bell: `<svg class="w-4 h-4 inline mr-1 -mt-0.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>`
@@ -587,6 +671,9 @@ function renderEmbeddedUserStrip() {
     : (assignedZone ? assignedZone.zone_name : (isZoneAvailable && st.activeZone ? st.activeZone.zone_name : 'Luar Area'));
 
   const avatarSrc = p.avatar_url || 'icon-dopen.png?v=2';
+  const shiftBadge = isCityAdmin()
+    ? `<span class="px-2 py-0.5 rounded-md font-extrabold text-[9px] ${p.is_on_shift ? 'bg-emerald-400 text-slate-900' : 'bg-white/20 text-blue-100'}">${p.is_on_shift ? '● SHIFT AKTIF' : '○ OFF SHIFT'}</span>`
+    : '';
 
   return `
     <div class="bg-dopen-hero text-white rounded-2xl p-3.5 mb-3 border-2 border-amber-400 shadow-md">
@@ -598,9 +685,10 @@ function renderEmbeddedUserStrip() {
           </div>
           <div>
             <div class="font-extrabold text-sm leading-tight">${p.full_name}</div>
-            <div class="flex items-center gap-1.5 mt-1">
+            <div class="flex flex-wrap items-center gap-1.5 mt-1">
               <span class="px-2 py-0.5 rounded-md bg-amber-400 text-slate-900 font-extrabold text-[10px]">${roleLabel}</span>
               <span class="text-[10px] text-amber-200 font-semibold">• ${zoneBadge}</span>
+              ${shiftBadge}
             </div>
           </div>
         </button>
@@ -709,6 +797,7 @@ async function handleAuth() {
 
 async function logoutUser() {
   if (gpsInterval) clearInterval(gpsInterval);
+  if (adminIdleTimer) clearTimeout(adminIdleTimer);
   await window.sb.auth.signOut();
   location.reload();
 }
@@ -751,14 +840,16 @@ function renderNavigation() {
     { id: 'home', icon: DOPEN_ICONS.navHome, label: 'Analitik' },
     { id: 'history', icon: DOPEN_ICONS.navHistory, label: 'Audit & Log' },
     { id: 'wallet', icon: DOPEN_ICONS.navWallet, label: 'Approval' },
+    { id: 'admin_chat', icon: DOPEN_ICONS.navChat, label: 'Chat Cabang' },
     { id: 'radar_map', icon: DOPEN_ICONS.navHome, label: 'Peta Radar' },
     { id: 'profile', icon: DOPEN_ICONS.navProfile, label: 'Kota & RBAC' }
   ] : isCityAdmin() ? [
-    { id: 'home', icon: DOPEN_ICONS.navHome, label: 'Pantau Kota' },
+    { id: 'home', icon: DOPEN_ICONS.navHome, label: 'Dashboard Kota' },
     { id: 'history', icon: DOPEN_ICONS.navHistory, label: 'Order Kota' },
-    { id: 'wallet', icon: DOPEN_ICONS.navWallet, label: 'Mitra & Usul' },
+    { id: 'wallet', icon: DOPEN_ICONS.navWallet, label: 'Kas & Mitra' },
+    { id: 'admin_chat', icon: DOPEN_ICONS.navChat, label: 'Chat Pusat' },
     { id: 'radar_map', icon: DOPEN_ICONS.navHome, label: 'Peta Radar' },
-    { id: 'profile', icon: DOPEN_ICONS.navProfile, label: 'Identitas' }
+    { id: 'profile', icon: DOPEN_ICONS.navProfile, label: 'Pribadi & 2FA' }
   ] : [
     { id: 'home', icon: DOPEN_ICONS.navHome, label: 'Pesan' },
     { id: 'history', icon: DOPEN_ICONS.navHistory, label: 'Aktivitas' },
@@ -794,7 +885,7 @@ function switchTab(tabId) {
     return;
   }
 
-  ['home', 'history', 'wallet', 'radar_map', 'profile'].forEach(id => {
+  ['home', 'history', 'wallet', 'admin_chat', 'radar_map', 'profile'].forEach(id => {
     const el = document.getElementById(`nav-${id}`);
     if (el) {
       el.classList.toggle('nav-pill-active', id === tabId);
@@ -814,6 +905,9 @@ function switchTab(tabId) {
     renderHomeTab();
   } else if (tabId === 'radar_map' && isAnyAdmin()) {
     if (typeof renderAdminRadarMapTab === 'function') renderAdminRadarMapTab();
+  } else if (tabId === 'admin_chat' && isAnyAdmin()) {
+    toggleCustomerMapPicker(false);
+    if (typeof renderAdminChatTab === 'function') renderAdminChatTab();
   } else {
     toggleCustomerMapPicker(false);
     if (tabId === 'history') renderHistoryTab();
@@ -854,6 +948,17 @@ function subscribeRealtime() {
     if (payload.new) renderDriverPin(payload.new);
   }).subscribe();
 
+  window.sb.channel('live-admin-chat').on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'admin_messages' }, payload => {
+    if (!isAnyAdmin()) return;
+    if (payload.new && payload.new.sender_id !== st.user?.id) {
+      playDopenRingtone();
+      showDopenToast('Pesan baru di Chat Internal Admin!');
+    }
+    if (st.currentTab === 'admin_chat' && typeof renderAdminChatTab === 'function') {
+      renderAdminChatTab();
+    }
+  }).subscribe();
+
   window.sb.channel('live-orders').on('postgres_changes', { event: '*', schema: 'public', table: 'orders' }, async payload => {
     if (!st.profile) return;
     if (st.profile.role === 'customer' && st.activeOrder && payload.new.id === st.activeOrder.id) {
@@ -885,6 +990,9 @@ async function checkSession() {
   const { data: { session } } = await window.sb.auth.getSession();
   if (!session) return;
 
+  const mfaOk = await enforceMfaChallengeIfNeeded();
+  if (!mfaOk) return;
+
   const st = window.DOPEN_STATE;
   st.user = session.user;
   document.getElementById('authSection').classList.add('hidden');
@@ -899,7 +1007,9 @@ async function checkSession() {
 
   await refreshProfile();
 
-  if (!isAnyAdmin()) {
+  if (isAnyAdmin()) {
+    initAdminIdleLogoutGuard();
+  } else {
     document.getElementById('bottomNav').classList.remove('hidden');
   }
 

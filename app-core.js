@@ -1,4 +1,4 @@
-// app-core.js - Inti Dopen (Desktop-Only Guard untuk Admin, 1 Menu Peta Radar Khusus, RBAC & Neon Loader)
+// app-core.js - Inti Dopen (RBAC Super Admin & City Admin, Curfew/Darurat, Auto-Dispatch Adil & Terrain Surcharge)
 let isRegisterMode = false;
 let gpsInterval = null;
 let wakeLock = null;
@@ -6,6 +6,7 @@ let isZoneAvailable = true;
 let pinnedAnnouncement = '';
 let html5QrScanner = null;
 let isCustomerMapOpen = false;
+let cachedTerrainZones = [];
 
 // =========================================================================
 // HELPER RBAC, DESKTOP GUARD & ADMIN ACTIVITY LOGS
@@ -61,6 +62,99 @@ async function logAdminActivity(actionType, targetInfo = '', details = '', zoneI
       details: details
     }]);
   } catch (e) {}
+}
+
+// =========================================================================
+// HELPER JAM RAWAN / DARURAT, AUTO-DISPATCH ADIL & ZONA MEDAN KHUSUS
+// =========================================================================
+function isHourInRange(currentHour, startHour, endHour) {
+  const s = Number(startHour);
+  const e = Number(endHour);
+  if (!Number.isFinite(s) || !Number.isFinite(e)) return false;
+  if (s === e) return false;
+  if (s < e) {
+    return currentHour >= s && currentHour < e;
+  }
+  // Rentang melewati tengah malam (misal jam 22 s.d. jam 5 pagi)
+  return currentHour >= s || currentHour < e;
+}
+
+function getZoneCurfewStatus(zone) {
+  if (!zone) return { blocked: false, reason: '', message: '' };
+  if (!zone.curfew_enabled) return { blocked: false, reason: '', message: '' };
+
+  const nowHour = new Date().getHours();
+  const hasSchedule = Number(zone.curfew_start_hour) !== Number(zone.curfew_end_hour);
+  const inCurfewHour = hasSchedule ? isHourInRange(nowHour, zone.curfew_start_hour, zone.curfew_end_hour) : true;
+
+  // Jika curfew_enabled aktif tanpa rentang jam spesifik (misal jam sama), anggap darurat/kerusuhan massal aktif penuh.
+  // Jika ada rentang jam berbeda, aktif pada jam tersebut atau jika diaktifkan darurat oleh admin.
+  const isBlocked = !hasSchedule || inCurfewHour;
+  const politeMsg = zone.curfew_notice ||
+    `Demi keselamatan bersama, layanan Dopen di wilayah ${zone.zone_name} sedang dihentikan sementara karena situasi keamanan / jam rawan. Terima kasih atas pengertian Anda.`;
+
+  return {
+    blocked: isBlocked,
+    reason: hasSchedule ? `Jam Rawan (${String(zone.curfew_start_hour).padStart(2, '0')}:00 - ${String(zone.curfew_end_hour).padStart(2, '0')}:00)` : 'Situasi Darurat / Keamanan Wilayah',
+    message: politeMsg
+  };
+}
+
+function isFairDispatchActive(zone) {
+  if (!zone) return false;
+  if (zone.dispatch_mode !== 'auto_fair') return false;
+  if (zone.fair_dispatch_active) return true;
+
+  const nowHour = new Date().getHours();
+  return isHourInRange(nowHour, zone.fair_dispatch_start_hour, zone.fair_dispatch_end_hour);
+}
+
+async function loadTerrainSurcharges(zoneId) {
+  try {
+    let q = window.sb.from('zone_terrain_surcharges').select('*').eq('is_active', true);
+    if (zoneId) q = q.eq('zone_id', zoneId);
+    const { data } = await q;
+    cachedTerrainZones = data || [];
+    return cachedTerrainZones;
+  } catch (e) {
+    return cachedTerrainZones;
+  }
+}
+
+function evaluateTerrainSurcharge(baseFare, coordsList = [], zoneId = null) {
+  const fare = Number(baseFare) || 0;
+  const validCoords = (coordsList || []).filter(c => c && Number.isFinite(Number(c.lat)) && Number.isFinite(Number(c.lng)));
+  if (fare <= 0 || validCoords.length === 0 || !cachedTerrainZones.length) {
+    return { extraAmount: 0, matchedAreas: [] };
+  }
+
+  const zonesToCheck = zoneId
+    ? cachedTerrainZones.filter(z => !z.zone_id || z.zone_id === zoneId)
+    : cachedTerrainZones;
+
+  let extraAmount = 0;
+  const matchedAreas = [];
+
+  zonesToCheck.forEach(tz => {
+    const rad = Number(tz.radius_km) || 1.0;
+    const hitsPoint = validCoords.some(pt =>
+      getDistanceKmBetween(Number(pt.lat), Number(pt.lng), Number(tz.center_lat), Number(tz.center_lng)) <= rad
+    );
+    if (hitsPoint) {
+      const val = Number(tz.surcharge_value) || 0;
+      const add = tz.surcharge_type === 'fixed'
+        ? val
+        : Math.round((fare * val) / 100);
+      if (add > 0) {
+        extraAmount += add;
+        const labelMedan = tz.terrain_type === 'damaged_road' ? 'Jalan Rusak' : 'Medan Berbukit';
+        matchedAreas.push(`${tz.area_name} (${labelMedan})`);
+      }
+    }
+  });
+
+  extraAmount = Math.round(extraAmount / 500) * 500;
+  return { extraAmount, matchedAreas };
 }
 
 // =========================================================================
@@ -228,7 +322,6 @@ function initMobileBackButtonGuard() {
   });
 }
 
-// Kontrol visibilitas peta: khusus customer (saat order/pilih rute) atau admin di menu 'radar_map'
 function toggleCustomerMapPicker(show, mode = 'dropoff') {
   isCustomerMapOpen = show;
   if (typeof mapClickMode !== 'undefined') mapClickMode = mode;
@@ -427,8 +520,14 @@ function autoDetectActiveZone(lat, lng) {
     const dist = getDistanceKmBetween(lat, lng, Number(z.center_lat), Number(z.center_lng));
     if (dist < minDistance) { minDistance = dist; nearestZone = z; }
   });
-  if (nearestZone && minDistance <= 45) { st.activeZone = nearestZone; isZoneAvailable = true; }
-  else isZoneAvailable = false;
+  const allowedRadius = Number(nearestZone?.radius_km) || 35;
+  if (nearestZone && minDistance <= allowedRadius) {
+    st.activeZone = nearestZone;
+    isZoneAvailable = true;
+    loadTerrainSurcharges(nearestZone.id);
+  } else {
+    isZoneAvailable = false;
+  }
 }
 
 function renderEmbeddedUserStrip() {
@@ -591,7 +690,7 @@ function renderNavigation() {
       rolePanel.classList.add('lg:w-[460px]', 'lg:shrink-0');
     }
   }
-  
+
   const role = window.DOPEN_STATE.profile?.role || 'customer';
   const nav = document.getElementById('bottomNav');
   const desktopNav = document.getElementById('desktopNavItems');
@@ -627,7 +726,6 @@ function renderNavigation() {
     { id: 'profile', icon: DOPEN_ICONS.navProfile, label: 'Identitas' }
   ];
 
-  // Admin tidak menggunakan bottomNav di HP karena khusus layar komputer/laptop
   if (isAnyAdmin()) {
     nav.classList.add('hidden');
   } else {
@@ -649,7 +747,6 @@ function switchTab(tabId) {
   const st = window.DOPEN_STATE;
   st.currentTab = tabId;
 
-  // Jika Admin membuka di layar sempit/HP, kunci akses ke blok informasi khusus komputer/laptop
   if (isAnyAdmin() && !isDesktopViewport()) {
     toggleCustomerMapPicker(false);
     document.getElementById('rolePanel').innerHTML = renderAdminDesktopOnlyBlock();
@@ -753,7 +850,11 @@ async function checkSession() {
   document.getElementById('appSection').classList.remove('hidden');
 
   const { data: zones } = await window.sb.from('service_zones').select('*').eq('is_active', true).order('created_at', { ascending: true });
-  if (zones && zones.length > 0) { st.allZones = zones; st.activeZone = zones[0]; }
+  if (zones && zones.length > 0) {
+    st.allZones = zones;
+    st.activeZone = zones[0];
+    await loadTerrainSurcharges(st.activeZone.id);
+  }
 
   await refreshProfile();
 

@@ -1,4 +1,4 @@
-// app-admin.js - Dashboard Data Super Admin & City Admin + Validasi Klaim Insiden, Blokir Fiktif, Kontrol Kota & Radar
+// app-admin.js - Dashboard Data Super Admin & City Admin + Kas 1 Pintu, Verifikasi Selfie, Klaim Insiden, Blokir & Radar
 let adminOrderPeriod = 'monthly'; // 'daily' | 'weekly' | 'monthly'
 let adminAuditSubTab = 'orders';  // 'orders' | 'logs'
 
@@ -84,7 +84,7 @@ async function renderAdminRadarMapTab() {
         ${sosList.map(s => `
           <div class="py-1 border-t border-slate-700 flex justify-between items-center gap-2">
             <div><strong>${s.order_code}</strong> • ${s.incident_note || s.dropoff_address}</div>
-            ${(s.incident_lat || s.pickup_lat) ? `<a href="https://maps.google.com/?q=${s.incident_lat || s.pickup_lat},${s.incident_lng || s.pickup_lng}" target="_blank" class="px-2 py-1 rounded bg-amber-400 text-slate-900 font-black text-[10px] shrink-0">Peta WA/GPS</a>` : ''}
+            ${(s.incident_lat || s.pickup_lat) ? `<a href="https://maps.google.com/?q=${s.incident_lat || s.pickup_lat},${s.incident_lng || s.pickup_lng}" target="_blank" class="px-2 py-1 rounded bg-amber-400 text-slate-900 font-black text-[10px] shrink-0">Lokasi GPS</a>` : ''}
           </div>
         `).join('')}
       </div>
@@ -132,14 +132,16 @@ async function renderAdminHome() {
       { data: profiles },
       { data: onlineDrivers },
       { data: logs },
-      { data: pendingApprovals }
+      { data: pendingApprovals },
+      { data: remittances }
     ] = await Promise.all([
       window.sb.from('service_zones').select('*').order('created_at', { ascending: true }),
       window.sb.from('orders').select('*').order('created_at', { ascending: false }),
       window.sb.from('profiles').select('id, full_name, role, total_trips, assigned_zone_id, dopen_kit_issued, wallet_balance'),
       window.sb.from('driver_locations').select('*').eq('is_online', true),
       window.sb.from('admin_logs').select('*').order('created_at', { ascending: false }).limit(200),
-      window.sb.from('approval_requests').select('id').eq('status', 'pending')
+      window.sb.from('approval_requests').select('id').eq('status', 'pending'),
+      window.sb.from('hq_cash_remittances').select('*')
     ]);
 
     const allZones = zones || [];
@@ -148,6 +150,7 @@ async function renderAdminHome() {
     const allProfiles = profiles || [];
     const allOnline = onlineDrivers || [];
     const allLogs = logs || [];
+    const allRemit = remittances || [];
 
     if (!isSuper) {
       const myZone = allZones.find(z => z.id === myZoneId) || null;
@@ -252,8 +255,8 @@ async function renderAdminHome() {
 
         <div class="grid grid-cols-2 gap-3">
           <button onclick="switchTab('wallet')" class="p-4 rounded-2xl bg-blue-50 border-2 border-amber-300 text-left hover:bg-blue-100/70 transition">
-            <div class="text-xs font-black text-dopen">Verifikasi, Klaim & Usul</div>
-            <div class="text-[11px] text-slate-600 mt-1">Validasi insiden, Dopen Kit, saldo & usulan ke pusat</div>
+            <div class="text-xs font-black text-dopen">Verifikasi, Kas 1 Pintu & Usul</div>
+            <div class="text-[11px] text-slate-600 mt-1">Top-up posko, setor kas ke pusat, klaim & usul</div>
           </button>
           <button onclick="switchTab('radar_map')" class="p-4 rounded-2xl bg-slate-50 border-2 border-slate-200 text-left hover:border-amber-400 transition">
             <div class="text-xs font-black text-slate-800">Buka Peta Radar</div>
@@ -285,6 +288,7 @@ async function renderAdminHome() {
     const cancelRatePct = allOrders.length ? ((cancelledAll.length / allOrders.length) * 100).toFixed(1) : '0.0';
     const totalPlatformRevenue = completedAll.reduce((s, o) => s + (Number(o.platform_fee) || 0), 0);
     const totalGrossOmzet = completedAll.reduce((s, o) => s + (Number(o.gross_fare) || 0), 0);
+    const totalReceivedHq = allRemit.filter(r => r.status === 'received_hq').reduce((s, r) => s + (Number(r.amount) || 0), 0);
 
     const cityStats = allZones.map(z => {
       const zOrders = allOrders.filter(o => o.zone_id === z.id);
@@ -322,7 +326,8 @@ async function renderAdminHome() {
 
     const sosOrders = allOrders.filter(o => o.sos_alert && o.status !== 'completed' && o.status !== 'cancelled');
     const pendingClaimsCount = allOrders.filter(o => o.incident_status === 'pending_review').length;
-    const pendingAppCount = (pendingApprovals || []).length + pendingClaimsCount;
+    const pendingRemitCount = allRemit.filter(r => r.status === 'pending_hq').length;
+    const pendingAppCount = (pendingApprovals || []).length + pendingClaimsCount + pendingRemitCount;
 
     panel.innerHTML = `
       ${renderEmbeddedUserStrip()}
@@ -342,8 +347,8 @@ async function renderAdminHome() {
       ${pendingAppCount > 0 ? `
         <button onclick="switchTab('wallet')" class="w-full bg-amber-50 hover:bg-amber-100 border-2 border-amber-400 rounded-2xl p-3.5 mb-4 flex justify-between items-center text-left transition shadow-sm animate-dopen-card">
           <div>
-            <div class="text-xs font-black text-amber-900">Menunggu Persetujuan & Validasi (${pendingAppCount})</div>
-            <div class="text-[11px] text-amber-800 font-semibold">Ada usulan cabang atau klaim insiden (order fiktif / ban bocor) yang perlu ditinjau</div>
+            <div class="text-xs font-black text-amber-900">Menunggu Persetujuan, Setoran Kas 1 Pintu & Validasi (${pendingAppCount})</div>
+            <div class="text-[11px] text-amber-800 font-semibold">Ada usulan cabang, setoran kas cabang ke rekening pusat, atau klaim insiden</div>
           </div>
           <span class="px-3 py-1.5 rounded-xl bg-dopen text-white text-[11px] font-black shrink-0">Tinjau →</span>
         </button>
@@ -355,7 +360,7 @@ async function renderAdminHome() {
             <div>
               <div class="text-[10px] font-extrabold text-amber-300 uppercase tracking-widest">Total Pendapatan Platform</div>
               <div class="text-3xl font-black mt-1 tracking-tight">${moneyFmt(totalPlatformRevenue)}</div>
-              <div class="text-[11px] text-blue-200 mt-1">Omzet Bruto Ekosistem: <strong class="text-white">${moneyFmt(totalGrossOmzet)}</strong></div>
+              <div class="text-[11px] text-blue-200 mt-1">Omzet Bruto: <strong class="text-white">${moneyFmt(totalGrossOmzet)}</strong> • Kas 1 Pintu Diterima: <strong class="text-amber-200">${moneyFmt(totalReceivedHq)}</strong></div>
             </div>
             <span class="px-3 py-1 rounded-xl bg-white/15 border border-amber-300/60 text-[11px] font-black text-amber-200">${allOnline.length} Online</span>
           </div>
@@ -645,7 +650,7 @@ async function renderHistoryTab() {
 }
 
 // =========================================================================
-// 3. TAB APPROVAL SYSTEM, VALIDASI KLAIM INSIDEN & BLOKIR AKUN FIKTIF
+// 3. TAB APPROVAL, KAS 1 PINTU, VALIDASI KLAIM INSIDEN, BLOKIR & SALDO
 // =========================================================================
 async function renderWalletOrPromoTab() {
   toggleCustomerMapPicker(false);
@@ -714,7 +719,8 @@ async function renderWalletOrPromoTab() {
     { data: approvals },
     { data: shops },
     { data: incidentOrders },
-    { data: suspendedUsers }
+    { data: suspendedUsers },
+    { data: remittances }
   ] = await Promise.all([
     window.sb.from('service_zones').select('*'),
     window.sb.from('profiles').select('*').eq('role', 'driver'),
@@ -722,21 +728,75 @@ async function renderWalletOrPromoTab() {
     window.sb.from('approval_requests').select('*, requester:profiles!requester_id(full_name), zone:service_zones!zone_id(zone_name)').order('created_at', { ascending: false }).limit(30),
     window.sb.from('merchants').select('id, shop_name, zone_id, is_featured_ad').eq('is_open', true),
     window.sb.from('orders').select('*').eq('incident_status', 'pending_review').order('created_at', { ascending: false }),
-    window.sb.from('profiles').select('id, full_name, phone, role, suspension_reason, pending_penalty_amount').eq('is_suspended', true)
+    window.sb.from('profiles').select('id, full_name, phone, role, suspension_reason, pending_penalty_amount').eq('is_suspended', true),
+    window.sb.from('hq_cash_remittances').select('*, zone:service_zones!zone_id(zone_name), submitter:profiles!submitted_by(full_name)').order('created_at', { ascending: false }).limit(30)
   ]);
 
   const zoneObjMap = Object.fromEntries((zones || []).map(z => [z.id, z]));
+  const activeZoneObj = zoneObjMap[myZoneId] || st.activeZone || {};
+  const hqAccountLabel = activeZoneObj.hq_bank_account || 'Rekening Resmi Dopen (1 Pintu Pusat)';
+
   const filteredClaims = (!isSuper && myZoneId)
     ? (incidentOrders || []).filter(o => o.zone_id === myZoneId)
     : (incidentOrders || []);
 
+  const filteredReqs = (!isSuper && myZoneId)
+    ? (pendingReqs || []).filter(r => !r.driver_id || true)
+    : (pendingReqs || []);
+
   const pendingApprovals = (approvals || []).filter(a => a.status === 'pending');
   const myCityShops = isSuper ? (shops || []) : (shops || []).filter(s => s.zone_id === myZoneId);
+  const myRemittances = (!isSuper && myZoneId)
+    ? (remittances || []).filter(r => r.zone_id === myZoneId)
+    : (remittances || []);
 
   panel.innerHTML = `
     ${renderEmbeddedUserStrip()}
 
-    <!-- 0. VALIDASI KLAIM INSIDEN DRIVER (ORDER FIKTIF & BAN BOCOR / KERUSAKAN MOTOR) -->
+    <!-- SETORAN KAS 1 PINTU KE REKENING PERUSAHAAN -->
+    ${!isSuper ? `
+      <div class="bg-blue-50/80 border-2 border-amber-400 rounded-2xl p-4 mb-5 space-y-2.5 text-xs animate-dopen-card">
+        <div class="font-black text-dopen text-sm">Setoran Kas Posko ke Rekening 1 Pintu Perusahaan</div>
+        <div class="text-[11px] text-slate-600">Rekening Tujuan Resmi: <strong>${hqAccountLabel}</strong></div>
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-2">
+          <input id="remitAmount" type="number" placeholder="Nominal setoran tunai (Rp)" class="px-3 py-2 bg-white border rounded-xl font-bold" />
+          <input id="remitRef" type="text" placeholder="No. Referensi / Tanggal Setor" class="px-3 py-2 bg-white border rounded-xl font-semibold" />
+        </div>
+        <input id="remitNotes" type="text" placeholder="Catatan setoran posko (cth: Setoran top-up tunai shift pagi/siang)..." class="w-full px-3 py-2 bg-white border rounded-xl" />
+        <label class="block border-2 border-dashed border-amber-400 bg-white rounded-xl p-2 text-center cursor-pointer font-bold text-slate-700">
+          ${DOPEN_ICONS.camera} <span id="remitProofLabel">Foto Bukti Transfer / Setoran 1 Pintu</span>
+          <input id="remitProofInput" type="file" accept="image/*" onchange="document.getElementById('remitProofLabel').innerText = this.files[0]?.name || 'Bukti dipilih'" class="hidden" />
+        </label>
+        <button onclick="submitHqCashRemittance()" class="w-full bg-dopen text-white font-extrabold py-2.5 rounded-xl border border-amber-400 shadow">Kirim Bukti Setoran Kas ke Pusat</button>
+      </div>
+    ` : `
+      <div class="mb-5 animate-dopen-card">
+        <h3 class="font-black text-sm text-dopen mb-2">Setoran Kas 1 Pintu dari Cabang / Kota (${myRemittances.filter(r => r.status === 'pending_hq').length} Menunggu)</h3>
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+          ${myRemittances.map(rm => `
+            <div class="p-3.5 bg-white border-2 ${rm.status === 'pending_hq' ? 'border-amber-400' : 'border-slate-200'} rounded-2xl text-xs space-y-2">
+              <div class="flex justify-between items-start">
+                <div>
+                  <span class="px-2 py-0.5 rounded ${rm.status === 'received_hq' ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-900'} text-[9px] font-black uppercase">${rm.status === 'received_hq' ? 'DITERIMA PUSAT' : (rm.status === 'rejected' ? 'DITOLAK' : 'MENUNGGU')}</span>
+                  <div class="font-extrabold text-sm text-slate-900 mt-1">${moneyFmt(rm.amount)} • ${rm.zone?.zone_name || 'Wilayah'}</div>
+                  <div class="text-[10px] text-slate-600">Penyetor: <strong>${rm.submitter?.full_name || 'Admin Kota'}</strong> • Ref: ${rm.bank_reference || '-'}</div>
+                </div>
+              </div>
+              ${rm.notes ? `<p class="text-[11px] text-slate-600">${rm.notes}</p>` : ''}
+              ${rm.proof_url ? `<img src="${rm.proof_url}" class="w-full max-h-36 object-cover rounded-xl border" />` : ''}
+              ${rm.status === 'pending_hq' ? `
+                <div class="grid grid-cols-2 gap-2">
+                  <button onclick="verifyHqRemittance('${rm.id}', 'rejected')" class="bg-slate-200 text-slate-800 font-bold py-2 rounded-xl">Tolak</button>
+                  <button onclick="verifyHqRemittance('${rm.id}', 'received_hq')" class="bg-dopen text-white font-extrabold py-2 rounded-xl border border-amber-400">Terima Kas ke Pusat</button>
+                </div>
+              ` : ''}
+            </div>
+          `).join('') || '<p class="text-xs text-slate-400 text-center py-3 bg-slate-50 rounded-2xl col-span-full">Belum ada setoran kas dari cabang.</p>'}
+        </div>
+      </div>
+    `}
+
+    <!-- VALIDASI KLAIM INSIDEN DRIVER (ORDER FIKTIF & BAN BOCOR / KERUSAKAN MOTOR) -->
     <div class="mb-5 animate-dopen-card">
       <h3 class="font-black text-sm text-dopen mb-2">Validasi Klaim Insiden Driver (${filteredClaims.length})</h3>
       <div class="grid grid-cols-1 md:grid-cols-2 gap-2.5">
@@ -776,7 +836,7 @@ async function renderWalletOrPromoTab() {
       </div>
     </div>
 
-    <!-- AKUN TERBLOKIR SEMENTARA (KLARIFIKASI / PENGGANTIAN KERUGIAN) -->
+    <!-- AKUN TERBLOKIR SEMENTARA (KLARIFIKASI / PENGGANTIAN KERUGIAN / ANTI-JOKI) -->
     ${(suspendedUsers && suspendedUsers.length > 0) ? `
       <div class="mb-5 animate-dopen-card">
         <h3 class="font-black text-sm text-slate-900 mb-2">Akun Diblokir Sementara / Klarifikasi (${suspendedUsers.length})</h3>
@@ -794,7 +854,7 @@ async function renderWalletOrPromoTab() {
       </div>
     ` : ''}
 
-    <!-- 1. SECURE APPROVAL SYSTEM -->
+    <!-- SECURE APPROVAL SYSTEM -->
     ${isSuper ? `
       <div class="mb-5 animate-dopen-card">
         <h3 class="font-black text-sm text-dopen mb-2">Persetujuan Perubahan Penting (${pendingApprovals.length})</h3>
@@ -845,10 +905,10 @@ async function renderWalletOrPromoTab() {
       </div>
     `}
 
-    <!-- 2. ANTREAN VERIFIKASI SALDO -->
-    <h3 class="font-black text-sm text-dopen mb-2">Antrean Verifikasi Saldo (${(pendingReqs || []).length})</h3>
+    <!-- ANTREAN VERIFIKASI SALDO (TERMASUK SETOR TUNAI POSKO) -->
+    <h3 class="font-black text-sm text-dopen mb-2">Antrean Verifikasi Saldo (${filteredReqs.length})</h3>
     <div class="space-y-2.5 mb-5">
-      ${(pendingReqs || []).map(r => {
+      ${filteredReqs.map(r => {
         const isTopup = r.request_type === 'topup';
         return `
           <div class="p-3.5 bg-blue-50 border-2 border-amber-400 rounded-2xl text-xs space-y-2">
@@ -867,7 +927,7 @@ async function renderWalletOrPromoTab() {
       }).join('') || '<p class="text-xs text-slate-400 text-center py-3 bg-slate-50 rounded-2xl">Tidak ada pengajuan saldo tertunda.</p>'}
     </div>
 
-    <!-- 3. STATUS DOPEN KIT MITRA DRIVER -->
+    <!-- STATUS DOPEN KIT MITRA DRIVER -->
     <h3 class="font-black text-sm text-dopen mb-2">Status Dopen Kit Mitra (${(drivers || []).length})</h3>
     <div class="grid grid-cols-1 md:grid-cols-2 gap-2 mb-4">
       ${(drivers || []).map(d => {
@@ -889,6 +949,57 @@ async function renderWalletOrPromoTab() {
       }).join('')}
     </div>
   `;
+}
+
+async function submitHqCashRemittance() {
+  const st = window.DOPEN_STATE;
+  const amount = Number(document.getElementById('remitAmount').value);
+  const bankRef = document.getElementById('remitRef').value.trim();
+  const notes = document.getElementById('remitNotes').value.trim();
+  const fileEl = document.getElementById('remitProofInput');
+
+  if (!amount || amount <= 0) return showDopenToast('Isi nominal setoran kas yang valid!', 'error');
+
+  let proofUrl = null;
+  if (fileEl && fileEl.files[0]) {
+    proofUrl = await compressProductImage(fileEl.files[0], 520);
+  }
+
+  const { error } = await window.sb.from('hq_cash_remittances').insert([{
+    zone_id: st.profile?.assigned_zone_id || st.activeZone?.id || null,
+    submitted_by: st.user.id,
+    amount,
+    bank_reference: bankRef || null,
+    proof_url: proofUrl,
+    notes: notes || 'Setoran kas 1 pintu ke rekening pusat',
+    status: 'pending_hq'
+  }]);
+
+  if (error) return showDopenAlert('Gagal Mengirim Setoran', error.message);
+  await logAdminActivity('SUBMIT_HQ_REMITTANCE', moneyFmt(amount), `Ref: ${bankRef || '-'} • ${notes || ''}`);
+  showDopenToast('Bukti setoran kas ke rekening 1 pintu dikirim ke Super Admin!');
+  renderWalletOrPromoTab();
+}
+
+async function verifyHqRemittance(remitId, decision) {
+  const st = window.DOPEN_STATE;
+  const { data: rm } = await window.sb.from('hq_cash_remittances').select('*').eq('id', remitId).single();
+  if (!rm) return;
+
+  await window.sb.from('hq_cash_remittances').update({
+    status: decision,
+    verified_by: st.user.id,
+    verified_at: new Date().toISOString()
+  }).eq('id', remitId);
+
+  await logAdminActivity(
+    decision === 'received_hq' ? 'RECEIVE_HQ_REMITTANCE' : 'REJECT_HQ_REMITTANCE',
+    moneyFmt(rm.amount),
+    `Status: ${decision} (Ref: ${rm.bank_reference || '-'})`,
+    rm.zone_id
+  );
+  showDopenToast(decision === 'received_hq' ? 'Setoran kas resmi tercatat diterima di rekening 1 pintu!' : 'Setoran ditolak.');
+  renderWalletOrPromoTab();
 }
 
 async function resolveIncidentClaim(orderId, decision) {
@@ -914,20 +1025,17 @@ async function resolveIncidentClaim(orderId, decision) {
   const inputAmount = Number(document.getElementById(`claimCompVal-${orderId}`)?.value) || 0;
   const finalAmount = Math.max(0, Math.min(maxCap, inputAmount));
 
-  const { data: drvProf } = await window.sb.from('profiles').select('wallet_balance, full_name').eq('id', ord.driver_id).single();
-  const newDriverBal = Number(drvProf?.wallet_balance || 0) + finalAmount;
-
-  await window.sb.from('profiles').update({ wallet_balance: newDriverBal }).eq('id', ord.driver_id);
-  await window.sb.from('wallet_transactions').insert([{
-    user_id: ord.driver_id,
-    order_id: ord.id,
-    type: 'incident_compensation',
-    amount: finalAmount,
-    balance_after: newDriverBal,
-    notes: isFict
-      ? `Kompensasi Order Fiktif ${ord.order_code} (Saldo Deposit)`
-      : `Bantuan Ban Bocor / Kerusakan Motor ${ord.order_code}`
-  }]);
+  if (typeof creditDriverCompensation === 'function') {
+    await creditDriverCompensation(
+      ord.driver_id,
+      finalAmount,
+      'incident_compensation',
+      ord.id,
+      isFict
+        ? `Kompensasi Order Fiktif ${ord.order_code} (Saldo Deposit)`
+        : `Bantuan Ban Bocor / Kerusakan Motor ${ord.order_code}`
+    );
+  }
 
   await window.sb.from('orders').update({
     incident_status: 'approved',
@@ -936,7 +1044,6 @@ async function resolveIncidentClaim(orderId, decision) {
     cancel_reason: isFict ? 'Order fiktif / pemesan tidak dapat dihubungi (tervalidasi)' : 'Kendala ban bocor / kerusakan motor saat antar (terbantu)'
   }).eq('id', orderId);
 
-  // Jika order fiktif tervalidasi, blokir sementara akun pemesan hingga klarifikasi/penggantian kerugian
   if (isFict && ord.customer_id) {
     await window.sb.from('profiles').update({
       is_suspended: true,
@@ -948,7 +1055,7 @@ async function resolveIncidentClaim(orderId, decision) {
   await logAdminActivity(
     'APPROVE_INCIDENT_CLAIM',
     ord.order_code,
-    `Cairkan ${moneyFmt(finalAmount)} ke saldo driver ${drvProf?.full_name || ''}${isFict ? ' & blokir sementara pemesan' : ''}`,
+    `Cairkan ${moneyFmt(finalAmount)} ke saldo driver${isFict ? ' & blokir sementara pemesan' : ''}`,
     ord.zone_id
   );
 
@@ -1072,7 +1179,7 @@ async function rejectWalletRequest(reqId) {
 }
 
 // =========================================================================
-// 4. TAB IDENTITAS, MULTI-CITY CONFIG, PLAFON KOMPENSASI, RBAC & MEDAN
+// 4. TAB IDENTITAS, MULTI-CITY CONFIG, SELFIE CHECK, KAS 1 PINTU & RBAC
 // =========================================================================
 async function renderProfileTab() {
   toggleCustomerMapPicker(false);
@@ -1159,7 +1266,7 @@ async function renderProfileTab() {
       </div>
     </div>
 
-    <h3 class="font-black text-sm text-dopen mb-2.5">Kontrol Layanan, Keseimbangan Driver, Jam Rawan & Plafon Bantuan per Kota (${allZones.length})</h3>
+    <h3 class="font-black text-sm text-dopen mb-2.5">Kontrol Layanan, Keseimbangan Driver, Jam Rawan, Plafon & Selfie per Kota (${allZones.length})</h3>
     <div class="grid grid-cols-1 xl:grid-cols-2 gap-3 mb-4">
       ${allZones.map(z => {
         const svcFlags = parseZoneServices(z.enabled_services);
@@ -1182,7 +1289,15 @@ async function renderProfileTab() {
               <div><label class="text-[10px] text-slate-500 font-bold">Komisi (%)</label><input id="commPct-${z.id}" type="number" value="${z.commission_pct ?? 15}" class="w-full px-2 py-1.5 bg-white border rounded-lg font-extrabold" /></div>
             </div>
 
-            <!-- PLAFON KOMPENSASI & BANTUAN DRIVER (DIKONTROL PUSAT) -->
+            <div class="p-2.5 bg-white rounded-xl border border-slate-200 space-y-2">
+              <div class="font-extrabold text-slate-800">Rekening 1 Pintu & Anti-Joki Selfie</div>
+              <input id="hqAcc-${z.id}" type="text" value="${(z.hq_bank_account || 'Rekening Resmi Dopen (1 Pintu Pusat)').replace(/"/g, '&quot;')}" placeholder="Info rekening 1 pintu perusahaan" class="w-full px-2.5 py-1.5 bg-slate-50 border rounded-lg text-[11px] font-bold" />
+              <label class="flex items-center gap-2 font-bold text-slate-700 cursor-pointer">
+                <input id="selfieChk-${z.id}" type="checkbox" ${z.selfie_check_enabled ? 'checked' : ''} class="accent-blue-600" />
+                <span>Wajibkan Verifikasi Selfie Harian Driver (Kunci Go Online jika belum selfie)</span>
+              </label>
+            </div>
+
             <div class="p-2.5 bg-blue-50/70 rounded-xl border border-blue-200 space-y-2">
               <div class="font-extrabold text-dopen">Plafon Kompensasi & Bantuan Driver (Kas Pusat)</div>
               <div class="grid grid-cols-2 gap-2">
@@ -1204,7 +1319,6 @@ async function renderProfileTab() {
               <div><span class="text-[9px] text-slate-500 font-bold">Kompensasi Batal Sepihak (%)</span><input id="compPct-${z.id}" type="number" value="${z.cancel_compensation_pct ?? 40}" class="w-full px-2 py-1 bg-white border rounded-lg font-extrabold" /></div>
             </div>
 
-            <!-- AUTO-DISPATCH ADIL BERJADWAL -->
             <div class="p-2.5 bg-white rounded-xl border border-blue-200 space-y-2">
               <div class="font-extrabold text-dopen">Distribusi Order & Jadwal Auto-Dispatch Adil</div>
               <div class="grid grid-cols-3 gap-1.5">
@@ -1221,7 +1335,6 @@ async function renderProfileTab() {
               </label>
             </div>
 
-            <!-- JAM RAWAN / NONAKTIF DARURAT -->
             <div class="p-2.5 bg-amber-50/80 rounded-xl border border-amber-300 space-y-2">
               <div class="font-extrabold text-amber-900">Pembatasan Jam Rawan & Darurat Keamanan</div>
               <label class="flex items-center gap-2 font-bold text-slate-800 cursor-pointer">
@@ -1235,7 +1348,6 @@ async function renderProfileTab() {
               <input id="curfewMsg-${z.id}" type="text" value="${(z.curfew_notice || '').replace(/"/g, '&quot;')}" placeholder="Pesan santun ke pelanggan & driver..." class="w-full px-2.5 py-1.5 bg-white border rounded-lg text-[11px]" />
             </div>
 
-            <!-- SAKELAR LAYANAN PER KOTA -->
             <div class="p-2.5 bg-white rounded-xl border border-slate-200">
               <div class="font-extrabold text-slate-800 mb-1.5">Layanan Aktif di ${z.zone_name}:</div>
               <div class="grid grid-cols-2 gap-1.5">
@@ -1254,7 +1366,6 @@ async function renderProfileTab() {
       }).join('')}
     </div>
 
-    <!-- ZONA MEDAN KHUSUS (JALAN RUSAK / MEDAN BERBUKIT) -->
     <div class="bg-white border-2 border-amber-400 rounded-2xl p-4 mb-4 space-y-3 text-xs shadow-sm">
       <div class="font-black text-sm text-dopen">Zona Tarif Khusus: Jalan Rusak & Medan Berbukit</div>
       <div class="grid grid-cols-1 md:grid-cols-2 gap-2">
@@ -1348,6 +1459,9 @@ async function updateZoneConfig(zoneId, zoneName) {
   const baseBike = Math.max(2000, Number(document.getElementById(`baseBike-${zoneId}`).value) || 5000);
   const kmBike = Math.max(1000, Number(document.getElementById(`kmBike-${zoneId}`).value) || 2500);
 
+  const hqAcc = (document.getElementById(`hqAcc-${zoneId}`)?.value || 'Rekening Resmi Dopen (1 Pintu Pusat)').trim();
+  const selfieChk = document.getElementById(`selfieChk-${zoneId}`)?.checked ?? false;
+
   const fictEn = document.getElementById(`fictEn-${zoneId}`)?.checked ?? true;
   const fictMax = Math.max(0, Number(document.getElementById(`fictMax-${zoneId}`)?.value) || 50000);
   const tireEn = document.getElementById(`tireEn-${zoneId}`)?.checked ?? true;
@@ -1377,6 +1491,8 @@ async function updateZoneConfig(zoneId, zoneName) {
     cancel_compensation_pct: comp,
     base_fare_bike: baseBike,
     per_km_bike: kmBike,
+    hq_bank_account: hqAcc,
+    selfie_check_enabled: selfieChk,
     fictitious_order_comp_enabled: fictEn,
     fictitious_order_max_comp: fictMax,
     tire_repair_aid_enabled: tireEn,
@@ -1392,7 +1508,7 @@ async function updateZoneConfig(zoneId, zoneName) {
     enabled_services: servicesObj
   }).eq('id', zoneId);
 
-  await logAdminActivity('UPDATE_CITY_CONFIG', zoneName, `Radius ${radKm}km, MaxDrv ${maxDrv}, Fiktif maks ${moneyFmt(fictMax)}, Ban maks ${moneyFmt(tireMax)}`, zoneId);
+  await logAdminActivity('UPDATE_CITY_CONFIG', zoneName, `Radius ${radKm}km, MaxDrv ${maxDrv}, Selfie ${selfieChk}, Fiktif maks ${moneyFmt(fictMax)}`, zoneId);
   showDopenToast(`Semua pengaturan ${zoneName} berhasil disimpan!`);
   renderProfileTab();
 }

@@ -1,4 +1,4 @@
-// app-admin.js - Dashboard Elegan Super Admin & City Admin + Grafik, Chat Pusat-Cabang, Shift, MFA Google Authenticator & Plafon Harian
+// app-admin.js - Dashboard Elegan Super Admin & City Admin + Data Mitra, Rekening Kerja QR, Kas 1 Pintu, Chat, Shift & 2FA
 let adminOrderPeriod = 'monthly'; // 'daily' | 'weekly' | 'monthly'
 let adminAuditSubTab = 'orders';  // 'orders' | 'logs'
 let selectedChatZoneId = null;
@@ -49,6 +49,348 @@ function parseZoneServices(raw) {
   };
   if (!raw || typeof raw !== 'object') return defaults;
   return { ...defaults, ...raw };
+}
+
+// =========================================================================
+// MENU BARU: DATA MITRA & REKENING KERJA DOPEN (ADMIN KOTA & SUPER ADMIN)
+// =========================================================================
+async function renderAdminPartnersTab() {
+  toggleCustomerMapPicker(false);
+  const st = window.DOPEN_STATE;
+  const panel = document.getElementById('rolePanel');
+  const isSuper = isSuperAdmin();
+  const myZoneId = st.profile?.assigned_zone_id;
+
+  if (typeof setDopenLoading === 'function') setDopenLoading(true);
+  try {
+    const [
+      { data: zones },
+      { data: drivers },
+      { data: shops },
+      { data: completedOrders },
+      { data: workStatements }
+    ] = await Promise.all([
+      window.sb.from('service_zones').select('id, zone_name'),
+      window.sb.from('profiles').select('*').eq('role', 'driver').order('total_trips', { ascending: false }),
+      window.sb.from('merchants').select('*').order('created_at', { ascending: false }),
+      window.sb.from('orders').select('driver_id, merchant_id, gross_fare, driver_net_income, food_subtotal, zone_id').eq('status', 'completed'),
+      window.sb.from('work_statement_requests').select('*, partner:profiles!partner_id(full_name, phone, avg_rating), zone:service_zones!zone_id(zone_name)').order('created_at', { ascending: false }).limit(50)
+    ]);
+
+    const zoneMap = Object.fromEntries((zones || []).map(z => [z.id, z.zone_name]));
+    const filteredDrivers = (!isSuper && myZoneId)
+      ? (drivers || []).filter(d => !d.assigned_zone_id || d.assigned_zone_id === myZoneId)
+      : (drivers || []);
+    const filteredShops = (!isSuper && myZoneId)
+      ? (shops || []).filter(s => !s.zone_id || s.zone_id === myZoneId)
+      : (shops || []);
+    const filteredWs = (!isSuper && myZoneId)
+      ? (workStatements || []).filter(w => !w.zone_id || w.zone_id === myZoneId)
+      : (workStatements || []);
+
+    const drvIncomeMap = {};
+    (completedOrders || []).forEach(o => {
+      if (o.driver_id) {
+        if (!drvIncomeMap[o.driver_id]) drvIncomeMap[o.driver_id] = { trips: 0, net: 0 };
+        drvIncomeMap[o.driver_id].trips += 1;
+        drvIncomeMap[o.driver_id].net += Number(o.driver_net_income) || 0;
+      }
+    });
+
+    const pendingCityWs = filteredWs.filter(w => w.status === 'pending_city');
+    const pendingHqWs = filteredWs.filter(w => w.status === 'pending_hq');
+    const approvedWs = filteredWs.filter(w => w.status === 'approved');
+
+    panel.innerHTML = `
+      ${renderEmbeddedUserStrip()}
+
+      <div class="bg-gradient-to-r from-[#051E4A] to-[#1264D8] text-white rounded-3xl p-4 mb-4 border-2 border-amber-400 shadow-md flex flex-wrap justify-between items-center gap-3 animate-dopen-card">
+        <div>
+          <div class="text-[10px] font-black uppercase tracking-widest text-amber-300">Database & Rekening Kerja Mitra</div>
+          <h3 class="text-lg font-black">${isSuper ? 'Data Seluruh Mitra & Rilis Rekening Kerja' : `Data Mitra ${zoneMap[myZoneId] || 'Cabang'}`}</h3>
+          <div class="text-[11px] text-blue-200 mt-0.5">Driver: <strong>${filteredDrivers.length}</strong> • UMKM: <strong>${filteredShops.length}</strong> • Rekening Kerja Rilis: <strong>${approvedWs.length}</strong></div>
+        </div>
+        <button onclick="exportPartnersPerformanceCSV()" class="px-4 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-900 font-black text-xs shadow shrink-0">
+          Unduh Rekap Kinerja (CSV)
+        </button>
+      </div>
+
+      <!-- ANTREAN REKENING KERJA DOPEN (2 LAPIS: KOTA -> PUSAT) -->
+      <div class="bg-white border-2 border-amber-400 rounded-3xl p-4 mb-5 space-y-3 shadow-sm animate-dopen-card">
+        <div class="flex justify-between items-center">
+          <div>
+            <div class="font-black text-sm text-dopen">Pengajuan Rekening Kerja Dopen (Bank / Koperasi)</div>
+            <div class="text-[11px] text-slate-500">Alur: Mitra Ajukan → Verifikasi Admin Kota → Rilis & QR Validasi Admin Pusat</div>
+          </div>
+          <span class="px-2.5 py-1 rounded-xl bg-amber-100 text-amber-900 font-black text-[10px]">
+            ${isSuper ? `${pendingHqWs.length} Siap Rilis Pusat` : `${pendingCityWs.length} Menunggu Kota`}
+          </span>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+          ${filteredWs.map(w => {
+            const statusBadge = w.status === 'approved'
+              ? '<span class="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 font-black text-[9px]">✓ RILIS & QR AKTIF</span>'
+              : w.status === 'pending_hq'
+                ? '<span class="px-2 py-0.5 rounded bg-blue-100 text-dopen font-black text-[9px]">MENUNGGU PUSAT</span>'
+                : w.status === 'rejected'
+                  ? '<span class="px-2 py-0.5 rounded bg-slate-200 text-slate-600 font-black text-[9px]">DITOLAK</span>'
+                  : '<span class="px-2 py-0.5 rounded bg-amber-100 text-amber-900 font-black text-[9px]">MENUNGGU KOTA</span>';
+
+            let actionBtns = '';
+            if (!isSuper && w.status === 'pending_city') {
+              actionBtns = `
+                <div class="grid grid-cols-2 gap-2 pt-1.5">
+                  <button onclick="cityReviewWorkStatement('${w.id}', 'rejected')" class="bg-slate-200 text-slate-800 font-bold py-2 rounded-xl text-[11px]">Tolak</button>
+                  <button onclick="cityReviewWorkStatement('${w.id}', 'pending_hq')" class="bg-dopen text-white font-extrabold py-2 rounded-xl border border-amber-400 text-[11px]">Teruskan ke Pusat →</button>
+                </div>
+              `;
+            } else if (isSuper && (w.status === 'pending_hq' || w.status === 'pending_city')) {
+              actionBtns = `
+                <div class="grid grid-cols-2 gap-2 pt-1.5">
+                  <button onclick="hqReleaseWorkStatement('${w.id}', 'rejected')" class="bg-slate-200 text-slate-800 font-bold py-2 rounded-xl text-[11px]">Tolak</button>
+                  <button onclick="hqReleaseWorkStatement('${w.id}', 'approved')" class="bg-dopen text-white font-extrabold py-2 rounded-xl border border-amber-400 text-[11px]">Rilis & Terbitkan QR</button>
+                </div>
+              `;
+            } else if (w.status === 'approved') {
+              actionBtns = `
+                <button onclick="printWorkStatementDocument('${w.id}')" class="w-full mt-1.5 bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold py-2 rounded-xl text-[11px] shadow">
+                  Cetak / Unduh PDF (${w.document_code})
+                </button>
+              `;
+            }
+
+            return `
+              <div class="p-3.5 bg-slate-50 border-2 ${w.status === 'approved' ? 'border-emerald-300' : 'border-slate-200'} rounded-2xl text-xs space-y-1.5">
+                <div class="flex justify-between items-start gap-2">
+                  <div>
+                    <div class="font-extrabold text-sm text-slate-900">${w.partner?.full_name || w.snapshot_partner_name || 'Mitra'}</div>
+                    <div class="text-[10px] text-slate-500">${w.partner_role === 'merchant' ? 'Mitra UMKM' : 'Mitra Driver'} • ${w.zone?.zone_name || w.snapshot_zone_name || '-'}</div>
+                  </div>
+                  ${statusBadge}
+                </div>
+                <div class="text-[11px] text-slate-700"><strong>Periode:</strong> ${w.period_start} s.d. ${w.period_end}</div>
+                <div class="text-[11px] text-slate-700"><strong>Keperluan:</strong> ${w.purpose}</div>
+                ${w.status === 'approved' ? `<div class="text-[11px] font-bold text-emerald-700">Tercatat: ${w.snapshot_total_trips} trip • Bersih ${moneyFmt(w.snapshot_net_income)}</div>` : ''}
+                ${actionBtns}
+              </div>
+            `;
+          }).join('') || '<p class="text-xs text-slate-400 text-center py-4 col-span-full">Belum ada pengajuan Rekening Kerja dari mitra.</p>'}
+        </div>
+      </div>
+
+      <!-- DAFTAR MITRA DRIVER -->
+      <h3 class="font-black text-sm text-dopen mb-2">Daftar Mitra Driver (${filteredDrivers.length})</h3>
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-2.5 mb-5">
+        ${filteredDrivers.map(d => {
+          const tier = getDriverTierBadge(d.total_trips, d.avg_rating);
+          const stat = drvIncomeMap[d.id] || { trips: 0, net: 0 };
+          return `
+            <div class="p-3.5 bg-white border-2 border-slate-200 rounded-2xl text-xs space-y-2 shadow-sm">
+              <div class="flex justify-between items-start">
+                <div>
+                  <strong class="text-sm text-slate-900">${d.full_name}</strong>
+                  <span class="text-[10px] text-dopen font-bold ml-1">(${tier.tierName} • ★ ${Number(d.avg_rating || 5).toFixed(1)})</span>
+                  <div class="text-slate-500 mt-0.5">HP: ${d.phone || '-'} • Saldo: <strong>${moneyFmt(d.wallet_balance)}</strong></div>
+                  <div class="text-[10px] text-emerald-700 font-bold mt-0.5">Order Selesai: ${Math.max(Number(d.total_trips) || 0, stat.trips)} • Pendapatan Tercatat: ${moneyFmt(stat.net)}</div>
+                </div>
+                <span class="px-2 py-1 rounded-lg text-[10px] font-extrabold ${d.dopen_kit_issued ? 'bg-blue-50 text-dopen border border-amber-400' : 'bg-slate-200 text-slate-600'}">${d.dopen_kit_issued ? 'KIT AKTIF' : 'BELUM KIT'}</span>
+              </div>
+              <button onclick="toggleDopenKit('${d.id}', ${d.dopen_kit_issued}, '${(d.full_name || '').replace(/'/g, '')}')" class="w-full bg-slate-100 hover:bg-slate-200 text-slate-800 py-2 rounded-xl font-bold text-xs">
+                ${d.dopen_kit_issued ? 'Nonaktifkan Dopen Kit' : 'Aktifkan Dopen Kit'}
+              </button>
+            </div>
+          `;
+        }).join('') || '<p class="text-xs text-slate-400 text-center py-4 col-span-full bg-slate-50 rounded-2xl">Belum ada mitra driver terdaftar.</p>'}
+      </div>
+
+      <!-- DAFTAR MITRA UMKM -->
+      <h3 class="font-black text-sm text-dopen mb-2">Daftar Mitra UMKM (${filteredShops.length})</h3>
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-2.5 mb-4">
+        ${filteredShops.map(s => `
+          <div class="p-3.5 bg-white border border-slate-200 rounded-2xl text-xs flex justify-between items-center gap-2">
+            <div>
+              <div class="font-extrabold text-sm text-slate-900">${s.shop_name}</div>
+              <div class="text-[10px] text-amber-700 font-bold">${s.category} • ${s.address}</div>
+            </div>
+            <span class="px-2.5 py-1 rounded-lg text-[10px] font-black ${s.is_open ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-200 text-slate-600'}">${s.is_open ? 'BUKA' : 'TUTUP'}</span>
+          </div>
+        `).join('') || '<p class="text-xs text-slate-400 text-center py-4 col-span-full bg-slate-50 rounded-2xl">Belum ada mitra UMKM terdaftar.</p>'}
+      </div>
+    `;
+  } finally {
+    if (typeof setDopenLoading === 'function') setDopenLoading(false);
+  }
+}
+
+async function cityReviewWorkStatement(reqId, nextStatus) {
+  const st = window.DOPEN_STATE;
+  let rejNote = null;
+  if (nextStatus === 'rejected') {
+    rejNote = await showDopenPrompt('Alasan Penolakan Rekening Kerja', 'cth: Data identitas belum lengkap / masih ada sengketa...');
+    if (rejNote === null) return;
+  }
+
+  await window.sb.from('work_statement_requests').update({
+    status: nextStatus,
+    city_reviewed_by: st.user.id,
+    city_reviewed_at: new Date().toISOString(),
+    rejection_note: rejNote
+  }).eq('id', reqId);
+
+  await logAdminActivity(
+    nextStatus === 'pending_hq' ? 'FORWARD_WORK_STATEMENT' : 'REJECT_WORK_STATEMENT',
+    `Req ${reqId.slice(0, 6)}`,
+    nextStatus === 'pending_hq' ? 'Diteruskan ke Admin Pusat untuk rilis & QR Validasi' : `Ditolak: ${rejNote}`
+  );
+  showDopenToast(nextStatus === 'pending_hq' ? 'Pengajuan diteruskan ke Admin Pusat!' : 'Pengajuan ditolak.');
+  renderAdminPartnersTab();
+}
+
+async function hqReleaseWorkStatement(reqId, decision) {
+  const st = window.DOPEN_STATE;
+  const { data: req } = await window.sb.from('work_statement_requests').select('*').eq('id', reqId).single();
+  if (!req) return;
+
+  if (decision === 'rejected') {
+    const rejNote = await showDopenPrompt('Alasan Penolakan Pusat', 'cth: Periode transaksi belum mencukupi...');
+    if (rejNote === null) return;
+    await window.sb.from('work_statement_requests').update({
+      status: 'rejected',
+      hq_reviewed_by: st.user.id,
+      hq_reviewed_at: new Date().toISOString(),
+      rejection_note: rejNote
+    }).eq('id', reqId);
+    await logAdminActivity('HQ_REJECT_WORK_STATEMENT', `Req ${reqId.slice(0, 6)}`, `Ditolak: ${rejNote}`, req.zone_id);
+    showDopenToast('Pengajuan Rekening Kerja ditolak.');
+    return renderAdminPartnersTab();
+  }
+
+  // Hitung snapshot kinerja permanen pada periode tersebut
+  const [{ data: partner }, { data: zone }] = await Promise.all([
+    window.sb.from('profiles').select('full_name, avg_rating, role').eq('id', req.partner_id).single(),
+    req.zone_id ? window.sb.from('service_zones').select('zone_name').eq('id', req.zone_id).single() : Promise.resolve({ data: null })
+  ]);
+
+  let ordQuery = window.sb
+    .from('orders')
+    .select('created_at, gross_fare, driver_net_income, food_subtotal')
+    .eq('status', 'completed')
+    .gte('created_at', `${req.period_start}T00:00:00`)
+    .lte('created_at', `${req.period_end}T23:59:59`);
+
+  if (req.partner_role === 'merchant') {
+    const { data: shop } = await window.sb.from('merchants').select('id').eq('owner_id', req.partner_id).single();
+    if (shop) ordQuery = ordQuery.eq('merchant_id', shop.id);
+    else ordQuery = ordQuery.eq('driver_id', req.partner_id);
+  } else {
+    ordQuery = ordQuery.eq('driver_id', req.partner_id);
+  }
+
+  const { data: periodOrders } = await ordQuery;
+  const rows = periodOrders || [];
+  const totalTrips = rows.length;
+  const grossIncome = rows.reduce((s, o) => s + (Number(req.partner_role === 'merchant' ? o.food_subtotal : o.gross_fare) || 0), 0);
+  const netIncome = rows.reduce((s, o) => s + (Number(req.partner_role === 'merchant' ? o.food_subtotal : o.driver_net_income) || 0), 0);
+  const activeDaysSet = new Set(rows.map(o => (o.created_at || '').slice(0, 10)).filter(Boolean));
+
+  const ym = new Date().toISOString().slice(0, 7).replace('-', '');
+  const rand4 = Math.floor(1000 + Math.random() * 9000);
+  const docCode = `DPN-RK-${ym}-${rand4}`;
+
+  await window.sb.from('work_statement_requests').update({
+    status: 'approved',
+    document_code: docCode,
+    hq_reviewed_by: st.user.id,
+    hq_reviewed_at: new Date().toISOString(),
+    snapshot_partner_name: partner?.full_name || 'Mitra Dopen',
+    snapshot_zone_name: zone?.zone_name || 'Wilayah Dopen',
+    snapshot_total_trips: totalTrips,
+    snapshot_gross_income: grossIncome,
+    snapshot_net_income: netIncome,
+    snapshot_avg_rating: Number(partner?.avg_rating || 5.0),
+    snapshot_active_days: activeDaysSet.size
+  }).eq('id', reqId);
+
+  await logAdminActivity('HQ_RELEASE_WORK_STATEMENT', docCode, `Rilis Rekening Kerja ${partner?.full_name || ''} (${totalTrips} trip, ${moneyFmt(netIncome)})`, req.zone_id);
+  showDopenToast(`Rekening Kerja ${docCode} resmi dirilis dengan QR Validasi!`);
+  renderAdminPartnersTab();
+}
+
+async function exportPartnersPerformanceCSV() {
+  const st = window.DOPEN_STATE;
+  const isSuper = isSuperAdmin();
+  const myZoneId = st.profile?.assigned_zone_id;
+
+  const [{ data: drivers }, { data: completedOrders }] = await Promise.all([
+    window.sb.from('profiles').select('id, full_name, phone, total_trips, avg_rating, wallet_balance, dopen_kit_issued, assigned_zone_id').eq('role', 'driver'),
+    window.sb.from('orders').select('driver_id, gross_fare, driver_net_income').eq('status', 'completed')
+  ]);
+
+  const list = (!isSuper && myZoneId)
+    ? (drivers || []).filter(d => !d.assigned_zone_id || d.assigned_zone_id === myZoneId)
+    : (drivers || []);
+
+  if (list.length === 0) return showDopenToast('Belum ada data mitra driver.', 'error');
+
+  const statsMap = {};
+  (completedOrders || []).forEach(o => {
+    if (!o.driver_id) return;
+    if (!statsMap[o.driver_id]) statsMap[o.driver_id] = { trips: 0, gross: 0, net: 0 };
+    statsMap[o.driver_id].trips += 1;
+    statsMap[o.driver_id].gross += Number(o.gross_fare) || 0;
+    statsMap[o.driver_id].net += Number(o.driver_net_income) || 0;
+  });
+
+  const headers = ['Nama_Mitra', 'No_HP', 'Status_Kit', 'Rating', 'Total_Trip', 'Omzet_Bruto', 'Pendapatan_Bersih', 'Saldo_Deposit'];
+  const rows = list.map(d => {
+    const s = statsMap[d.id] || { trips: 0, gross: 0, net: 0 };
+    return [
+      `"${(d.full_name || '').replace(/"/g, '')}"`,
+      `"${d.phone || '-'}"`,
+      d.dopen_kit_issued ? 'AKTIF' : 'BELUM',
+      Number(d.avg_rating || 5).toFixed(1),
+      Math.max(Number(d.total_trips) || 0, s.trips),
+      s.gross,
+      s.net,
+      Number(d.wallet_balance) || 0
+    ];
+  });
+
+  const csvContent = 'data:text/csv;charset=utf-8,' + [headers.join(','), ...rows.map(e => e.join(','))].join('\n');
+  const link = document.createElement('a');
+  link.setAttribute('href', encodeURI(csvContent));
+  link.setAttribute('download', `Rekap_Kinerja_Mitra_Dopen_${new Date().toISOString().slice(0, 10)}.csv`);
+  document.body.appendChild(link); link.click(); document.body.removeChild(link);
+  await logAdminActivity('EXPORT_PARTNERS_CSV', 'Data Kinerja Mitra', `Ekspor ${list.length} mitra driver`);
+}
+
+async function submitPartnerWorkStatement() {
+  const st = window.DOPEN_STATE;
+  const months = Number(document.getElementById('wsPeriodMonths')?.value) || 3;
+  const purpose = document.getElementById('wsPurposeInput')?.value.trim();
+  if (!purpose) return showDopenToast('Isi keperluan pengajuan (misal: Pengajuan KUR Bank / Koperasi)!', 'error');
+
+  const end = new Date();
+  const start = new Date();
+  start.setMonth(start.getMonth() - months);
+
+  const periodStart = start.toISOString().slice(0, 10);
+  const periodEnd = end.toISOString().slice(0, 10);
+
+  const { error } = await window.sb.from('work_statement_requests').insert([{
+    partner_id: st.user.id,
+    partner_role: st.profile?.role === 'merchant' ? 'merchant' : 'driver',
+    zone_id: st.profile?.assigned_zone_id || st.activeZone?.id || null,
+    period_start: periodStart,
+    period_end: periodEnd,
+    purpose,
+    status: 'pending_city'
+  }]);
+
+  if (error) return showDopenAlert('Gagal Mengajukan', error.message);
+  showDopenToast('Pengajuan Rekening Kerja dikirim ke Admin Kota!');
+  renderProfileTab();
 }
 
 // =========================================================================
@@ -268,7 +610,6 @@ async function renderAdminHome() {
     const allLogs = logs || [];
     const allRemit = remittances || [];
 
-    // ---------------- DASHBOARD ELEGAN KHUSUS CITY ADMIN ----------------
     if (!isSuper) {
       const myZone = allZones.find(z => z.id === myZoneId) || null;
       const cityName = myZone ? myZone.zone_name : 'Kota Belum Ditugaskan';
@@ -288,7 +629,6 @@ async function renderAdminHome() {
       const maxSlots = Number(myZone?.max_online_drivers) || 50;
       const fairNow = myZone ? isFairDispatchActive(myZone) : false;
 
-      // 1. Data Grafik Tren 7 Hari Terakhir
       const last7Days = [];
       for (let i = 6; i >= 0; i--) {
         const d = new Date();
@@ -300,7 +640,6 @@ async function renderAdminHome() {
       }
       const max7DayCount = Math.max(1, ...last7Days.map(x => x.count));
 
-      // 2. Infografis Proporsi Layanan Kota
       const svcCountMap = {};
       cityOrders.forEach(o => {
         const k = o.service_type || 'ojek_motor';
@@ -316,7 +655,6 @@ async function renderAdminHome() {
         .sort((a, b) => b.count - a.count)
         .slice(0, 5);
 
-      // 3. Rekap Kas Posko 1 Pintu
       const poskoTopupsTotal = (approvedTopups || [])
         .filter(t => (t.bank_info || '').toLowerCase().includes('posko'))
         .reduce((s, t) => s + (Number(t.amount) || 0), 0);
@@ -326,7 +664,6 @@ async function renderAdminHome() {
         .reduce((s, r) => s + (Number(r.amount) || 0), 0);
       const cashOnHandPosko = Math.max(0, poskoTopupsTotal - remittedTotal);
 
-      // 4. Tabel Top 5 Driver Kota
       const cityDriverOrderCounts = {};
       completedCity.forEach(o => {
         if (o.driver_id) cityDriverOrderCounts[o.driver_id] = (cityDriverOrderCounts[o.driver_id] || 0) + 1;
@@ -345,7 +682,6 @@ async function renderAdminHome() {
       panel.innerHTML = `
         ${renderEmbeddedUserStrip()}
 
-        <!-- HERO CABANG ELEGAN -->
         <div class="bg-gradient-to-br from-[#04183B] via-[#0B3E8C] to-[#1264D8] text-white rounded-3xl p-5 mb-4 border-2 border-amber-400 shadow-xl animate-dopen-card">
           <div class="flex flex-wrap justify-between items-start gap-3 mb-4">
             <div>
@@ -362,8 +698,8 @@ async function renderAdminHome() {
                 <div class="text-2xl font-black text-amber-300 leading-none">${cityOnline.length} <span class="text-xs text-blue-200 font-bold">/ ${maxSlots}</span></div>
               </div>
               <div class="flex gap-1.5">
-                <button onclick="switchTab('admin_chat')" class="px-3 py-1.5 rounded-xl bg-amber-400 text-slate-900 font-black text-[10px] shadow">Chat Pusat</button>
-                <button onclick="switchTab('radar_map')" class="px-3 py-1.5 rounded-xl bg-white/15 hover:bg-white/25 text-white border border-white/30 font-extrabold text-[10px]">Peta Radar</button>
+                <button onclick="switchTab('partners')" class="px-3 py-1.5 rounded-xl bg-amber-400 text-slate-900 font-black text-[10px] shadow">Data Mitra</button>
+                <button onclick="switchTab('admin_chat')" class="px-3 py-1.5 rounded-xl bg-white/15 hover:bg-white/25 text-white border border-white/30 font-extrabold text-[10px]">Chat Pusat</button>
               </div>
             </div>
           </div>
@@ -414,7 +750,6 @@ async function renderAdminHome() {
           </button>
         ` : ''}
 
-        <!-- BARIS VISUALISASI: GRAFIK TREN 7 HARI + INFOGRAFIS LAYANAN -->
         <div class="grid grid-cols-1 xl:grid-cols-2 gap-4 mb-4 animate-dopen-card">
           <div class="bg-white border-2 border-slate-200 rounded-3xl p-4 shadow-sm">
             <div class="flex justify-between items-center mb-3">
@@ -462,12 +797,11 @@ async function renderAdminHome() {
           </div>
         </div>
 
-        <!-- BARIS TABEL TOP DRIVER + REKAP KAS POSKO 1 PINTU -->
         <div class="grid grid-cols-1 xl:grid-cols-2 gap-4 mb-4 animate-dopen-card">
           <div class="bg-white border-2 border-slate-200 rounded-3xl p-4 shadow-sm">
             <div class="flex justify-between items-center mb-3">
               <span class="text-xs font-black text-slate-800">Tabel Top 5 Mitra Driver Kota</span>
-              <button onclick="switchTab('wallet')" class="text-[10px] font-extrabold text-dopen underline">Kelola Mitra →</button>
+              <button onclick="switchTab('partners')" class="text-[10px] font-extrabold text-dopen underline">Buka Data Mitra →</button>
             </div>
             <div class="overflow-x-auto">
               <table class="w-full text-left text-[11px]">
@@ -515,12 +849,11 @@ async function renderAdminHome() {
               </div>
             </div>
             <button onclick="switchTab('wallet')" class="w-full bg-dopen text-white font-extrabold py-2.5 rounded-xl border border-amber-400 text-xs shadow">
-              Buka Menu Setor Kas 1 Pintu & Verifikasi →
+              Buka Menu Kas & Klaim →
             </button>
           </div>
         </div>
 
-        <!-- KONTROL OPERASIONAL CEPAT CITY ADMIN -->
         ${myZone ? `
           <div class="bg-white border-2 border-slate-200 rounded-3xl p-4 space-y-3 text-xs shadow-sm animate-dopen-card">
             <div class="font-black text-sm text-slate-800">Panel Kendali Operasional & Keamanan ${cityName}</div>
@@ -971,7 +1304,7 @@ async function renderHistoryTab() {
 }
 
 // =========================================================================
-// 3. TAB APPROVAL, KAS 1 PINTU, VALIDASI KLAIM INSIDEN, BLOKIR & SALDO
+// 3. TAB KAS & KLAIM (FOKUS ARUS KAS 1 PINTU, KLAIM INSIDEN, BLOKIR & SALDO)
 // =========================================================================
 async function renderWalletOrPromoTab() {
   toggleCustomerMapPicker(false);
@@ -1035,7 +1368,6 @@ async function renderWalletOrPromoTab() {
 
   const [
     { data: zones },
-    { data: drivers },
     { data: pendingReqs },
     { data: approvals },
     { data: shops },
@@ -1044,7 +1376,6 @@ async function renderWalletOrPromoTab() {
     { data: remittances }
   ] = await Promise.all([
     window.sb.from('service_zones').select('*'),
-    window.sb.from('profiles').select('*').eq('role', 'driver'),
     window.sb.from('withdrawals').select('*, driver:profiles!driver_id(full_name, wallet_balance, assigned_zone_id)').eq('status', 'pending').order('created_at', { ascending: false }),
     window.sb.from('approval_requests').select('*, requester:profiles!requester_id(full_name), zone:service_zones!zone_id(zone_name)').order('created_at', { ascending: false }).limit(30),
     window.sb.from('merchants').select('id, shop_name, zone_id, is_featured_ad').eq('is_open', true),
@@ -1060,10 +1391,6 @@ async function renderWalletOrPromoTab() {
   const filteredClaims = (!isSuper && myZoneId)
     ? (incidentOrders || []).filter(o => o.zone_id === myZoneId)
     : (incidentOrders || []);
-
-  const filteredDrivers = (!isSuper && myZoneId)
-    ? (drivers || []).filter(d => !d.assigned_zone_id || d.assigned_zone_id === myZoneId)
-    : (drivers || []);
 
   const filteredReqs = (!isSuper && myZoneId)
     ? (pendingReqs || []).filter(r => !r.driver?.assigned_zone_id || r.driver.assigned_zone_id === myZoneId)
@@ -1227,7 +1554,7 @@ async function renderWalletOrPromoTab() {
     `}
 
     <h3 class="font-black text-sm text-dopen mb-2">Antrean Verifikasi Saldo (${filteredReqs.length})</h3>
-    <div class="space-y-2.5 mb-5">
+    <div class="space-y-2.5 mb-4">
       ${filteredReqs.map(r => {
         const isTopup = r.request_type === 'topup';
         return `
@@ -1245,27 +1572,6 @@ async function renderWalletOrPromoTab() {
           </div>
         `;
       }).join('') || '<p class="text-xs text-slate-400 text-center py-3 bg-slate-50 rounded-2xl">Tidak ada pengajuan saldo tertunda.</p>'}
-    </div>
-
-    <h3 class="font-black text-sm text-dopen mb-2">Status Dopen Kit Mitra (${filteredDrivers.length})</h3>
-    <div class="grid grid-cols-1 md:grid-cols-2 gap-2 mb-4">
-      ${filteredDrivers.map(d => {
-        const tier = getDriverTierBadge(d.total_trips, d.avg_rating);
-        return `
-          <div class="p-3 border-2 border-slate-200 rounded-2xl text-xs space-y-2">
-            <div class="flex justify-between items-start">
-              <div>
-                <strong class="text-sm">${d.full_name}</strong> <span class="text-[10px] text-dopen font-bold">(${tier.tierName})</span>
-                <div class="text-slate-500">HP: ${d.phone || '-'} • Saldo: <strong>${moneyFmt(d.wallet_balance)}</strong></div>
-              </div>
-              <span class="px-2 py-1 rounded-lg text-[10px] font-extrabold ${d.dopen_kit_issued ? 'bg-blue-50 text-dopen border border-amber-400' : 'bg-slate-200 text-slate-600'}">${d.dopen_kit_issued ? 'KIT AKTIF' : 'BELUM KIT'}</span>
-            </div>
-            <button onclick="toggleDopenKit('${d.id}', ${d.dopen_kit_issued}, '${(d.full_name || '').replace(/'/g, '')}')" class="w-full bg-slate-100 hover:bg-slate-200 text-slate-800 py-2 rounded-xl font-bold text-xs">
-              ${d.dopen_kit_issued ? 'Nonaktifkan Dopen Kit' : 'Aktifkan Dopen Kit'}
-            </button>
-          </div>
-        `;
-      }).join('')}
     </div>
   `;
 }
@@ -1471,14 +1777,14 @@ async function toggleDopenKit(id, current, driverName = 'Driver') {
   await window.sb.from('profiles').update({ dopen_kit_issued: !current, is_verified: !current }).eq('id', id);
   await logAdminActivity('TOGGLE_DOPEN_KIT', driverName, !current ? 'Aktivasi Dopen Kit' : 'Nonaktifkan Dopen Kit');
   showDopenToast(!current ? `Dopen Kit ${driverName} diaktifkan!` : `Dopen Kit ${driverName} dinonaktifkan.`);
-  renderWalletOrPromoTab();
+  if (window.DOPEN_STATE?.currentTab === 'partners') renderAdminPartnersTab();
+  else renderWalletOrPromoTab();
 }
 
 async function approveWalletRequest(reqId, driverId, amount, currentBal, reqType) {
   const st = window.DOPEN_STATE;
   const isTopup = reqType === 'topup';
 
-  // Pengaman Plafon Persetujuan Harian khusus Admin Kota
   if (isCityAdmin() && isTopup) {
     const myZoneId = st.profile?.assigned_zone_id;
     const { data: myZone } = myZoneId
@@ -1526,7 +1832,7 @@ async function rejectWalletRequest(reqId) {
 }
 
 // =========================================================================
-// 4. TAB PRIBADI ADMIN KOTA, GOOGLE AUTHENTICATOR (2FA), SHIFT & MULTI-CITY
+// 4. TAB IDENTITAS, REKENING KERJA MITRA, GOOGLE AUTHENTICATOR & MULTI-CITY
 // =========================================================================
 async function buildMfaSecurityCardHtml() {
   try {
@@ -1662,7 +1968,6 @@ async function renderProfileTab() {
     </div>
   `;
 
-  // ---------------- MENU PRIBADI & KEAMANAN 2FA KHUSUS CITY ADMIN ----------------
   if (isCityAdmin()) {
     const startMonthIso = new Date(new Date().getFullYear(), new Date().getMonth(), 1).toISOString();
     const [{ data: myLogs }, mfaHtml] = await Promise.all([
@@ -1712,9 +2017,52 @@ async function renderProfileTab() {
   }
 
   if (!isSuperAdmin()) {
+    let workStatementHtml = '';
+    if (p.role === 'driver' || p.role === 'merchant') {
+      const { data: myWs } = await window.sb
+        .from('work_statement_requests')
+        .select('*')
+        .eq('partner_id', st.user.id)
+        .order('created_at', { ascending: false })
+        .limit(5);
+
+      workStatementHtml = `
+        <div class="bg-white border-2 border-amber-400 rounded-2xl p-4 mb-4 text-xs space-y-2.5 shadow-sm">
+          <div class="font-black text-sm text-dopen">Rekening Kerja Dopen (Referensi Bank / Koperasi)</div>
+          <p class="text-[11px] text-slate-600 leading-relaxed">Ajukan cetak Rekening Kerja resmi ber-QR Validasi sebagai bukti riwayat pendapatan usaha untuk pengajuan KUR Bank, Kredit Motor, atau Koperasi.</p>
+          <div class="grid grid-cols-2 gap-2">
+            <select id="wsPeriodMonths" class="px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-bold">
+              <option value="1">1 Bulan Terakhir</option>
+              <option value="3" selected>3 Bulan Terakhir</option>
+              <option value="6">6 Bulan Terakhir</option>
+            </select>
+            <input id="wsPurposeInput" type="text" placeholder="Keperluan (cth: KUR Bank / Koperasi)" class="px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-semibold" />
+          </div>
+          <button onclick="submitPartnerWorkStatement()" class="w-full bg-dopen text-white font-extrabold py-2.5 rounded-xl border border-amber-400 shadow">Ajukan Rekening Kerja</button>
+
+          ${(myWs && myWs.length > 0) ? `
+            <div class="pt-2 border-t border-slate-100 space-y-2">
+              ${myWs.map(w => `
+                <div class="p-2.5 bg-slate-50 border border-slate-200 rounded-xl flex justify-between items-center gap-2">
+                  <div>
+                    <div class="font-extrabold text-slate-800">${w.period_start} s.d. ${w.period_end}</div>
+                    <div class="text-[10px] text-slate-500">${w.purpose} • <strong>${w.status === 'approved' ? w.document_code : (w.status === 'pending_hq' ? 'Menunggu Rilis Pusat' : (w.status === 'rejected' ? 'Ditolak' : 'Menunggu Admin Kota'))}</strong></div>
+                  </div>
+                  ${w.status === 'approved'
+                    ? `<button onclick="printWorkStatementDocument('${w.id}')" class="px-3 py-1.5 rounded-xl bg-emerald-600 text-white font-black text-[10px] shrink-0">Unduh PDF</button>`
+                    : `<span class="px-2 py-1 rounded-lg bg-amber-100 text-amber-900 font-bold text-[9px] shrink-0 uppercase">${w.status.replace('_', ' ')}</span>`}
+                </div>
+              `).join('')}
+            </div>
+          ` : ''}
+        </div>
+      `;
+    }
+
     document.getElementById('rolePanel').innerHTML = `
       ${renderEmbeddedUserStrip()}
       ${tier ? `<div class="mb-3 text-center"><span class="inline-block px-3.5 py-1 rounded-full bg-blue-50 text-dopen border border-amber-400 text-xs font-extrabold">${DOPEN_ICONS.shield} ${tier.tierName} (${tier.pct}%)</span></div>` : ''}
+      ${workStatementHtml}
       ${identityEditorHtml}
       <div class="bg-slate-50 border border-slate-200 rounded-2xl p-3.5 mb-4 text-xs text-slate-600 space-y-1.5">
         <div class="font-extrabold text-slate-800 text-sm">Perlindungan & Keamanan:</div>

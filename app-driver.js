@@ -1,4 +1,4 @@
-// app-driver.js - Modul Mitra Driver (GPS Live, Kuota Slot Online, Jam Rawan Santun, Auto-Dispatch Adil & Bukti Serah-Terima)
+// app-driver.js - Modul Mitra Driver (GPS Live, Kuota Slot Online, Jam Rawan, Auto-Dispatch Adil, SOS & Klaim Insiden)
 let driverActiveTab = 'available';
 let driverTripSubTab = 'active';
 let driverOrderTypeFilter = 'all';
@@ -13,17 +13,13 @@ function calculateFairDispatchScore(driverLoc, order, completedTodayCount = 0) {
     Number(order.pickup_lng)
   );
 
-  // Semakin lama driver berada di antrean (queue_entered_at makin lampau), semakin besar bonus prioritasnya
   let waitMinutes = 0;
   if (driverLoc.queue_entered_at) {
     const elapsedMs = Date.now() - new Date(driverLoc.queue_entered_at).getTime();
     waitMinutes = Math.max(0, Math.min(180, elapsedMs / 60000));
   }
 
-  // Semakin sedikit trip selesai hari ini, semakin besar bonus pemerataan pendapatan
   const lowTripBonus = Math.max(0, 10 - Number(completedTodayCount || 0)) * 2.5;
-
-  // Skor lebih rendah = prioritas lebih tinggi
   return (distKm * 4) - (waitMinutes * 0.35) - lowTripBonus;
 }
 
@@ -48,6 +44,13 @@ async function renderDriverHome() {
 
   document.getElementById('rolePanel').innerHTML = `
     ${renderEmbeddedUserStrip()}
+
+    ${p.is_suspended ? `
+      <div class="bg-slate-900 text-amber-300 border-2 border-amber-400 rounded-2xl p-3.5 mb-3 text-xs shadow-sm animate-dopen-card">
+        <div class="font-black mb-1">${DOPEN_ICONS.shield} AKUN DALAM PENINJAUAN POSKO</div>
+        <p class="leading-relaxed text-amber-100">${p.suspension_reason || 'Silakan hubungi Admin Posko Dopen untuk klarifikasi akun Anda.'}</p>
+      </div>
+    ` : ''}
 
     ${curfew.blocked ? `
       <div class="bg-amber-50 border-2 border-amber-400 rounded-2xl p-3.5 mb-3 text-xs text-slate-800 shadow-sm animate-dopen-card">
@@ -90,6 +93,10 @@ async function toggleDriverOnline() {
   const p = st.profile;
 
   if (!st.isDriverOnline) {
+    if (p.is_suspended) {
+      return showDopenAlert('Akun Ditangguhkan Sementara', p.suspension_reason || 'Akun Anda sedang dalam peninjauan posko. Hubungi Admin untuk klarifikasi.', 'Mengerti');
+    }
+
     const curfew = (typeof getZoneCurfewStatus === 'function')
       ? getZoneCurfewStatus(st.activeZone)
       : { blocked: false, reason: '', message: '' };
@@ -101,7 +108,6 @@ async function toggleDriverOnline() {
     if (!p.dopen_kit_issued) return showDopenAlert('Dopen Kit Belum Aktif', 'Dopen Kit Anda belum aktif. Silakan hubungi Admin Posko Dopen.', 'Mengerti');
     if (Number(p.wallet_balance) < 5000) return showDopenAlert('Saldo Deposit Kurang', 'Minimal saldo deposit Rp 5.000 untuk mulai menerima order. Silakan Top-Up di menu Dompet.', 'Mengerti');
 
-    // Cek batas kuota slot driver online di zona aktif demi menjaga pemerataan pendapatan
     const zoneId = st.activeZone?.id || null;
     const maxSlots = Number(st.activeZone?.max_online_drivers) || 50;
     if (zoneId) {
@@ -216,8 +222,6 @@ async function loadDriverOrders() {
       }
     }
 
-    // Jika Mode Auto-Dispatch Adil aktif: urutkan berdasarkan skor keadilan (jarak + antrean + pemerataan trip)
-    // dan arahkan ke kandidat terbaik agar tidak rebutan / pilih-pilih liar
     const myLoc = (allOnlineLocs || []).find(d => d.driver_id === st.user.id) || {
       driver_id: st.user.id,
       lat: st.pickupCoords.lat,
@@ -250,7 +254,6 @@ async function loadDriverOrders() {
       });
 
       const myPriorityOrders = scoredOrders.filter(item => item.isAssignedToMe);
-      // Jika ada orderan yang skor prioritasnya jatuh ke driver ini, tampilkan order prioritas tersebut
       list = (myPriorityOrders.length > 0 ? myPriorityOrders : scoredOrders.sort((a, b) => a.myScore - b.myScore))
         .map(item => item.order);
     }
@@ -305,7 +308,7 @@ async function loadDriverOrders() {
     const finishedJobs = (myOrders || []).filter(o => ['completed', 'cancelled', 'disputed'].includes(o.status));
     const shownJobs = driverTripSubTab === 'active' ? activeJobs : finishedJobs;
 
-    const sig = `jobs:${driverTripSubTab}:` + shownJobs.map(o => `${o.id}:${o.status}:${o.payment_status}`).join(',');
+    const sig = `jobs:${driverTripSubTab}:` + shownJobs.map(o => `${o.id}:${o.status}:${o.payment_status}:${o.incident_status || ''}:${o.sos_alert ? 1 : 0}`).join(',');
     if (sig === lastDriverOrdersSignature) return;
     lastDriverOrdersSignature = sig;
 
@@ -329,6 +332,17 @@ async function loadDriverOrders() {
       else if (o.status === 'on_trip') nextBtn = `<div class="space-y-1.5 mt-2"><button onclick="openProofUpload('${o.id}')" class="w-full bg-white text-dopen border-2 border-amber-400 font-extrabold py-2 rounded-xl text-xs">${DOPEN_ICONS.camera} ${o.proof_photo_url ? 'Ganti Foto Bukti' : 'Foto Bukti Serah-Terima'}</button><button onclick="updateOrderStatus('${o.id}', 'completed')" class="w-full bg-dopen text-white font-extrabold py-2.5 rounded-xl text-xs border border-amber-400">Selesaikan Order</button></div>`;
 
       const qrPayBtn = (o.payment_status !== 'paid' && ['accepted', 'arrived_pickup', 'on_trip'].includes(o.status)) ? `<button onclick="startDopenQrScanner()" class="w-full mt-1.5 bg-amber-100 text-amber-900 border border-amber-400 font-extrabold py-2 rounded-xl text-xs">${DOPEN_ICONS.qris} Scan QR Bayar Saldo Pelanggan</button>` : '';
+      const sosDriverBtn = ['accepted', 'arrived_pickup', 'on_trip'].includes(o.status)
+        ? `<button onclick="triggerDriverSOS('${o.id}', '${o.order_code}')" class="w-full mt-1.5 bg-slate-900 text-amber-300 border border-amber-400 font-extrabold py-2 rounded-xl text-xs">${DOPEN_ICONS.shield} ${o.sos_alert ? 'SOS DRIVER AKTIF (BUKA KONTAK DARURAT)' : 'SOS DARURAT DRIVER (BEGAL / MABUK)'}</button>`
+        : '';
+
+      const incidentClaimBtn = ['accepted', 'arrived_pickup', 'on_trip'].includes(o.status) && o.incident_status !== 'pending_review'
+        ? `<div class="grid grid-cols-2 gap-1.5 mt-1.5">
+             <button onclick="openDriverIncidentClaim('${o.id}', 'fictitious_order')" class="bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-400 font-extrabold py-2 rounded-xl text-[10px]">Klaim Order Fiktif</button>
+             <button onclick="openDriverIncidentClaim('${o.id}', 'tire_puncture')" class="bg-blue-50 hover:bg-blue-100 text-dopen border border-blue-300 font-extrabold py-2 rounded-xl text-[10px]">Klaim Ban Bocor / Rusak</button>
+           </div>`
+        : '';
+
       const cancelJobBtn = ['accepted', 'arrived_pickup'].includes(o.status) ? `<button onclick="driverCancelActiveOrder('${o.id}')" class="w-full mt-1.5 bg-slate-200 hover:bg-slate-300 text-slate-800 font-bold py-2 rounded-xl text-xs">Batalkan Tugas Ini</button>` : '';
       const disputeBtn = (o.status === 'on_trip' || o.status === 'arrived_pickup') ? `<button onclick="reportOrderDispute('${o.id}')" class="w-full mt-1.5 bg-slate-800 text-amber-300 font-bold py-2 rounded-xl text-xs">${DOPEN_ICONS.shield} Lapor Kendala ke Posko</button>` : '';
       const totalTagihan = Number(o.final_fare) || (Number(o.gross_fare) + Number(o.food_subtotal || 0) + Number(o.shopping_budget || 0));
@@ -341,14 +355,109 @@ async function loadDriverOrders() {
           <div><strong>Tujuan:</strong> ${o.dropoff_address}</div>
           ${o.recipient_name ? `<div class="text-dopen font-bold"><strong>Penumpang/Penerima:</strong> ${o.recipient_name} (${o.recipient_phone || '-'})</div>` : ''}
           ${o.item_description ? `<div class="bg-slate-50 p-2 rounded-xl font-semibold">${o.item_description}</div>` : ''}
+          ${o.incident_status && o.incident_status !== 'none' ? `<div class="bg-amber-50 border border-amber-300 text-amber-900 p-2 rounded-xl font-bold">Status Klaim Insiden: ${o.incident_status.toUpperCase()} (${o.incident_type || '-'})</div>` : ''}
           <div class="flex justify-between items-center pt-1"><span class="font-black text-dopen text-sm">Bersih: Rp ${Number(o.driver_net_income).toLocaleString('id-ID')}</span><span class="text-[11px] font-bold text-slate-600">Tagihan: Rp ${totalTagihan.toLocaleString('id-ID')} (${o.payment_status === 'paid' ? 'LUNAS' : 'TUNAI/QR'})</span></div>
           ${o.cancel_reason ? `<div class="text-amber-800 bg-amber-50 p-1.5 rounded-lg font-semibold">Catatan Batal: ${o.cancel_reason}</div>` : ''}
           ${o.proof_photo_url ? `<img src="${o.proof_photo_url}" class="w-full max-h-36 object-cover rounded-xl border mt-1" />` : ''}
-          ${nextBtn}${qrPayBtn}${cancelJobBtn}${disputeBtn}
+          ${nextBtn}${qrPayBtn}${sosDriverBtn}${incidentClaimBtn}${cancelJobBtn}${disputeBtn}
         </div>
       `;
     }).join('');
   }
+}
+
+async function triggerDriverSOS(orderId, orderCode) {
+  const st = window.DOPEN_STATE;
+  const lat = st.pickupCoords?.lat || 0;
+  const lng = st.pickupCoords?.lng || 0;
+  const emergencyPhone = st.activeZone?.emergency_phone || '110';
+  const mapsUrl = `https://maps.google.com/?q=${lat},${lng}`;
+  const waMsg = encodeURIComponent(`DARURAT SOS DRIVER DOPEN! Order: ${orderCode}, Driver: ${st.profile?.full_name || 'Mitra'}, Lokasi: ${mapsUrl}`);
+
+  const note = await showDopenPrompt('SOS Darurat Driver (Begal / Penumpang Mabuk)', 'Situasi singkat (cth: penumpang mabuk / ancaman di jalan)...');
+  if (note !== null) {
+    await window.sb.from('orders').update({
+      sos_alert: true,
+      incident_type: 'sos_emergency',
+      incident_note: `[SOS DRIVER] ${note || 'Situasi darurat di lapangan'}`,
+      incident_lat: lat,
+      incident_lng: lng
+    }).eq('id', orderId);
+    showDopenToast('Sinyal SOS terkirim ke Posko Admin!');
+    lastDriverOrdersSignature = '';
+    loadDriverOrders();
+  }
+
+  const modal = document.getElementById('dopenCustomDialog');
+  const box = document.getElementById('dopenCustomDialogBox');
+  if (modal && box) {
+    box.innerHTML = `
+      <div class="w-12 h-12 rounded-2xl bg-slate-900 text-amber-300 border-2 border-amber-400 flex items-center justify-center mx-auto mb-3 font-black text-lg">${DOPEN_ICONS.shield}</div>
+      <div class="font-extrabold text-base text-slate-900 mb-1">Aksi Cepat Darurat • ${orderCode}</div>
+      <p class="text-xs text-slate-600 leading-relaxed mb-3">Lokasi GPS Anda sudah dikirim ke Posko Admin Dopen. Gunakan pintasan darurat di bawah bila perlu:</p>
+      <div class="space-y-2 mb-3 text-xs">
+        <a href="tel:${emergencyPhone}" class="block w-full bg-slate-900 text-amber-300 font-black py-3 rounded-2xl border-2 border-amber-400 shadow">Hubungi Layanan Darurat (${emergencyPhone})</a>
+        <a href="https://wa.me/?text=${waMsg}" target="_blank" class="block w-full bg-dopen text-white font-extrabold py-3 rounded-2xl border border-amber-400 shadow">Bagikan Lokasi Live ke Kontak / Rekan (WA)</a>
+      </div>
+      <button id="btnCloseSosModal" class="w-full bg-slate-200 text-slate-700 font-bold py-2.5 rounded-2xl text-xs">Tutup</button>
+    `;
+    modal.classList.remove('hidden');
+    document.getElementById('btnCloseSosModal').onclick = () => modal.classList.add('hidden');
+  }
+}
+
+async function openDriverIncidentClaim(orderId, claimType) {
+  const st = window.DOPEN_STATE;
+  const zone = st.activeZone || {};
+
+  if (claimType === 'fictitious_order' && zone.fictitious_order_comp_enabled === false) {
+    return showDopenAlert('Fitur Belum Aktif', 'Kompensasi order fiktif sedang dinonaktifkan oleh Super Admin untuk wilayah ini.');
+  }
+  if (claimType === 'tire_puncture' && zone.tire_repair_aid_enabled === false) {
+    return showDopenAlert('Fitur Belum Aktif', 'Bantuan biaya ban bocor / kerusakan motor sedang dinonaktifkan oleh Super Admin untuk wilayah ini.');
+  }
+
+  const title = claimType === 'fictitious_order'
+    ? 'Klaim Order Fiktif / Pemesan Menghilang'
+    : 'Klaim Ban Bocor / Kerusakan Motor Saat Antar';
+  const placeholder = claimType === 'fictitious_order'
+    ? 'cth: Sudah tiba di titik antar 10 porsi, WA/telp tidak aktif...'
+    : 'cth: Ban belakang bocor di jalur pengantaran, butuh bantuan tambal/service...';
+
+  const note = await showDopenPrompt(title, placeholder);
+  if (!note) return;
+
+  const input = document.createElement('input');
+  input.type = 'file';
+  input.accept = 'image/*';
+  input.capture = 'environment';
+  input.onchange = async () => {
+    if (!input.files[0]) {
+      return showDopenToast('Wajib mengambil foto bukti langsung dari kamera!', 'error');
+    }
+    showDopenToast('Mengunggah foto bukti & koordinat GPS...');
+    const photoBase64 = await compressProductImage(input.files[0], 520);
+    const lat = st.pickupCoords?.lat || 0;
+    const lng = st.pickupCoords?.lng || 0;
+
+    await window.sb.from('orders').update({
+      incident_type: claimType,
+      incident_note: `[${new Date().toLocaleTimeString('id-ID')}] ${note} (GPS: ${lat.toFixed(5)}, ${lng.toFixed(5)})`,
+      incident_photo_url: photoBase64,
+      incident_lat: lat,
+      incident_lng: lng,
+      incident_status: 'pending_review',
+      status: 'disputed'
+    }).eq('id', orderId);
+
+    await showDopenAlert(
+      'Klaim Terkirim untuk Validasi Admin',
+      'Foto bukti, waktu, dan koordinat GPS Anda telah dikirim ke Admin Kota/Super Admin untuk divalidasi.'
+    );
+    lastDriverOrdersSignature = '';
+    loadDriverOrders();
+  };
+  input.click();
 }
 
 function skipDispatchedOrder(orderId) {
@@ -370,7 +479,6 @@ async function acceptOrder(orderId) {
   const st = window.DOPEN_STATE;
   const { data: updated, error } = await window.sb.from('orders').update({ driver_id: st.user.id, status: 'accepted' }).eq('id', orderId).eq('status', 'searching').select().single();
   if (error || !updated) return showDopenToast('Orderan sudah diambil mitra lain atau dibatalkan.', 'error');
-  // Reset waktu antrean driver setelah berhasil mendapatkan orderan agar giliran adil
   await window.sb.from('driver_locations').update({ queue_entered_at: new Date().toISOString() }).eq('driver_id', st.user.id);
   showDopenToast('Orderan diterima! Menuju lokasi jemput.');
   driverActiveTab = 'my_jobs'; driverTripSubTab = 'active';

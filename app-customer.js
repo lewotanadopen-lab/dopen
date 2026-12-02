@@ -1,4 +1,4 @@
-// app-customer.js - Modul Pelanggan Dopen (Layanan per Kota, Pesan Rawan/Darurat Santun, Tarif Medan Rusak/Bukit & Radar)
+// app-customer.js - Modul Pelanggan Dopen (Layanan per Kota, Pesan Rawan/Darurat, Tarif Medan, Kompensasi Batal & Anti-Joki)
 let selectedMerchant = null;
 let selectedShopCategory = 'Semua';
 let productSearchQuery = '';
@@ -67,19 +67,35 @@ function applySavedPlace(targetType, idx) {
   selectSearchedPlace(targetType, place.lat, place.lng, place.name);
 }
 
-function checkCurfewBeforeOrder() {
+async function checkOrderEligibility() {
   const st = window.DOPEN_STATE;
-  if (typeof getZoneCurfewStatus !== 'function') return false;
-  const status = getZoneCurfewStatus(st.activeZone);
-  if (status.blocked) {
-    showDopenAlert(status.reason || 'Layanan Sementara Dihentikan', status.message, 'Saya Mengerti');
-    return true;
+  await refreshProfile();
+  const prof = st.profile;
+
+  if (prof?.is_suspended) {
+    const penaltyText = safeMoney(prof.pending_penalty_amount) > 0
+      ? ` Kewajiban penyelesaian kerugian tercatat sebesar Rp ${safeMoney(prof.pending_penalty_amount).toLocaleString('id-ID')}.`
+      : '';
+    await showDopenAlert(
+      'Akun Sementara Diblokir',
+      `${prof.suspension_reason || 'Akun Anda sedang ditangguhkan sementara.'}${penaltyText} Silakan hubungi Admin Posko Dopen untuk klarifikasi agar blokir dapat dicabut.`,
+      'Mengerti'
+    );
+    return false;
   }
-  return false;
+
+  if (typeof getZoneCurfewStatus === 'function') {
+    const status = getZoneCurfewStatus(st.activeZone);
+    if (status.blocked) {
+      await showDopenAlert(status.reason || 'Layanan Sementara Dihentikan', status.message, 'Saya Mengerti');
+      return false;
+    }
+  }
+  return true;
 }
 
-function selectService(type) {
-  if (checkCurfewBeforeOrder()) return;
+async function selectService(type) {
+  if (!(await checkOrderEligibility())) return;
   window.DOPEN_STATE.selectedService = type;
   isServiceExpanded = true;
   selectedMerchant = null;
@@ -123,6 +139,14 @@ async function renderCustomerForm() {
     await loadTerrainSurcharges(st.activeZone.id);
   }
 
+  const suspendedBanner = st.profile?.is_suspended ? `
+    <div class="bg-slate-900 text-amber-300 border-2 border-amber-400 rounded-2xl p-3.5 mb-3 text-xs shadow-sm animate-dopen-card">
+      <div class="font-black mb-1">${DOPEN_ICONS.shield} AKUN DIBLOKIR SEMENTARA</div>
+      <p class="leading-relaxed text-amber-100">${st.profile.suspension_reason || 'Akun Anda memerlukan klarifikasi dengan Admin Posko Dopen.'}</p>
+      ${safeMoney(st.profile.pending_penalty_amount) > 0 ? `<div class="mt-1 font-extrabold text-amber-300">Tanggungan Klarifikasi: Rp ${safeMoney(st.profile.pending_penalty_amount).toLocaleString('id-ID')}</div>` : ''}
+    </div>
+  ` : '';
+
   const curfew = typeof getZoneCurfewStatus === 'function'
     ? getZoneCurfewStatus(st.activeZone)
     : { blocked: false, reason: '', message: '' };
@@ -130,6 +154,7 @@ async function renderCustomerForm() {
   if (curfew.blocked) {
     panel.innerHTML = `
       ${renderEmbeddedUserStrip()}
+      ${suspendedBanner}
       <div class="bg-amber-50 border-2 border-amber-400 rounded-3xl p-5 text-center space-y-2.5 shadow-md animate-dopen-card">
         <div class="w-12 h-12 rounded-2xl bg-slate-900 text-amber-300 flex items-center justify-center mx-auto font-black">${DOPEN_ICONS.shield}</div>
         <div class="text-xs font-black uppercase tracking-wider text-amber-800">${curfew.reason}</div>
@@ -170,6 +195,7 @@ async function renderCustomerForm() {
   if (!isServiceExpanded) {
     panel.innerHTML = `
       ${renderEmbeddedUserStrip()}
+      ${suspendedBanner}
 
       <div class="text-xs font-extrabold text-slate-700 mb-2">Layanan Utama Dopen (${st.activeZone.zone_name})</div>
       <div class="grid grid-cols-2 sm:grid-cols-3 gap-2.5 mb-4">
@@ -292,9 +318,6 @@ function renderModernPaymentSelector(onChangeCallback = 'renderTransportAndCouri
   `;
 }
 
-// =========================================================================
-// TRANSPORTASI, ANGKUT BARANG & JASA LOKAL (DENGAN ZONA MEDAN KHUSUS)
-// =========================================================================
 function addExtraStop() {
   if (extraStops.length >= 3) return showDopenToast('Maksimal 3 titik singgah.', 'error');
   extraStops.push({ address: '', lat: null, lng: null });
@@ -499,9 +522,6 @@ function renderTransportAndCourierArea() {
   syncAddressInputs();
 }
 
-// =========================================================================
-// TITIP BELANJA
-// =========================================================================
 function renderTitipBelanjaForm() {
   const st = window.DOPEN_STATE;
   const deliveryFee = safeMoney(st.activeZone?.min_fare_bike || 8000);
@@ -545,7 +565,7 @@ function checkTitipStage2Ready() {
 }
 
 async function submitTitipBelanjaOrder() {
-  if (checkCurfewBeforeOrder()) return;
+  if (!(await checkOrderEligibility())) return;
   const st = window.DOPEN_STATE;
   const marketName = document.getElementById('titipMarketName').value.trim();
   const listText = document.getElementById('titipListInput').value.trim();
@@ -570,9 +590,6 @@ async function submitTitipBelanjaOrder() {
   else { st.activeOrder = data; renderCustomerActiveOrder(); }
 }
 
-// =========================================================================
-// GALON PP
-// =========================================================================
 function updateGallonQty(delta) {
   gallonQty = Math.min(3, Math.max(1, gallonQty + delta));
   renderDopenGalonForm();
@@ -621,7 +638,7 @@ function renderDopenGalonForm() {
 }
 
 async function submitGallonOrder(deliveryFee, refillEstimate) {
-  if (checkCurfewBeforeOrder()) return;
+  if (!(await checkOrderEligibility())) return;
   const st = window.DOPEN_STATE;
   const homeAddr = document.getElementById('gallonHomeAddr').value.trim();
   const depotName = gallonDepotMode === 'custom' ? (document.getElementById('customDepotInput')?.value.trim() || 'Depot Air Langganan') : 'Depot Air Terdekat';
@@ -642,9 +659,6 @@ async function submitGallonOrder(deliveryFee, refillEstimate) {
   else { st.activeOrder = data; renderCustomerActiveOrder(); }
 }
 
-// =========================================================================
-// UMKM DENGAN CLEAN NEON TOP LOADER
-// =========================================================================
 async function renderDopenUmkmCatalog() {
   const st = window.DOPEN_STATE;
   const area = document.getElementById('serviceDynamicArea');
@@ -738,7 +752,7 @@ function updateFoodCart(id, name, price, unit, delta) {
 }
 
 async function submitFoodOrder(foodSubtotal, deliveryFee) {
-  if (checkCurfewBeforeOrder()) return;
+  if (!(await checkOrderEligibility())) return;
   const st = window.DOPEN_STATE;
   const itemsList = Object.values(foodCart);
   if (itemsList.length === 0) return showDopenToast('Pilih minimal 1 produk!', 'error');
@@ -759,9 +773,6 @@ async function submitFoodOrder(foodSubtotal, deliveryFee) {
   else { st.activeOrder = data; renderCustomerActiveOrder(); }
 }
 
-// =========================================================================
-// ORDER AKTIF CUSTOMER + RADAR PULSE DI PETA
-// =========================================================================
 function togglePraiseStatus(status) { selectedPraiseStatus = status; selectedBadges = []; renderCustomerActiveOrder(); }
 function toggleBadgeTag(tag) {
   if (selectedBadges.includes(tag)) selectedBadges = selectedBadges.filter(t => t !== tag);
@@ -779,15 +790,32 @@ async function renderCustomerActiveOrder() {
   }
 
   const compPct = safeMoney(st.activeZone?.cancel_compensation_pct ?? 40);
-  const estCompensation = (o.driver_id && (o.status === 'accepted' || o.status === 'arrived_pickup')) ? Math.min(15000, Math.round((safeMoney(o.gross_fare) * compPct) / 100)) : 0;
+  const estCompensation = (o.driver_id && (o.status === 'accepted' || o.status === 'arrived_pickup'))
+    ? Math.min(15000, Math.round((safeMoney(o.gross_fare) * compPct) / 100))
+    : 0;
 
   let driverCardHtml = '';
   if (o.driver_id) {
-    const { data: drv } = await window.sb.from('profiles').select('full_name, total_trips, avg_rating').eq('id', o.driver_id).single();
+    const { data: drv } = await window.sb.from('profiles').select('full_name, avatar_url, total_trips, avg_rating').eq('id', o.driver_id).single();
     const { data: loc } = await window.sb.from('driver_locations').select('plate_number, vehicle_brand').eq('driver_id', o.driver_id).single();
     if (drv) {
       const tier = getDriverTierBadge(drv.total_trips, drv.avg_rating);
-      driverCardHtml = `<div class="bg-white/95 border-2 border-amber-300 rounded-xl p-2.5 mt-2 flex justify-between items-center"><div><div class="font-extrabold text-xs text-slate-800">${drv.full_name}</div><div class="text-[10px] text-dopen font-bold">${DOPEN_ICONS.shield} ${tier.tierName} • ${tier.pct}%</div></div><div class="text-right"><div class="text-xs font-black text-slate-800">${loc?.plate_number || '-'}</div><div class="text-[10px] text-slate-500">${loc?.vehicle_brand || 'Mitra Dopen'}</div></div></div>`;
+      const drvAvatar = drv.avatar_url || 'icon-dopen.png?v=2';
+      driverCardHtml = `
+        <div class="bg-white/95 border-2 border-amber-300 rounded-xl p-2.5 mt-2 flex justify-between items-center gap-2">
+          <div class="flex items-center gap-2">
+            <img src="${drvAvatar}" class="w-10 h-10 rounded-xl object-cover border border-amber-400 shrink-0" />
+            <div>
+              <div class="font-extrabold text-xs text-slate-800">${drv.full_name}</div>
+              <div class="text-[10px] text-dopen font-bold">${DOPEN_ICONS.shield} ${tier.tierName} • ${tier.pct}%</div>
+            </div>
+          </div>
+          <div class="text-right">
+            <div class="text-xs font-black text-slate-800">${loc?.plate_number || '-'}</div>
+            <div class="text-[10px] text-slate-500">${loc?.vehicle_brand || 'Mitra Dopen'}</div>
+          </div>
+        </div>
+      `;
     }
   }
 
@@ -795,7 +823,9 @@ async function renderCustomerActiveOrder() {
   const labels = { searching: 'Mencari Mitra terdekat...', accepted: isGalon ? 'Mitra menjemput galon kosong...' : 'Mitra menuju titik jemput...', arrived_pickup: isGalon ? 'Galon dijemput, menuju depot...' : 'Mitra tiba di lokasi!', on_trip: isGalon ? 'Galon terisi, diantar kembali...' : 'Dalam perjalanan ke tujuan...', completed: 'Pengantaran Selesai!', disputed: 'Dalam Penanganan Posko' };
   const qrImageUrl = `https://api.qrserver.com/v1/create-qr-code/?size=190x190&color=1264D8&bgcolor=FFFFFF&data=${encodeURIComponent(`DOPENPAY|${o.id}|${o.order_code}|${safeMoney(o.final_fare)}`)}`;
   const shareText = encodeURIComponent(`Pantau perjalanan Dopen (${o.order_code}): https://maps.google.com/?q=${o.dropoff_lat},${o.dropoff_lng}`);
-  const praiseTags = selectedPraiseStatus === 'puas' ? ['Tepat Waktu', 'Berkendara Aman', 'Ramah & Sopan', 'Barang Utuh'] : ['Terlambat Jemput', 'Rute Kurang Tepat', 'Kurang Ramah', 'Barang Kurang Sesuai'];
+  const praiseTags = selectedPraiseStatus === 'puas'
+    ? ['Tepat Waktu', 'Berkendara Aman', 'Ramah & Sopan', 'Barang Utuh']
+    : ['Titik Jemput Meleset', 'Terlambat Jemput', 'Berkendara Kurang Aman', 'Kurang Ramah'];
   const canCustomerCancel = o.status === 'searching' || o.status === 'accepted';
   const cancelReasons = ['Salah titik jemput / tujuan', 'Perubahan rencana perjalanan', 'Menunggu terlalu lama', 'Driver meminta dibatalkan'];
 
@@ -811,7 +841,13 @@ async function renderCustomerActiveOrder() {
         <div class="flex justify-between items-center pt-1"><span class="text-sm"><strong>Total:</strong> <strong class="text-dopen">Rp ${safeMoney(o.final_fare).toLocaleString('id-ID')}</strong></span><span class="px-2 py-0.5 rounded text-[10px] font-extrabold ${o.payment_status === 'paid' ? 'bg-dopen text-white' : 'bg-white text-slate-700 border border-slate-300'}">${o.payment_status === 'paid' ? 'LUNAS' : 'BELUM BAYAR'}</span></div>
       </div>
       ${driverCardHtml}
-      ${o.status !== 'completed' && o.status !== 'cancelled' ? `<div class="grid grid-cols-2 gap-2 mt-2.5 pt-2 border-t border-blue-200"><a href="https://wa.me/?text=${shareText}" target="_blank" class="text-center bg-white text-dopen border border-amber-400 py-2 rounded-xl text-xs font-extrabold">${DOPEN_ICONS.share} Bagikan Rute</a><button onclick="triggerCustomerSOS('${o.id}')" class="bg-slate-800 text-white py-2 rounded-xl text-xs font-extrabold">${DOPEN_ICONS.shield} ${o.sos_alert ? 'SOS TERKIRIM' : 'Darurat SOS'}</button></div>` : ''}
+      ${o.status !== 'completed' && o.status !== 'cancelled' ? `
+        <div class="grid grid-cols-2 gap-2 mt-2.5 pt-2 border-t border-blue-200">
+          <a href="https://wa.me/?text=${shareText}" target="_blank" class="text-center bg-white text-dopen border border-amber-400 py-2 rounded-xl text-xs font-extrabold">${DOPEN_ICONS.share} Bagikan Rute</a>
+          <button onclick="triggerCustomerSOS('${o.id}')" class="bg-slate-800 text-white py-2 rounded-xl text-xs font-extrabold">${DOPEN_ICONS.shield} ${o.sos_alert ? 'SOS TERKIRIM' : 'Darurat SOS'}</button>
+        </div>
+        ${o.driver_id ? `<button onclick="reportDriverIdentityMismatch('${o.id}', '${o.driver_id}')" class="w-full mt-1.5 bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-400 py-2 rounded-xl text-[11px] font-extrabold">⚠ Lapor Wajah / Plat Motor Berbeda (Anti-Joki)</button>` : ''}
+      ` : ''}
     </div>
     ${o.payment_status !== 'paid' && o.status !== 'cancelled' && (o.payment_method === 'wallet_qr' || o.payment_method === 'wallet_qr_request' || o.driver_id) ? `<div class="bg-white/95 border-2 border-amber-400 rounded-2xl p-3 mb-2.5 text-center shadow"><div class="text-xs font-black text-dopen uppercase mb-1">${DOPEN_ICONS.qris} Bayar Pakai Saldo (Dopen Pay QR)</div><img src="${qrImageUrl}" class="w-36 h-36 mx-auto border-2 border-blue-100 rounded-2xl p-1 my-1.5" /><button onclick="approveCustomerWalletQrPay('${o.id}')" class="w-full bg-dopen text-white font-extrabold py-2.5 rounded-xl text-xs border border-amber-400 shadow">Setujui Potong Saldo (Rp ${safeMoney(o.final_fare).toLocaleString('id-ID')})</button></div>` : ''}
     ${o.proof_photo_url ? `<div class="bg-white border border-slate-200 rounded-2xl p-3 mb-2.5 text-center"><div class="text-xs font-bold text-dopen mb-1">Bukti Serah-Terima</div><img src="${o.proof_photo_url}" class="w-full max-h-40 object-cover rounded-xl border" /></div>` : ''}
@@ -828,13 +864,49 @@ async function renderCustomerActiveOrder() {
           `).join('')}
         </div>
         <input id="cancelReasonNote" type="text" placeholder="Keterangan tambahan..." class="w-full px-3 py-1.5 border border-slate-200 rounded-xl text-xs" />
-        ${estCompensation > 0 ? `<div class="bg-amber-50 border border-amber-300 rounded-xl p-2 text-amber-900">Kompensasi bensin mitra <strong>Rp ${estCompensation.toLocaleString('id-ID')}</strong> otomatis diberikan ke mitra.</div>` : ''}
+        ${estCompensation > 0 ? `<div class="bg-amber-50 border border-amber-300 rounded-xl p-2 text-amber-900">Kompensasi bensin mitra <strong>Rp ${estCompensation.toLocaleString('id-ID')}</strong> otomatis diberikan ke saldo mitra.</div>` : ''}
         <div class="grid grid-cols-2 gap-2"><button onclick="showCancelModal=false; renderCustomerActiveOrder();" class="bg-slate-100 text-slate-700 font-bold py-2 rounded-xl">Kembali</button><button id="btnConfirmCancel" onclick="confirmCustomerCancel(${estCompensation})" class="bg-slate-900 text-white font-extrabold py-2 rounded-xl">Ya, Batalkan</button></div>
       </div>
     ` : ''}
     ${o.status === 'completed' ? `<div class="bg-white/95 border-2 border-amber-300 rounded-2xl p-3.5 text-xs space-y-2.5 animate-dopen-card"><div class="font-extrabold text-slate-800">Apresiasi Pelayanan Mitra:</div><div class="grid grid-cols-2 gap-2"><button onclick="togglePraiseStatus('puas')" class="py-2 rounded-xl font-extrabold border-2 ${selectedPraiseStatus === 'puas' ? 'bg-dopen text-white border-amber-400' : 'bg-white text-slate-600 border-slate-200'}">${DOPEN_ICONS.thumbUp} Puas</button><button onclick="togglePraiseStatus('kendala')" class="py-2 rounded-xl font-extrabold border-2 ${selectedPraiseStatus === 'kendala' ? 'bg-slate-800 text-white border-slate-800' : 'bg-white text-slate-600 border-slate-200'}">${DOPEN_ICONS.thumbDown} Kendala</button></div><div class="flex flex-wrap gap-1.5">${praiseTags.map(tag => `<button onclick="toggleBadgeTag('${tag}')" class="px-2.5 py-1 rounded-full font-bold border ${selectedBadges.includes(tag) ? 'bg-blue-50 text-dopen border-amber-400' : 'bg-slate-50 text-slate-600 border-slate-200'}">${selectedBadges.includes(tag) ? '✓ ' : '+ '}${tag}</button>`).join('')}</div><input id="praiseComment" type="text" placeholder="Catatan..." class="w-full px-3 py-2 border border-slate-200 rounded-xl" /><button onclick="submitPraiseAndFinish()" class="w-full bg-dopen text-white font-extrabold py-3 rounded-xl border-2 border-amber-400 shadow">Selesai</button></div>` : ''}
-    ${o.status === 'disputed' ? `<button onclick="finishReview()" class="w-full bg-dopen text-white font-extrabold py-3 rounded-xl text-xs">Kembali ke Beranda</button>` : ''}
+    ${o.status === 'disputed' ? `<div class="bg-amber-50 border border-amber-300 rounded-2xl p-3 mb-2 text-xs text-amber-900 font-semibold">${o.incident_note || 'Pesanan sedang ditinjau oleh Posko Admin Dopen.'}</div><button onclick="finishReview()" class="w-full bg-dopen text-white font-extrabold py-3 rounded-xl text-xs">Kembali ke Beranda</button>` : ''}
   `;
+}
+
+async function reportDriverIdentityMismatch(orderId, driverId) {
+  const ok = await showDopenConfirm(
+    'Laporkan Wajah / Plat Motor Berbeda?',
+    'Jika orang yang datang tidak sesuai foto profil atau nomor plat berbeda, akun driver akan langsung diblokir sementara & ditinjau Posko Dopen.',
+    'Ya, Laporkan',
+    'Batal'
+  );
+  if (!ok) return;
+
+  const detail = await showDopenPrompt('Detail Ketidaksesuaian', 'cth: Wajah berbeda dengan foto profil / plat motor beda...');
+  const noteText = `[ANTI-JOKI] Wajah atau plat motor berbeda: ${detail || 'Dilaporkan pelanggan'}`;
+
+  await window.sb.from('orders').update({
+    status: 'disputed',
+    sos_alert: true,
+    incident_type: 'identity_mismatch',
+    incident_note: noteText
+  }).eq('id', orderId);
+
+  await window.sb.from('driver_locations').update({
+    is_online: false,
+    queue_entered_at: null
+  }).eq('driver_id', driverId);
+
+  await window.sb.from('profiles').update({
+    is_suspended: true,
+    suspension_reason: 'Akun diblokir sementara akibat laporan ketidaksesuaian wajah/plat motor (anti-joki). Hubungi Admin untuk klarifikasi identitas asli.'
+  }).eq('id', driverId);
+
+  const { data: updated } = await window.sb.from('orders').select('*').eq('id', orderId).single();
+  if (updated) window.DOPEN_STATE.activeOrder = updated;
+
+  await showDopenAlert('Laporan Terkirim', 'Laporan telah diteruskan ke Posko Admin Dopen dan akun terkait telah diblokir sementara hingga diklarifikasi.');
+  renderCustomerActiveOrder();
 }
 
 async function confirmCustomerCancel(compensationAmount) {
@@ -848,25 +920,70 @@ async function confirmCustomerCancel(compensationAmount) {
   const fullReason = reasonNote ? `${reasonMain} (${reasonNote})` : reasonMain;
   const compPct = safeMoney(st.activeZone?.cancel_compensation_pct ?? 40);
   const calcComp = Math.min(15000, Math.round((safeMoney(targetOrder.gross_fare) * compPct) / 100));
-  const finalComp = (reasonMain !== 'Driver meminta dibatalkan' && targetOrder.driver_id && (targetOrder.status === 'accepted' || targetOrder.status === 'arrived_pickup')) ? Math.max(safeMoney(compensationAmount), calcComp) : 0;
+  const finalComp = (reasonMain !== 'Driver meminta dibatalkan' && targetOrder.driver_id && (targetOrder.status === 'accepted' || targetOrder.status === 'arrived_pickup'))
+    ? Math.max(safeMoney(compensationAmount), calcComp)
+    : 0;
 
-  await window.sb.from('orders').update({ status: 'cancelled', cancel_reason: fullReason, cancel_compensation: finalComp }).eq('id', targetOrder.id);
-  if (targetOrder.driver_id && finalComp > 0) await window.sb.rpc('grant_cancel_compensation', { p_order_id: targetOrder.id, p_driver_id: targetOrder.driver_id, p_amount: finalComp });
+  await window.sb.from('orders').update({
+    status: 'cancelled',
+    cancel_reason: fullReason,
+    cancel_compensation: finalComp
+  }).eq('id', targetOrder.id);
+
+  if (targetOrder.driver_id && finalComp > 0) {
+    if (typeof creditDriverCompensation === 'function') {
+      await creditDriverCompensation(
+        targetOrder.driver_id,
+        finalComp,
+        'cancel_compensation',
+        targetOrder.id,
+        `Kompensasi Bensin Order Batal ${targetOrder.order_code}`
+      );
+    }
+    try {
+      await window.sb.rpc('grant_cancel_compensation', {
+        p_order_id: targetOrder.id,
+        p_driver_id: targetOrder.driver_id,
+        p_amount: finalComp
+      });
+    } catch (e) {}
+  }
 
   showCancelModal = false;
   resetCustomerDraft();
   st.activeOrder = null;
-  await showDopenAlert('Pesanan Dibatalkan', finalComp > 0 ? `Pesanan berhasil dibatalkan. Kompensasi bensin Rp ${finalComp.toLocaleString('id-ID')} telah diteruskan ke mitra.` : 'Pesanan Anda telah berhasil dibatalkan.');
+  await showDopenAlert(
+    'Pesanan Dibatalkan',
+    finalComp > 0
+      ? `Pesanan berhasil dibatalkan. Kompensasi bensin Rp ${finalComp.toLocaleString('id-ID')} telah masuk ke saldo Dopen mitra.`
+      : 'Pesanan Anda telah berhasil dibatalkan.'
+  );
 }
 
 async function submitPraiseAndFinish() {
   const st = window.DOPEN_STATE, o = st.activeOrder;
   const commentText = document.getElementById('praiseComment')?.value.trim() || '';
-  if (selectedPraiseStatus === 'kendala' && selectedBadges.length === 0 && !commentText) return showDopenToast('Pilih minimal 1 poin kendala.', 'error');
-  if (o?.driver_id) {
-    await window.sb.from('reviews').insert([{ order_id: o.id, reviewer_id: st.user.id, target_id: o.driver_id, rating: selectedPraiseStatus === 'puas' ? 5 : 2, comment: `[${selectedPraiseStatus.toUpperCase()}] ${selectedBadges.join(', ')}${commentText ? ' — ' + commentText : ''}` }]);
+  if (selectedPraiseStatus === 'kendala' && selectedBadges.length === 0 && !commentText) {
+    return showDopenToast('Pilih minimal 1 poin kendala.', 'error');
   }
-  selectedPraiseStatus = 'puas'; selectedBadges = [];
+  const onlyPinMismatch = selectedPraiseStatus === 'kendala'
+    && selectedBadges.length > 0
+    && selectedBadges.every(b => b === 'Titik Jemput Meleset')
+    && !commentText;
+
+  const ratingScore = selectedPraiseStatus === 'puas' ? 5 : (onlyPinMismatch ? 4 : 2);
+
+  if (o?.driver_id) {
+    await window.sb.from('reviews').insert([{
+      order_id: o.id,
+      reviewer_id: st.user.id,
+      target_id: o.driver_id,
+      rating: ratingScore,
+      comment: `[${selectedPraiseStatus.toUpperCase()}] ${selectedBadges.join(', ')}${commentText ? ' — ' + commentText : ''}`
+    }]);
+  }
+  selectedPraiseStatus = 'puas';
+  selectedBadges = [];
   showDopenToast('Terima kasih atas penilaian Anda!');
   await finishReview();
 }
@@ -896,7 +1013,7 @@ async function applyPromoCode() {
 }
 
 async function submitOrder() {
-  if (checkCurfewBeforeOrder()) return;
+  if (!(await checkOrderEligibility())) return;
   const st = window.DOPEN_STATE;
   if (!st.dropoffCoords || safeMoney(st.distanceKm) <= 0) return showDopenToast('Tentukan titik tujuan terlebih dahulu!', 'error');
   const validStops = extraStops.map(s => s.address.trim()).filter(Boolean);

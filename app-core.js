@@ -1,4 +1,4 @@
-// app-core.js - Inti Dopen (RBAC Super Admin & City Admin, Activity Logs, Full-Screen Map & Neon Loader)
+// app-core.js - Inti Dopen (Desktop-Only Guard untuk Admin, 1 Menu Peta Radar Khusus, RBAC & Neon Loader)
 let isRegisterMode = false;
 let gpsInterval = null;
 let wakeLock = null;
@@ -8,7 +8,7 @@ let html5QrScanner = null;
 let isCustomerMapOpen = false;
 
 // =========================================================================
-// HELPER RBAC & ADMIN ACTIVITY LOGS
+// HELPER RBAC, DESKTOP GUARD & ADMIN ACTIVITY LOGS
 // =========================================================================
 function isSuperAdmin() {
   const r = window.DOPEN_STATE?.profile?.role;
@@ -21,6 +21,31 @@ function isCityAdmin() {
 
 function isAnyAdmin() {
   return isSuperAdmin() || isCityAdmin();
+}
+
+function isDesktopViewport() {
+  return window.innerWidth >= 1024;
+}
+
+function renderAdminDesktopOnlyBlock() {
+  const roleTitle = isSuperAdmin() ? 'Super Admin' : 'Admin Kota';
+  return `
+    <div class="min-h-[75vh] flex flex-col justify-center items-center p-5 text-center animate-dopen-card">
+      <div class="w-full max-w-sm bg-dopen-hero text-white rounded-3xl p-6 border-2 border-amber-400 shadow-2xl space-y-3">
+        <div class="w-14 h-14 rounded-2xl bg-white/15 border border-amber-300 flex items-center justify-center mx-auto text-amber-300 font-black text-xl">
+          ${DOPEN_ICONS.shield}
+        </div>
+        <div class="text-xs font-black uppercase tracking-widest text-amber-300">Akses Terbatas Perangkat</div>
+        <h3 class="text-lg font-black leading-snug">Dashboard ${roleTitle} Khusus Komputer / Laptop</h3>
+        <p class="text-xs text-blue-100 leading-relaxed">
+          Demi kenyamanan membaca data analitik, audit transaksi, dan pengelolaan multi-kota, panel <strong>${roleTitle}</strong> hanya dibuka melalui layar komputer atau laptop.
+        </p>
+        <button onclick="logoutUser()" class="w-full mt-2 bg-white text-slate-900 font-extrabold py-3 rounded-2xl border-2 border-amber-400 text-xs shadow">
+          Keluar Akun
+        </button>
+      </div>
+    </div>
+  `;
 }
 
 async function logAdminActivity(actionType, targetInfo = '', details = '', zoneIdOverride = null) {
@@ -188,7 +213,7 @@ function initMobileBackButtonGuard() {
       return;
     }
 
-    if (isCustomerMapOpen && window.innerWidth < 1024 && !st.activeOrder) {
+    if (isCustomerMapOpen && !isDesktopViewport() && !st.activeOrder) {
       if (typeof resetCustomerDraft === 'function') resetCustomerDraft();
       else toggleCustomerMapPicker(false);
       return;
@@ -203,19 +228,21 @@ function initMobileBackButtonGuard() {
   });
 }
 
+// Kontrol visibilitas peta: khusus customer (saat order/pilih rute) atau admin di menu 'radar_map'
 function toggleCustomerMapPicker(show, mode = 'dropoff') {
   isCustomerMapOpen = show;
   if (typeof mapClickMode !== 'undefined') mapClickMode = mode;
 
   const mapWrapper = document.getElementById('mapWrapper');
   const rolePanel = document.getElementById('rolePanel');
-  const isDesktop = window.innerWidth >= 1024;
+  const isDesktop = isDesktopViewport();
+  const adminViewingRadarMap = isAnyAdmin() && window.DOPEN_STATE?.currentTab === 'radar_map';
 
   if (!mapWrapper || !rolePanel) return;
 
-  if (show || isDesktop) {
+  if (show || (isDesktop && !isAnyAdmin()) || adminViewingRadarMap) {
     mapWrapper.classList.remove('hidden');
-    if (!isDesktop) {
+    if (!isDesktop && !isAnyAdmin()) {
       rolePanel.classList.add('map-overlay-sheet');
       rolePanel.classList.remove('bg-white', 'min-h-screen');
     }
@@ -573,11 +600,13 @@ function renderNavigation() {
     { id: 'home', icon: DOPEN_ICONS.navHome, label: 'Analitik' },
     { id: 'history', icon: DOPEN_ICONS.navHistory, label: 'Audit & Log' },
     { id: 'wallet', icon: DOPEN_ICONS.navWallet, label: 'Approval' },
+    { id: 'radar_map', icon: DOPEN_ICONS.navHome, label: 'Peta Radar' },
     { id: 'profile', icon: DOPEN_ICONS.navProfile, label: 'Kota & RBAC' }
   ] : isCityAdmin() ? [
     { id: 'home', icon: DOPEN_ICONS.navHome, label: 'Pantau Kota' },
     { id: 'history', icon: DOPEN_ICONS.navHistory, label: 'Order Kota' },
     { id: 'wallet', icon: DOPEN_ICONS.navWallet, label: 'Mitra & Usul' },
+    { id: 'radar_map', icon: DOPEN_ICONS.navHome, label: 'Peta Radar' },
     { id: 'profile', icon: DOPEN_ICONS.navProfile, label: 'Identitas' }
   ] : [
     { id: 'home', icon: DOPEN_ICONS.navHome, label: 'Pesan' },
@@ -587,13 +616,18 @@ function renderNavigation() {
     { id: 'profile', icon: DOPEN_ICONS.navProfile, label: 'Identitas' }
   ];
 
-  nav.innerHTML = menus.map(m => {
-    if (m.isCenter) {
-      const action = m.id === 'scan_qr' ? 'startDopenQrScanner()' : 'openCustomerPayQrModal()';
-      return `<button onclick="${action}" class="mx-1 -mt-5 w-16 h-16 rounded-2xl bg-gradient-to-br from-[#1264D8] to-[#3B82F6] text-white border-2 border-amber-400 shadow-[0_6px_20px_rgba(18,100,216,0.35)] flex flex-col items-center justify-center transition active:scale-95 shrink-0">${m.icon}<span class="font-black text-[9px] mt-0.5 uppercase tracking-tight">${m.label}</span></button>`;
-    }
-    return `<button onclick="switchTab('${m.id}')" id="nav-${m.id}" class="flex-1 py-2 px-1 rounded-2xl flex flex-col items-center justify-center transition-all text-slate-700"><div class="mb-0.5">${m.icon}</div><span class="font-extrabold text-[10px] tracking-wide">${m.label}</span></button>`;
-  }).join('');
+  // Admin tidak menggunakan bottomNav di HP karena khusus layar komputer/laptop
+  if (isAnyAdmin()) {
+    nav.classList.add('hidden');
+  } else {
+    nav.innerHTML = menus.map(m => {
+      if (m.isCenter) {
+        const action = m.id === 'scan_qr' ? 'startDopenQrScanner()' : 'openCustomerPayQrModal()';
+        return `<button onclick="${action}" class="mx-1 -mt-5 w-16 h-16 rounded-2xl bg-gradient-to-br from-[#1264D8] to-[#3B82F6] text-white border-2 border-amber-400 shadow-[0_6px_20px_rgba(18,100,216,0.35)] flex flex-col items-center justify-center transition active:scale-95 shrink-0">${m.icon}<span class="font-black text-[9px] mt-0.5 uppercase tracking-tight">${m.label}</span></button>`;
+      }
+      return `<button onclick="switchTab('${m.id}')" id="nav-${m.id}" class="flex-1 py-2 px-1 rounded-2xl flex flex-col items-center justify-center transition-all text-slate-700"><div class="mb-0.5">${m.icon}</div><span class="font-extrabold text-[10px] tracking-wide">${m.label}</span></button>`;
+    }).join('');
+  }
 
   if (desktopNav) {
     desktopNav.innerHTML = menus.filter(m => !m.isCenter).map(m => `<button onclick="switchTab('${m.id}')" id="dnav-${m.id}" class="w-full px-4 py-3.5 rounded-2xl flex items-center gap-3.5 text-sm font-bold transition text-blue-100 hover:bg-white/10 border-2 border-transparent">${m.icon}<span>${m.label}</span></button>`).join('');
@@ -603,9 +637,15 @@ function renderNavigation() {
 function switchTab(tabId) {
   const st = window.DOPEN_STATE;
   st.currentTab = tabId;
-  const isDesktop = window.innerWidth >= 1024;
 
-  ['home', 'history', 'wallet', 'profile'].forEach(id => {
+  // Jika Admin membuka di layar sempit/HP, kunci akses ke blok informasi khusus komputer/laptop
+  if (isAnyAdmin() && !isDesktopViewport()) {
+    toggleCustomerMapPicker(false);
+    document.getElementById('rolePanel').innerHTML = renderAdminDesktopOnlyBlock();
+    return;
+  }
+
+  ['home', 'history', 'wallet', 'radar_map', 'profile'].forEach(id => {
     const el = document.getElementById(`nav-${id}`);
     if (el) {
       el.classList.toggle('nav-pill-active', id === tabId);
@@ -623,21 +663,24 @@ function switchTab(tabId) {
 
   if (tabId === 'home') {
     renderHomeTab();
+  } else if (tabId === 'radar_map' && isAnyAdmin()) {
+    if (typeof renderAdminRadarMapTab === 'function') renderAdminRadarMapTab();
   } else {
     toggleCustomerMapPicker(false);
     if (tabId === 'history') renderHistoryTab();
     if (tabId === 'wallet') renderWalletOrPromoTab();
     if (tabId === 'profile') renderProfileTab();
   }
-
-  if (isDesktop) {
-    document.getElementById('mapWrapper')?.classList.remove('hidden');
-    initDopenMap();
-  }
 }
 
 async function renderHomeTab() {
   const st = window.DOPEN_STATE;
+  if (isAnyAdmin() && !isDesktopViewport()) {
+    toggleCustomerMapPicker(false);
+    document.getElementById('rolePanel').innerHTML = renderAdminDesktopOnlyBlock();
+    return;
+  }
+
   if (st.profile.role === 'customer') {
     const { data: ongoing } = await window.sb.from('orders').select('*').eq('customer_id', st.user.id).in('status', ['searching', 'accepted', 'arrived_pickup', 'on_trip']).order('created_at', { ascending: false }).limit(1);
     if (ongoing && ongoing.length > 0) {
@@ -697,10 +740,15 @@ async function checkSession() {
   st.user = session.user;
   document.getElementById('authSection').classList.add('hidden');
   document.getElementById('appSection').classList.remove('hidden');
-  document.getElementById('bottomNav').classList.remove('hidden');
 
   const { data: zones } = await window.sb.from('service_zones').select('*').eq('is_active', true).order('created_at', { ascending: true });
   if (zones && zones.length > 0) { st.allZones = zones; st.activeZone = zones[0]; }
+
+  await refreshProfile();
+
+  if (!isAnyAdmin()) {
+    document.getElementById('bottomNav').classList.remove('hidden');
+  }
 
   if (navigator.geolocation) {
     navigator.geolocation.getCurrentPosition(pos => {
@@ -710,7 +758,6 @@ async function checkSession() {
     }, () => autoDetectActiveZone(st.pickupCoords.lat, st.pickupCoords.lng));
   }
 
-  await refreshProfile();
   renderNavigation();
   switchTab('home');
   subscribeRealtime();

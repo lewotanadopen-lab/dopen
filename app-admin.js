@@ -1,9 +1,39 @@
-// app-admin.js - Dashboard Data Super Admin & City Admin + 1 Menu Khusus Peta Radar
+// app-admin.js - Dashboard Data Super Admin & City Admin + Kontrol Kota, Dispatch, Jam Rawan & Zona Medan
 let adminOrderPeriod = 'monthly'; // 'daily' | 'weekly' | 'monthly'
 let adminAuditSubTab = 'orders';  // 'orders' | 'logs'
 
+const ALL_SERVICE_FLAGS = [
+  { key: 'ojek_motor', label: 'Motor' },
+  { key: 'mobil', label: 'Mobil' },
+  { key: 'kurir_barang', label: 'Angkut Barang' },
+  { key: 'dopen_food', label: 'UMKM' },
+  { key: 'titip_belanja', label: 'Titip Belanja' },
+  { key: 'isi_galon', label: 'Galon PP' },
+  { key: 'air_tangki', label: 'Air Tangki' },
+  { key: 'tambal_ban', label: 'Tambal Ban' },
+  { key: 'laundry', label: 'Laundry' },
+  { key: 'gunting_rambut', label: 'Gunting Rambut' }
+];
+
 function moneyFmt(val) {
   return 'Rp ' + (Number(val) || 0).toLocaleString('id-ID');
+}
+
+function parseZoneServices(raw) {
+  const defaults = {
+    ojek_motor: true,
+    mobil: true,
+    kurir_barang: true,
+    dopen_food: true,
+    titip_belanja: true,
+    isi_galon: true,
+    air_tangki: false,
+    tambal_ban: false,
+    laundry: false,
+    gunting_rambut: false
+  };
+  if (!raw || typeof raw !== 'object') return defaults;
+  return { ...defaults, ...raw };
 }
 
 // =========================================================================
@@ -109,9 +139,11 @@ async function renderAdminHome() {
 
     // ---------------- TAMPILAN DATA KHUSUS CITY ADMIN ----------------
     if (!isSuper) {
-      const cityName = zoneMap[myZoneId] || 'Kota Belum Ditugaskan';
+      const myZone = allZones.find(z => z.id === myZoneId) || null;
+      const cityName = myZone ? myZone.zone_name : 'Kota Belum Ditugaskan';
       const cityOrders = myZoneId ? allOrders.filter(o => o.zone_id === myZoneId) : [];
       const cityOnline = myZoneId ? allOnline.filter(d => d.zone_id === myZoneId) : [];
+      const waitingOrders = cityOrders.filter(o => o.status === 'searching');
       const todayStr = new Date().toISOString().slice(0, 10);
       const todayOrders = cityOrders.filter(o => (o.created_at || '').startsWith(todayStr));
       const completedCity = cityOrders.filter(o => o.status === 'completed');
@@ -119,6 +151,9 @@ async function renderAdminHome() {
       const cancelRate = cityOrders.length ? Math.round((cancelledCity.length / cityOrders.length) * 100) : 0;
       const cityOmzet = completedCity.reduce((s, o) => s + (Number(o.gross_fare) || 0), 0);
       const sosCity = cityOrders.filter(o => o.sos_alert && o.status !== 'completed' && o.status !== 'cancelled');
+      const avgOrderPerDriver = cityOnline.length > 0 ? (todayOrders.length / cityOnline.length).toFixed(1) : '0.0';
+      const maxSlots = Number(myZone?.max_online_drivers) || 50;
+      const fairNow = myZone ? isFairDispatchActive(myZone) : false;
 
       panel.innerHTML = `
         ${renderEmbeddedUserStrip()}
@@ -129,16 +164,58 @@ async function renderAdminHome() {
               <h3 class="text-xl font-black mt-1 leading-tight">${cityName}</h3>
             </div>
             <div class="text-right">
-              <div class="text-[10px] text-amber-200 font-semibold">Driver Online</div>
-              <div class="text-2xl font-black text-amber-300">${cityOnline.length}</div>
+              <div class="text-[10px] text-amber-200 font-semibold">Slot Driver Online</div>
+              <div class="text-2xl font-black text-amber-300">${cityOnline.length} / ${maxSlots}</div>
             </div>
           </div>
           <div class="grid grid-cols-3 gap-2.5 pt-3 border-t border-white/15 text-center">
             <div class="bg-white/10 rounded-xl p-2.5"><div class="text-[10px] text-blue-100">Order Hari Ini</div><div class="font-black text-base">${todayOrders.length}</div></div>
-            <div class="bg-white/10 rounded-xl p-2.5"><div class="text-[10px] text-blue-100">Omzet Kota</div><div class="font-black text-sm mt-0.5">${moneyFmt(cityOmzet)}</div></div>
+            <div class="bg-white/10 rounded-xl p-2.5"><div class="text-[10px] text-blue-100">Rasio / Driver</div><div class="font-black text-base text-amber-200">${avgOrderPerDriver}</div></div>
             <div class="bg-white/10 rounded-xl p-2.5"><div class="text-[10px] text-blue-100">Tingkat Batal</div><div class="font-black text-base ${cancelRate > 20 ? 'text-amber-300' : 'text-emerald-300'}">${cancelRate}%</div></div>
           </div>
         </div>
+
+        <!-- KONTROL CEPAT CITY ADMIN: KESEIMBANGAN DISPATCH & MODE DARURAT / JAM RAWAN -->
+        ${myZone ? `
+          <div class="bg-white border-2 border-slate-200 rounded-2xl p-4 mb-4 space-y-3 text-xs shadow-sm animate-dopen-card">
+            <div class="flex justify-between items-center">
+              <div>
+                <div class="font-black text-sm text-slate-800">Keseimbangan & Keamanan ${cityName}</div>
+                <div class="text-[11px] text-slate-500">Menunggu Driver: <strong>${waitingOrders.length}</strong> • Omzet Selesai: <strong>${moneyFmt(cityOmzet)}</strong></div>
+              </div>
+              <span class="px-2.5 py-1 rounded-lg text-[10px] font-black ${fairNow ? 'bg-amber-100 text-amber-900 border border-amber-400' : 'bg-blue-50 text-dopen'}">${fairNow ? 'AUTO-DISPATCH ADIL' : 'RADAR NORMAL'}</span>
+            </div>
+
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-2.5 pt-2 border-t border-slate-100">
+              <div class="p-3 bg-blue-50/60 rounded-xl border border-blue-200 space-y-1.5">
+                <div class="font-extrabold text-dopen">Mode Distribusi Order</div>
+                <select id="cityDispatchMode-${myZone.id}" class="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg font-bold text-xs">
+                  <option value="open_radar" ${myZone.dispatch_mode !== 'auto_fair' ? 'selected' : ''}>Mode Normal (Rebutan Radar)</option>
+                  <option value="auto_fair" ${myZone.dispatch_mode === 'auto_fair' ? 'selected' : ''}>Auto-Dispatch Adil (Antrean & Jarak)</option>
+                </select>
+                <label class="flex items-center gap-2 font-bold text-slate-700 pt-1 cursor-pointer">
+                  <input id="cityFairActive-${myZone.id}" type="checkbox" ${myZone.fair_dispatch_active ? 'checked' : ''} class="accent-blue-600" />
+                  <span>Paksa Aktifkan Auto-Dispatch Adil Sekarang</span>
+                </label>
+              </div>
+
+              <div class="p-3 bg-amber-50/70 rounded-xl border border-amber-300 space-y-1.5">
+                <div class="font-extrabold text-amber-900">Status Jam Rawan / Darurat Keamanan</div>
+                <label class="flex items-center gap-2 font-bold text-slate-800 cursor-pointer">
+                  <input id="cityCurfewEnabled-${myZone.id}" type="checkbox" ${myZone.curfew_enabled ? 'checked' : ''} class="accent-amber-600" />
+                  <span>Nonaktifkan Layanan (Darurat / Jam Rawan)</span>
+                </label>
+                <div class="grid grid-cols-2 gap-1.5">
+                  <div><span class="text-[10px] text-slate-500">Mulai Jam (0-23)</span><input id="cityCurfewStart-${myZone.id}" type="number" min="0" max="23" value="${myZone.curfew_start_hour ?? 22}" class="w-full px-2 py-1 bg-white border rounded-lg font-bold" /></div>
+                  <div><span class="text-[10px] text-slate-500">Selesai Jam (0-23)</span><input id="cityCurfewEnd-${myZone.id}" type="number" min="0" max="23" value="${myZone.curfew_end_hour ?? 5}" class="w-full px-2 py-1 bg-white border rounded-lg font-bold" /></div>
+                </div>
+              </div>
+            </div>
+
+            <input id="cityCurfewNotice-${myZone.id}" type="text" value="${(myZone.curfew_notice || '').replace(/"/g, '&quot;')}" placeholder="Pesan santun ke pelanggan & driver saat layanan nonaktif..." class="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium" />
+            <button onclick="saveCityOperationsControl('${myZone.id}', '${cityName}')" class="w-full bg-dopen text-white font-extrabold py-2.5 rounded-xl border border-amber-400 shadow">Simpan Pengaturan Operasional ${cityName}</button>
+          </div>
+        ` : ''}
 
         ${sosCity.length > 0 ? `
           <div class="bg-slate-900 text-amber-300 border-2 border-amber-400 p-3.5 rounded-2xl mb-4 text-xs animate-dopen-card">
@@ -186,8 +263,18 @@ async function renderAdminHome() {
     const cityStats = allZones.map(z => {
       const zOrders = allOrders.filter(o => o.zone_id === z.id);
       const zComp = zOrders.filter(o => o.status === 'completed');
+      const zOnline = allOnline.filter(d => d.zone_id === z.id).length;
       const rev = zComp.reduce((s, o) => s + (Number(o.platform_fee) || 0), 0);
-      return { id: z.id, name: z.zone_name, txCount: zOrders.length, revenue: rev };
+      return {
+        id: z.id,
+        name: z.zone_name,
+        txCount: zOrders.length,
+        revenue: rev,
+        onlineCount: zOnline,
+        maxSlots: Number(z.max_online_drivers) || 50,
+        fairActive: isFairDispatchActive(z),
+        curfewActive: getZoneCurfewStatus(z).blocked
+      };
     }).sort((a, b) => b.revenue - a.revenue || b.txCount - a.txCount);
 
     const maxCityRev = Math.max(1, ...cityStats.map(c => c.revenue));
@@ -230,7 +317,6 @@ async function renderAdminHome() {
         </button>
       ` : ''}
 
-      <!-- BARIS ATAS: PENDAPATAN PLATFORM + VOLUME ORDER -->
       <div class="grid grid-cols-1 xl:grid-cols-2 gap-4 mb-4 animate-dopen-card">
         <div class="bg-gradient-to-br from-[#051E4A] via-[#0B3E8C] to-[#1264D8] text-white rounded-3xl p-5 border-2 border-amber-400 shadow-xl flex flex-col justify-between">
           <div class="flex justify-between items-start">
@@ -275,7 +361,6 @@ async function renderAdminHome() {
         </div>
       </div>
 
-      <!-- BARIS TENGAH: KOTA TERTINGGI + DRIVER TERAKTIF -->
       <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mb-4 animate-dopen-card">
         <div class="bg-blue-50/80 border-2 border-amber-300 rounded-2xl p-4">
           <div class="text-[10px] font-extrabold text-amber-700 uppercase">Kota Transaksi Tertinggi</div>
@@ -289,18 +374,21 @@ async function renderAdminHome() {
         </div>
       </div>
 
-      <!-- BARIS BAWAH: GRAFIK PER KOTA + PERFORMA CITY ADMIN -->
       <div class="grid grid-cols-1 xl:grid-cols-2 gap-4 animate-dopen-card">
         <div class="bg-white border-2 border-slate-200 rounded-2xl p-4 shadow-sm">
-          <div class="text-xs font-black text-slate-800 mb-3">Pendapatan Platform per Kota</div>
+          <div class="text-xs font-black text-slate-800 mb-3">Pendapatan & Keseimbangan per Kota</div>
           <div class="space-y-3">
             ${cityStats.map(c => {
               const widthPct = Math.max(6, Math.round((c.revenue / maxCityRev) * 100));
               return `
                 <div>
                   <div class="flex justify-between text-xs font-bold mb-1">
-                    <span class="text-slate-700">${c.name} <span class="text-slate-400 font-normal">(${c.txCount} order)</span></span>
+                    <span class="text-slate-700">${c.name} <span class="text-slate-400 font-normal">(${c.txCount} order • ${c.onlineCount}/${c.maxSlots} driver)</span></span>
                     <span class="text-dopen font-black">${moneyFmt(c.revenue)}</span>
+                  </div>
+                  <div class="flex items-center gap-2 mb-1">
+                    <span class="px-1.5 py-0.5 rounded text-[9px] font-black ${c.fairActive ? 'bg-amber-100 text-amber-900' : 'bg-slate-100 text-slate-600'}">${c.fairActive ? 'ADIL' : 'NORMAL'}</span>
+                    ${c.curfewActive ? `<span class="px-1.5 py-0.5 rounded text-[9px] font-black bg-slate-900 text-amber-300">NONAKTIF / RAWAN</span>` : ''}
                   </div>
                   <div class="w-full h-2.5 bg-slate-100 rounded-full overflow-hidden">
                     <div class="h-full bg-gradient-to-r from-[#1264D8] to-[#F59E0B] rounded-full" style="width:${widthPct}%"></div>
@@ -333,6 +421,28 @@ async function renderAdminHome() {
   } finally {
     if (typeof setDopenLoading === 'function') setDopenLoading(false);
   }
+}
+
+async function saveCityOperationsControl(zoneId, cityName) {
+  const dispatchMode = document.getElementById(`cityDispatchMode-${zoneId}`).value;
+  const fairActive = document.getElementById(`cityFairActive-${zoneId}`).checked;
+  const curfewEnabled = document.getElementById(`cityCurfewEnabled-${zoneId}`).checked;
+  const curfewStart = Number(document.getElementById(`cityCurfewStart-${zoneId}`).value) || 22;
+  const curfewEnd = Number(document.getElementById(`cityCurfewEnd-${zoneId}`).value) || 5;
+  const curfewNotice = document.getElementById(`cityCurfewNotice-${zoneId}`).value.trim();
+
+  await window.sb.from('service_zones').update({
+    dispatch_mode: dispatchMode,
+    fair_dispatch_active: fairActive,
+    curfew_enabled: curfewEnabled,
+    curfew_start_hour: curfewStart,
+    curfew_end_hour: curfewEnd,
+    curfew_notice: curfewNotice || undefined
+  }).eq('id', zoneId);
+
+  await logAdminActivity('UPDATE_CITY_OPS', cityName, `Mode ${dispatchMode} (Paksa Adil: ${fairActive}), Rawan: ${curfewEnabled} (${curfewStart}-${curfewEnd})`, zoneId);
+  showDopenToast(`Pengaturan operasional ${cityName} tersimpan!`);
+  renderAdminHome();
 }
 
 // =========================================================================
@@ -448,14 +558,14 @@ async function renderHistoryTab() {
       </div>
 
       ${adminAuditSubTab === 'orders' ? `
-        <div class="space-y-2.5 animate-dopen-card">
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-2.5 animate-dopen-card">
           ${(orders || []).map(o => `
             <div class="p-3.5 bg-white border border-slate-200 rounded-2xl text-xs">
               <div class="flex justify-between font-extrabold mb-1">
                 <span class="text-dopen">${o.order_code} • ${o.service_type}</span>
                 <span class="uppercase px-2 py-0.5 rounded-lg bg-slate-100 text-[10px]">${o.status}</span>
               </div>
-              <p class="text-slate-600">${o.pickup_address} → ${o.dropoff_address}</p>
+              <p class="text-slate-600 truncate">${o.pickup_address} → ${o.dropoff_address}</p>
               ${o.cancel_reason ? `<p class="text-amber-800 bg-amber-50 p-1.5 rounded-lg mt-1 font-semibold">Batal: ${o.cancel_reason}</p>` : ''}
               <div class="flex justify-between items-center mt-1.5 pt-1.5 border-t border-slate-100">
                 <span class="font-black text-slate-900">${moneyFmt(o.final_fare)}</span>
@@ -779,7 +889,7 @@ async function rejectWalletRequest(reqId) {
 }
 
 // =========================================================================
-// 4. TAB IDENTITAS, MULTI-CITY CONFIG & RBAC (SUPER ADMIN)
+// 4. TAB IDENTITAS, MULTI-CITY CONFIG, LAYANAN, DISPATCH, RAWAN & MEDAN
 // =========================================================================
 async function renderProfileTab() {
   toggleCustomerMapPicker(false);
@@ -823,81 +933,187 @@ async function renderProfileTab() {
     return;
   }
 
-  const [{ data: zones }, { data: bgSetting }, { data: usersList }] = await Promise.all([
+  const [{ data: zones }, { data: bgSetting }, { data: usersList }, { data: terrainList }] = await Promise.all([
     window.sb.from('service_zones').select('*').order('created_at', { ascending: true }),
     window.sb.from('app_settings').select('setting_value').eq('setting_key', 'login_bg_url').single(),
-    window.sb.from('profiles').select('id, full_name, role, assigned_zone_id').order('full_name', { ascending: true })
+    window.sb.from('profiles').select('id, full_name, role, assigned_zone_id').order('full_name', { ascending: true }),
+    window.sb.from('zone_terrain_surcharges').select('*').order('created_at', { ascending: false })
   ]);
 
   const allZones = zones || [];
+  const zoneMap = Object.fromEntries(allZones.map(z => [z.id, z.zone_name]));
   const candidates = (usersList || []).filter(u => u.id !== st.user.id && u.role !== 'super_admin');
+  const terrains = terrainList || [];
 
   document.getElementById('rolePanel').innerHTML = `
     ${renderEmbeddedUserStrip()}
     ${identityEditorHtml}
 
-    <div class="bg-white border-2 border-amber-400 rounded-2xl p-3.5 mb-4 space-y-2.5 text-xs shadow-sm">
-      <div class="font-black text-sm text-dopen">Manajemen RBAC (Angkat Admin Kota)</div>
-      <select id="rbacUserSelect" class="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-bold">
-        ${candidates.map(u => `<option value="${u.id}">${u.full_name} (${u.role})</option>`).join('') || '<option value="">Belum ada akun pengguna lain</option>'}
-      </select>
-      <select id="rbacZoneSelect" class="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-bold">
-        ${allZones.map(z => `<option value="${z.id}">Tugaskan di: ${z.zone_name}</option>`).join('')}
-      </select>
-      <div class="grid grid-cols-2 gap-2">
-        <button onclick="assignCityAdminRole('customer')" class="bg-slate-200 text-slate-800 font-bold py-2.5 rounded-xl">Cabut Akses</button>
-        <button onclick="assignCityAdminRole('city_admin')" class="bg-dopen text-white font-extrabold py-2.5 rounded-xl border border-amber-400">Angkat City Admin</button>
-      </div>
-    </div>
-
-    <h3 class="font-black text-sm text-dopen mb-2.5">Konfigurasi Wilayah & Tarif (${allZones.length} Kota)</h3>
-    <div class="space-y-2.5 mb-4">
-      ${allZones.map(z => `
-        <div class="p-3.5 bg-slate-50 border-2 border-slate-200 rounded-2xl text-xs space-y-2">
-          <div class="flex justify-between items-center">
-            <strong class="text-sm text-slate-900">${z.zone_name}</strong>
-            <span class="px-2 py-0.5 rounded bg-blue-100 text-dopen font-black text-[10px]">${z.is_active ? 'AKTIF' : 'NONAKTIF'}</span>
-          </div>
-          <div class="grid grid-cols-2 gap-2 pt-1 border-t border-slate-200">
-            <div><label class="text-[10px] text-slate-500 font-bold">Komisi Platform (%)</label><input id="commPct-${z.id}" type="number" value="${z.commission_pct ?? 15}" class="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg font-extrabold" /></div>
-            <div><label class="text-[10px] text-slate-500 font-bold">Kompensasi Batal (%)</label><input id="compPct-${z.id}" type="number" value="${z.cancel_compensation_pct ?? 40}" class="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg font-extrabold" /></div>
-            <div><label class="text-[10px] text-slate-500 font-bold">Tarif Dasar Motor</label><input id="baseBike-${z.id}" type="number" value="${z.base_fare_bike ?? 5000}" class="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg font-extrabold" /></div>
-            <div><label class="text-[10px] text-slate-500 font-bold">Per KM Motor</label><input id="kmBike-${z.id}" type="number" value="${z.per_km_bike ?? 2500}" class="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg font-extrabold" /></div>
-          </div>
-          <button onclick="updateZoneConfig('${z.id}', '${z.zone_name}')" class="w-full bg-dopen text-white py-2 rounded-xl font-extrabold border border-amber-400">Simpan Konfigurasi ${z.zone_name}</button>
+    <div class="grid grid-cols-1 xl:grid-cols-2 gap-4 mb-4">
+      <!-- RBAC CITY ADMIN -->
+      <div class="bg-white border-2 border-amber-400 rounded-2xl p-4 space-y-2.5 text-xs shadow-sm">
+        <div class="font-black text-sm text-dopen">Manajemen RBAC (Angkat Admin Kota)</div>
+        <select id="rbacUserSelect" class="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-bold">
+          ${candidates.map(u => `<option value="${u.id}">${u.full_name} (${u.role})</option>`).join('') || '<option value="">Belum ada akun pengguna lain</option>'}
+        </select>
+        <select id="rbacZoneSelect" class="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-bold">
+          ${allZones.map(z => `<option value="${z.id}">Tugaskan di: ${z.zone_name}</option>`).join('')}
+        </select>
+        <div class="grid grid-cols-2 gap-2">
+          <button onclick="assignCityAdminRole('customer')" class="bg-slate-200 text-slate-800 font-bold py-2.5 rounded-xl">Cabut Akses</button>
+          <button onclick="assignCityAdminRole('city_admin')" class="bg-dopen text-white font-extrabold py-2.5 rounded-xl border border-amber-400">Angkat City Admin</button>
         </div>
-      `).join('')}
-    </div>
-
-    <div class="bg-blue-50/70 border-2 border-amber-300 rounded-2xl p-3.5 mb-4 space-y-2 text-xs">
-      <div class="font-extrabold text-dopen text-sm">Buka Wilayah Kota Baru (Ekspansi)</div>
-      <input id="newZoneName" type="text" placeholder="Nama Kota/Kab (cth: Soe, Maumere, Labuan Bajo)" class="w-full px-3 py-2 bg-white border rounded-xl font-semibold" />
-      <div class="grid grid-cols-2 gap-2">
-        <input id="newZoneLat" type="number" step="any" placeholder="Latitude" class="w-full px-3 py-2 bg-white border rounded-xl" />
-        <input id="newZoneLng" type="number" step="any" placeholder="Longitude" class="w-full px-3 py-2 bg-white border rounded-xl" />
       </div>
-      <button onclick="createNewZone()" class="w-full bg-dopen text-white font-extrabold py-2.5 rounded-xl border border-amber-400">Aktifkan Kota Baru</button>
-    </div>
 
-    <div class="bg-amber-50 border-2 border-amber-400 rounded-2xl p-3.5 mb-4 space-y-2 text-xs">
-      <div class="font-extrabold text-slate-900">${DOPEN_ICONS.pin} Pengumuman Pin Global</div>
-      <textarea id="pinnedNoticeInput" rows="2" placeholder="Ketik info update aplikasi..." class="w-full px-3 py-2 bg-white border border-amber-300 rounded-xl font-medium">${pinnedAnnouncement}</textarea>
-      <div class="grid grid-cols-2 gap-2">
-        <button onclick="clearPinnedNotice()" class="bg-slate-200 text-slate-700 font-bold py-2 rounded-xl">Hapus Pin</button>
-        <button onclick="savePinnedNotice()" class="bg-dopen text-white font-extrabold py-2 rounded-xl border border-amber-400">Pasang Pin</button>
+      <!-- BUKA WILAYAH KOTA BARU (MISAL: KABUPATEN MALAKA) -->
+      <div class="bg-blue-50/70 border-2 border-amber-300 rounded-2xl p-4 space-y-2 text-xs">
+        <div class="font-extrabold text-dopen text-sm">Buka Wilayah Kota / Kabupaten Baru</div>
+        <input id="newZoneName" type="text" placeholder="Nama Wilayah (cth: Kabupaten Malaka, Maumere)" class="w-full px-3 py-2 bg-white border rounded-xl font-semibold" />
+        <div class="grid grid-cols-3 gap-2">
+          <input id="newZoneLat" type="number" step="any" placeholder="Lat (cth: -9.5667)" class="w-full px-2.5 py-2 bg-white border rounded-xl" />
+          <input id="newZoneLng" type="number" step="any" placeholder="Lng (cth: 124.9000)" class="w-full px-2.5 py-2 bg-white border rounded-xl" />
+          <input id="newZoneRadius" type="number" step="1" value="35" placeholder="Radius KM" class="w-full px-2.5 py-2 bg-white border rounded-xl font-bold" />
+        </div>
+        <button onclick="createNewZone()" class="w-full bg-dopen text-white font-extrabold py-2.5 rounded-xl border border-amber-400">Aktifkan Wilayah Baru</button>
       </div>
     </div>
 
-    <div class="bg-blue-50/70 border-2 border-amber-400 rounded-2xl p-3.5 mb-4 space-y-2 text-xs">
-      <div class="font-extrabold text-dopen">${DOPEN_ICONS.camera} Background Halaman Login</div>
-      ${bgSetting?.setting_value ? `<img src="${bgSetting.setting_value}" class="w-full h-24 object-cover rounded-xl border border-amber-300" />` : ''}
-      <label class="block border-2 border-dashed border-amber-400 bg-white rounded-xl p-2.5 text-center cursor-pointer font-bold text-slate-700">
-        <span id="loginBgLabel">Pilih Foto Background</span>
-        <input id="loginBgInput" type="file" accept="image/*" onchange="document.getElementById('loginBgLabel').innerText = this.files[0]?.name || 'Foto dipilih'" class="hidden" />
-      </label>
-      <div class="grid grid-cols-2 gap-2">
-        ${bgSetting?.setting_value ? `<button onclick="resetLoginBackground()" class="bg-slate-200 text-slate-700 font-bold py-2 rounded-xl">Hapus Foto</button>` : '<div></div>'}
-        <button id="btnSaveLoginBg" onclick="saveLoginBackground()" class="bg-dopen text-white font-extrabold py-2 rounded-xl border border-amber-400">Simpan Background</button>
+    <!-- KONFIGURASI LENGKAP PER KOTA: LAYANAN, SLOT DRIVER, DISPATCH ADIL & JAM RAWAN -->
+    <h3 class="font-black text-sm text-dopen mb-2.5">Kontrol Layanan, Keseimbangan Driver & Jam Rawan per Kota (${allZones.length})</h3>
+    <div class="grid grid-cols-1 xl:grid-cols-2 gap-3 mb-4">
+      ${allZones.map(z => {
+        const svcFlags = parseZoneServices(z.enabled_services);
+        return `
+          <div class="p-4 bg-slate-50 border-2 border-slate-200 rounded-2xl text-xs space-y-3">
+            <div class="flex justify-between items-center">
+              <strong class="text-sm text-slate-900">${z.zone_name}</strong>
+              <span class="px-2 py-0.5 rounded bg-blue-100 text-dopen font-black text-[10px]">${z.is_active ? 'AKTIF' : 'NONAKTIF'}</span>
+            </div>
+
+            <div class="grid grid-cols-3 gap-2">
+              <div><label class="text-[10px] text-slate-500 font-bold">Radius (KM)</label><input id="radKm-${z.id}" type="number" value="${z.radius_km ?? 35}" class="w-full px-2 py-1.5 bg-white border rounded-lg font-extrabold" /></div>
+              <div><label class="text-[10px] text-slate-500 font-bold">Max Driver Online</label><input id="maxDrv-${z.id}" type="number" value="${z.max_online_drivers ?? 50}" class="w-full px-2 py-1.5 bg-white border rounded-lg font-extrabold" /></div>
+              <div><label class="text-[10px] text-slate-500 font-bold">Komisi (%)</label><input id="commPct-${z.id}" type="number" value="${z.commission_pct ?? 15}" class="w-full px-2 py-1.5 bg-white border rounded-lg font-extrabold" /></div>
+            </div>
+
+            <div class="grid grid-cols-3 gap-2">
+              <div><label class="text-[10px] text-slate-500 font-bold">Tarif Dasar Motor</label><input id="baseBike-${z.id}" type="number" value="${z.base_fare_bike ?? 5000}" class="w-full px-2 py-1.5 bg-white border rounded-lg font-extrabold" /></div>
+              <div><label class="text-[10px] text-slate-500 font-bold">Per KM Motor</label><input id="kmBike-${z.id}" type="number" value="${z.per_km_bike ?? 2500}" class="w-full px-2 py-1.5 bg-white border rounded-lg font-extrabold" /></div>
+              <div><label class="text-[10px] text-slate-500 font-bold">Komp. Batal (%)</label><input id="compPct-${z.id}" type="number" value="${z.cancel_compensation_pct ?? 40}" class="w-full px-2 py-1.5 bg-white border rounded-lg font-extrabold" /></div>
+            </div>
+
+            <!-- AUTO-DISPATCH ADIL BERJADWAL -->
+            <div class="p-2.5 bg-white rounded-xl border border-blue-200 space-y-2">
+              <div class="font-extrabold text-dopen">Distribusi Order & Jadwal Auto-Dispatch Adil</div>
+              <div class="grid grid-cols-3 gap-1.5">
+                <select id="dispMode-${z.id}" class="px-2 py-1.5 bg-slate-50 border rounded-lg font-bold text-[11px]">
+                  <option value="open_radar" ${z.dispatch_mode !== 'auto_fair' ? 'selected' : ''}>Normal (Rebutan)</option>
+                  <option value="auto_fair" ${z.dispatch_mode === 'auto_fair' ? 'selected' : ''}>Auto-Dispatch Adil</option>
+                </select>
+                <div><span class="text-[9px] text-slate-400">Jam Mulai Adil</span><input id="fairStart-${z.id}" type="number" min="0" max="23" value="${z.fair_dispatch_start_hour ?? 11}" class="w-full px-2 py-1 bg-slate-50 border rounded-lg font-bold" /></div>
+                <div><span class="text-[9px] text-slate-400">Jam Selesai Adil</span><input id="fairEnd-${z.id}" type="number" min="0" max="23" value="${z.fair_dispatch_end_hour ?? 14}" class="w-full px-2 py-1 bg-slate-50 border rounded-lg font-bold" /></div>
+              </div>
+              <label class="flex items-center gap-2 font-bold text-slate-700 cursor-pointer">
+                <input id="fairForce-${z.id}" type="checkbox" ${z.fair_dispatch_active ? 'checked' : ''} class="accent-blue-600" />
+                <span>Aktifkan Auto-Dispatch Adil Sekarang (Manual)</span>
+              </label>
+            </div>
+
+            <!-- JAM RAWAN / NONAKTIF DARURAT -->
+            <div class="p-2.5 bg-amber-50/80 rounded-xl border border-amber-300 space-y-2">
+              <div class="font-extrabold text-amber-900">Pembatasan Jam Rawan & Darurat Keamanan</div>
+              <label class="flex items-center gap-2 font-bold text-slate-800 cursor-pointer">
+                <input id="curfewEn-${z.id}" type="checkbox" ${z.curfew_enabled ? 'checked' : ''} class="accent-amber-600" />
+                <span>Aktifkan Mode Nonaktif / Jam Rawan di ${z.zone_name}</span>
+              </label>
+              <div class="grid grid-cols-2 gap-1.5">
+                <div><span class="text-[9px] text-slate-500">Jam Mulai Rawan</span><input id="curfewS-${z.id}" type="number" min="0" max="23" value="${z.curfew_start_hour ?? 22}" class="w-full px-2 py-1 bg-white border rounded-lg font-bold" /></div>
+                <div><span class="text-[9px] text-slate-500">Jam Selesai Rawan</span><input id="curfewE-${z.id}" type="number" min="0" max="23" value="${z.curfew_end_hour ?? 5}" class="w-full px-2 py-1 bg-white border rounded-lg font-bold" /></div>
+              </div>
+              <input id="curfewMsg-${z.id}" type="text" value="${(z.curfew_notice || '').replace(/"/g, '&quot;')}" placeholder="Pesan santun ke pelanggan & driver..." class="w-full px-2.5 py-1.5 bg-white border rounded-lg text-[11px]" />
+            </div>
+
+            <!-- SAKELAR LAYANAN PER KOTA -->
+            <div class="p-2.5 bg-white rounded-xl border border-slate-200">
+              <div class="font-extrabold text-slate-800 mb-1.5">Layanan Aktif di ${z.zone_name}:</div>
+              <div class="grid grid-cols-2 gap-1.5">
+                ${ALL_SERVICE_FLAGS.map(sf => `
+                  <label class="flex items-center gap-1.5 text-[11px] font-bold text-slate-700 cursor-pointer">
+                    <input type="checkbox" id="svc-${z.id}-${sf.key}" ${svcFlags[sf.key] ? 'checked' : ''} class="accent-blue-600" />
+                    <span>${sf.label}</span>
+                  </label>
+                `).join('')}
+              </div>
+            </div>
+
+            <button onclick="updateZoneConfig('${z.id}', '${z.zone_name}')" class="w-full bg-dopen text-white py-2.5 rounded-xl font-extrabold border border-amber-400 shadow">Simpan Semua Pengaturan ${z.zone_name}</button>
+          </div>
+        `;
+      }).join('')}
+    </div>
+
+    <!-- ZONA MEDAN KHUSUS (JALAN RUSAK / MEDAN BERBUKIT) -->
+    <div class="bg-white border-2 border-amber-400 rounded-2xl p-4 mb-4 space-y-3 text-xs shadow-sm">
+      <div class="font-black text-sm text-dopen">Zona Tarif Khusus: Jalan Rusak & Medan Berbukit</div>
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-2">
+        <select id="terrainZoneId" class="px-3 py-2 bg-slate-50 border rounded-xl font-bold">
+          ${allZones.map(z => `<option value="${z.id}">${z.zone_name}</option>`).join('')}
+        </select>
+        <input id="terrainAreaName" type="text" placeholder="Nama Lokasi / Jalan (cth: Bukit Naikolan, Jalan Rusak)" class="px-3 py-2 bg-slate-50 border rounded-xl font-semibold" />
+        <select id="terrainType" class="px-3 py-2 bg-slate-50 border rounded-xl font-bold">
+          <option value="steep_hill">Medan Berbukit / Tanjakan</option>
+          <option value="damaged_road">Jalan Rusak / Berlubang</option>
+        </select>
+        <div class="grid grid-cols-2 gap-1.5">
+          <select id="terrainSurType" class="px-2 py-2 bg-slate-50 border rounded-xl font-bold">
+            <option value="percent">Tambahan (%)</option>
+            <option value="fixed">Tambahan (Rp)</option>
+          </select>
+          <input id="terrainSurVal" type="number" value="15" placeholder="Nilai (cth: 15 atau 3000)" class="px-2.5 py-2 bg-slate-50 border rounded-xl font-bold" />
+        </div>
+        <input id="terrainLat" type="number" step="any" placeholder="Latitude Titik" class="px-3 py-2 bg-slate-50 border rounded-xl" />
+        <div class="grid grid-cols-2 gap-1.5">
+          <input id="terrainLng" type="number" step="any" placeholder="Longitude Titik" class="px-2.5 py-2 bg-slate-50 border rounded-xl" />
+          <input id="terrainRad" type="number" step="0.1" value="1.0" placeholder="Radius KM" class="px-2.5 py-2 bg-slate-50 border rounded-xl font-bold" />
+        </div>
+      </div>
+      <button onclick="addTerrainSurcharge()" class="w-full bg-dopen text-white font-extrabold py-2.5 rounded-xl border border-amber-400">+ Tambah Zona Medan Khusus</button>
+
+      <div class="space-y-2 pt-2 border-t border-slate-100">
+        ${terrains.map(t => `
+          <div class="p-2.5 bg-slate-50 border border-slate-200 rounded-xl flex justify-between items-center">
+            <div>
+              <div class="font-extrabold text-slate-800">${t.area_name} <span class="text-[10px] text-amber-700">(${t.terrain_type === 'damaged_road' ? 'Jalan Rusak' : 'Medan Berbukit'})</span></div>
+              <div class="text-[10px] text-slate-500">${zoneMap[t.zone_id] || 'Wilayah'} • Radius ${t.radius_km} km • +${t.surcharge_type === 'fixed' ? moneyFmt(t.surcharge_value) : t.surcharge_value + '%'}</div>
+            </div>
+            <button onclick="deleteTerrainSurcharge('${t.id}', '${t.area_name.replace(/'/g, '')}')" class="px-2.5 py-1 rounded-lg bg-slate-200 hover:bg-slate-300 text-slate-800 font-bold text-[10px]">Hapus</button>
+          </div>
+        `).join('') || '<p class="text-[11px] text-slate-400 text-center py-2">Belum ada zona jalan rusak atau berbukit yang ditambahkan.</p>'}
+      </div>
+    </div>
+
+    <!-- PENGUMUMAN PIN & BACKGROUND LOGIN -->
+    <div class="grid grid-cols-1 xl:grid-cols-2 gap-4 mb-4">
+      <div class="bg-amber-50 border-2 border-amber-400 rounded-2xl p-4 space-y-2 text-xs">
+        <div class="font-extrabold text-slate-900">${DOPEN_ICONS.pin} Pengumuman Pin Global</div>
+        <textarea id="pinnedNoticeInput" rows="2" placeholder="Ketik info update aplikasi..." class="w-full px-3 py-2 bg-white border border-amber-300 rounded-xl font-medium">${pinnedAnnouncement}</textarea>
+        <div class="grid grid-cols-2 gap-2">
+          <button onclick="clearPinnedNotice()" class="bg-slate-200 text-slate-700 font-bold py-2 rounded-xl">Hapus Pin</button>
+          <button onclick="savePinnedNotice()" class="bg-dopen text-white font-extrabold py-2 rounded-xl border border-amber-400">Pasang Pin</button>
+        </div>
+      </div>
+
+      <div class="bg-blue-50/70 border-2 border-amber-400 rounded-2xl p-4 space-y-2 text-xs">
+        <div class="font-extrabold text-dopen">${DOPEN_ICONS.camera} Background Halaman Login</div>
+        ${bgSetting?.setting_value ? `<img src="${bgSetting.setting_value}" class="w-full h-20 object-cover rounded-xl border border-amber-300" />` : ''}
+        <label class="block border-2 border-dashed border-amber-400 bg-white rounded-xl p-2 text-center cursor-pointer font-bold text-slate-700">
+          <span id="loginBgLabel">Pilih Foto Background</span>
+          <input id="loginBgInput" type="file" accept="image/*" onchange="document.getElementById('loginBgLabel').innerText = this.files[0]?.name || 'Foto dipilih'" class="hidden" />
+        </label>
+        <div class="grid grid-cols-2 gap-2">
+          ${bgSetting?.setting_value ? `<button onclick="resetLoginBackground()" class="bg-slate-200 text-slate-700 font-bold py-2 rounded-xl">Hapus Foto</button>` : '<div></div>'}
+          <button id="btnSaveLoginBg" onclick="saveLoginBackground()" class="bg-dopen text-white font-extrabold py-2 rounded-xl border border-amber-400">Simpan Background</button>
+        </div>
       </div>
     </div>
 
@@ -923,20 +1139,49 @@ async function assignCityAdminRole(targetRole) {
 }
 
 async function updateZoneConfig(zoneId, zoneName) {
+  const radKm = Math.max(5, Number(document.getElementById(`radKm-${zoneId}`).value) || 35);
+  const maxDrv = Math.max(1, Number(document.getElementById(`maxDrv-${zoneId}`).value) || 50);
   const comm = Math.min(50, Math.max(0, Number(document.getElementById(`commPct-${zoneId}`).value) || 15));
   const comp = Math.min(80, Math.max(0, Number(document.getElementById(`compPct-${zoneId}`).value) || 40));
   const baseBike = Math.max(2000, Number(document.getElementById(`baseBike-${zoneId}`).value) || 5000);
   const kmBike = Math.max(1000, Number(document.getElementById(`kmBike-${zoneId}`).value) || 2500);
 
+  const dispMode = document.getElementById(`dispMode-${zoneId}`).value;
+  const fairStart = Number(document.getElementById(`fairStart-${zoneId}`).value) || 11;
+  const fairEnd = Number(document.getElementById(`fairEnd-${zoneId}`).value) || 14;
+  const fairForce = document.getElementById(`fairForce-${zoneId}`).checked;
+
+  const curfewEn = document.getElementById(`curfewEn-${zoneId}`).checked;
+  const curfewS = Number(document.getElementById(`curfewS-${zoneId}`).value) || 22;
+  const curfewE = Number(document.getElementById(`curfewE-${zoneId}`).value) || 5;
+  const curfewMsg = document.getElementById(`curfewMsg-${zoneId}`).value.trim();
+
+  const servicesObj = {};
+  ALL_SERVICE_FLAGS.forEach(sf => {
+    const chk = document.getElementById(`svc-${zoneId}-${sf.key}`);
+    servicesObj[sf.key] = chk ? chk.checked : false;
+  });
+
   await window.sb.from('service_zones').update({
+    radius_km: radKm,
+    max_online_drivers: maxDrv,
     commission_pct: comm,
     cancel_compensation_pct: comp,
     base_fare_bike: baseBike,
-    per_km_bike: kmBike
+    per_km_bike: kmBike,
+    dispatch_mode: dispMode,
+    fair_dispatch_start_hour: fairStart,
+    fair_dispatch_end_hour: fairEnd,
+    fair_dispatch_active: fairForce,
+    curfew_enabled: curfewEn,
+    curfew_start_hour: curfewS,
+    curfew_end_hour: curfewE,
+    curfew_notice: curfewMsg || undefined,
+    enabled_services: servicesObj
   }).eq('id', zoneId);
 
-  await logAdminActivity('UPDATE_CITY_CONFIG', zoneName, `Komisi ${comm}%, Batal ${comp}%, Motor ${moneyFmt(baseBike)}+${moneyFmt(kmBike)}/km`, zoneId);
-  showDopenToast(`Konfigurasi ${zoneName} disimpan!`);
+  await logAdminActivity('UPDATE_CITY_CONFIG', zoneName, `Radius ${radKm}km, MaxDrv ${maxDrv}, Dispatch ${dispMode}, Rawan ${curfewEn}`, zoneId);
+  showDopenToast(`Semua pengaturan ${zoneName} berhasil disimpan!`);
   renderProfileTab();
 }
 
@@ -944,17 +1189,59 @@ async function createNewZone() {
   const name = document.getElementById('newZoneName').value.trim();
   const lat = Number(document.getElementById('newZoneLat').value);
   const lng = Number(document.getElementById('newZoneLng').value);
+  const rad = Math.max(5, Number(document.getElementById('newZoneRadius')?.value) || 35);
   if (!name || !lat || !lng) return showDopenToast('Isi nama wilayah, Latitude, dan Longitude.', 'error');
 
   const { data } = await window.sb.from('service_zones').insert([{
-    zone_name: name, center_lat: lat, center_lng: lng, is_active: true,
+    zone_name: name, center_lat: lat, center_lng: lng, radius_km: rad, max_online_drivers: 40, is_active: true,
     base_fare_bike: 5000, per_km_bike: 2500, min_fare_bike: 8000,
     base_fare_car: 10000, per_km_car: 4500, min_fare_car: 15000,
-    commission_pct: 15, cancel_compensation_pct: 40
+    commission_pct: 15, cancel_compensation_pct: 40,
+    dispatch_mode: 'open_radar', fair_dispatch_active: false,
+    enabled_services: { ojek_motor: true, mobil: true, kurir_barang: true, dopen_food: true, titip_belanja: true, isi_galon: false }
   }]).select().single();
 
-  await logAdminActivity('CREATE_CITY', name, `Kota baru dibuka di (${lat}, ${lng})`, data?.id);
+  await logAdminActivity('CREATE_CITY', name, `Wilayah baru dibuka di (${lat}, ${lng}) radius ${rad}km`, data?.id);
   showDopenToast(`Wilayah ${name} resmi aktif!`);
+  renderProfileTab();
+}
+
+async function addTerrainSurcharge() {
+  const zoneId = document.getElementById('terrainZoneId').value;
+  const areaName = document.getElementById('terrainAreaName').value.trim();
+  const terrainType = document.getElementById('terrainType').value;
+  const surType = document.getElementById('terrainSurType').value;
+  const surVal = Number(document.getElementById('terrainSurVal').value) || 0;
+  const lat = Number(document.getElementById('terrainLat').value);
+  const lng = Number(document.getElementById('terrainLng').value);
+  const rad = Math.max(0.2, Number(document.getElementById('terrainRad').value) || 1.0);
+
+  if (!areaName || !lat || !lng || surVal <= 0) {
+    return showDopenToast('Lengkapi nama lokasi, koordinat Lat/Lng, dan nilai tarif tambahan!', 'error');
+  }
+
+  const { error } = await window.sb.from('zone_terrain_surcharges').insert([{
+    zone_id: zoneId,
+    area_name: areaName,
+    terrain_type: terrainType,
+    center_lat: lat,
+    center_lng: lng,
+    radius_km: rad,
+    surcharge_type: surType,
+    surcharge_value: surVal,
+    is_active: true
+  }]);
+
+  if (error) return showDopenAlert('Gagal Menambah Zona Medan', error.message);
+  await logAdminActivity('ADD_TERRAIN_SURCHARGE', areaName, `${terrainType} (+${surVal}${surType === 'fixed' ? 'Rp' : '%'}) radius ${rad}km`, zoneId);
+  showDopenToast(`Zona medan "${areaName}" ditambahkan!`);
+  renderProfileTab();
+}
+
+async function deleteTerrainSurcharge(id, areaName) {
+  await window.sb.from('zone_terrain_surcharges').delete().eq('id', id);
+  await logAdminActivity('DELETE_TERRAIN_SURCHARGE', areaName, 'Zona medan dihapus');
+  showDopenToast(`Zona "${areaName}" dihapus.`);
   renderProfileTab();
 }
 

@@ -1,4 +1,4 @@
-// app-core.js - Inti Dopen (RBAC, MFA Google Authenticator, Auto-Logout 20m, Chat Internal, Kas 1 Pintu, Selfie & Terrain)
+// app-core.js - Inti Dopen (RBAC, MFA 2FA, Auto-Logout, Chat, Rekening Kerja & QR Validasi Publik, Kas 1 Pintu, Selfie & Terrain)
 let isRegisterMode = false;
 let gpsInterval = null;
 let wakeLock = null;
@@ -9,6 +9,222 @@ let isCustomerMapOpen = false;
 let cachedTerrainZones = [];
 let adminIdleTimer = null;
 let adminIdleGuardStarted = false;
+
+// =========================================================================
+// 0. VERIFIKASI QR PUBLIK & CETAK DOKUMEN REKENING KERJA DOPEN
+// =========================================================================
+async function checkPublicWorkStatementQr() {
+  const params = new URLSearchParams(window.location.search);
+  const docCode = params.get('verify_rk');
+  if (!docCode) return false;
+
+  const cleanUrl = `${window.location.origin}${window.location.pathname}`;
+  document.body.innerHTML = `
+    <div class="min-h-screen bg-slate-100 flex items-center justify-center p-4">
+      <div class="bg-white border-2 border-amber-400 rounded-3xl p-6 max-w-md w-full text-center shadow-xl">
+        <div class="text-xs font-black text-dopen uppercase tracking-widest mb-2">Verifikasi Resmi Dopen</div>
+        <div class="text-sm font-bold text-slate-500">Memeriksa keaslian dokumen ${docCode.replace(/</g, '&lt;')}...</div>
+      </div>
+    </div>
+  `;
+
+  try {
+    const { data: doc, error } = await window.sb
+      .from('work_statement_requests')
+      .select('*')
+      .eq('document_code', docCode)
+      .eq('status', 'approved')
+      .single();
+
+    if (error || !doc) {
+      document.body.innerHTML = `
+        <div class="min-h-screen bg-slate-100 flex items-center justify-center p-4">
+          <div class="bg-white border-2 border-red-400 rounded-3xl p-6 max-w-md w-full text-center shadow-xl space-y-3">
+            <div class="w-14 h-14 rounded-2xl bg-red-100 text-red-700 font-black text-2xl flex items-center justify-center mx-auto">✕</div>
+            <div class="text-base font-black text-slate-900">Dokumen Tidak Valid / Tidak Ditemukan</div>
+            <p class="text-xs text-slate-600 leading-relaxed">Kode dokumen <strong>${docCode.replace(/</g, '&lt;')}</strong> tidak terdaftar atau belum dirilis secara resmi oleh Admin Pusat Dopen.</p>
+            <a href="${cleanUrl}" class="inline-block w-full bg-slate-900 text-white font-extrabold py-3 rounded-2xl text-xs">Buka Aplikasi Dopen</a>
+          </div>
+        </div>
+      `;
+      return true;
+    }
+
+    const roleText = doc.partner_role === 'merchant' ? 'Mitra UMKM' : 'Mitra Driver';
+    const releasedDate = doc.hq_reviewed_at ? new Date(doc.hq_reviewed_at).toLocaleDateString('id-ID', { day: '2-digit', month: 'long', year: 'numeric' }) : '-';
+
+    document.body.innerHTML = `
+      <div class="min-h-screen bg-gradient-to-br from-[#04183B] via-[#0B3E8C] to-[#1264D8] flex items-center justify-center p-4">
+        <div class="bg-white border-2 border-amber-400 rounded-3xl p-6 max-w-md w-full shadow-2xl space-y-4">
+          <div class="text-center border-b border-slate-200 pb-4">
+            <span class="inline-block px-3 py-1 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-400 text-[10px] font-black uppercase tracking-wider mb-2">✓ DOKUMEN ASLI & TERVERIFIKASI</span>
+            <h1 class="text-lg font-black text-slate-900">Rekening Kerja Resmi Dopen</h1>
+            <div class="text-xs font-extrabold text-dopen mt-0.5">${doc.document_code}</div>
+          </div>
+
+          <div class="space-y-2 text-xs">
+            <div class="flex justify-between"><span class="text-slate-500">Nama Mitra</span><strong class="text-slate-900">${doc.snapshot_partner_name || '-'}</strong></div>
+            <div class="flex justify-between"><span class="text-slate-500">Status Kemitraan</span><strong class="text-dopen">${roleText}</strong></div>
+            <div class="flex justify-between"><span class="text-slate-500">Wilayah Operasional</span><strong class="text-slate-900">${doc.snapshot_zone_name || '-'}</strong></div>
+            <div class="flex justify-between"><span class="text-slate-500">Periode Rekap</span><strong class="text-slate-900">${doc.period_start} s.d. ${doc.period_end}</strong></div>
+            <div class="flex justify-between"><span class="text-slate-500">Keperluan</span><strong class="text-slate-900">${doc.purpose || '-'}</strong></div>
+            <div class="flex justify-between"><span class="text-slate-500">Tanggal Rilis Pusat</span><strong class="text-slate-900">${releasedDate}</strong></div>
+          </div>
+
+          <div class="bg-blue-50 border-2 border-amber-300 rounded-2xl p-3.5 grid grid-cols-2 gap-3 text-center">
+            <div>
+              <div class="text-[10px] text-slate-500 font-bold">Total Order Selesai</div>
+              <div class="text-base font-black text-dopen">${doc.snapshot_total_trips || 0} Trip</div>
+            </div>
+            <div>
+              <div class="text-[10px] text-slate-500 font-bold">Hari Aktif / Rating</div>
+              <div class="text-base font-black text-amber-700">${doc.snapshot_active_days || 0} Hr • ★ ${Number(doc.snapshot_avg_rating || 5).toFixed(1)}</div>
+            </div>
+            <div class="col-span-2 pt-2 border-t border-blue-200">
+              <div class="text-[10px] text-slate-500 font-bold">Total Pendapatan Bersih Tercatat</div>
+              <div class="text-xl font-black text-emerald-700">Rp ${(Number(doc.snapshot_net_income) || 0).toLocaleString('id-ID')}</div>
+              <div class="text-[10px] text-slate-500 mt-0.5">Omzet Bruto: Rp ${(Number(doc.snapshot_gross_income) || 0).toLocaleString('id-ID')}</div>
+            </div>
+          </div>
+
+          <p class="text-[10px] text-slate-500 leading-relaxed bg-slate-50 p-2.5 rounded-xl border border-slate-200">
+            <strong>Disclaimer:</strong> Data di atas adalah catatan histori transaksi aktual yang tersimpan di sistem Dopen pada periode tersebut sebagai referensi kinerja usaha, dan <strong>bukan merupakan jaminan atau penanggungan kredit</strong> dari pihak Dopen.
+          </p>
+
+          <a href="${cleanUrl}" class="block w-full text-center bg-dopen text-white font-extrabold py-3 rounded-2xl border border-amber-400 text-xs">Buka Aplikasi Dopen</a>
+        </div>
+      </div>
+    `;
+    return true;
+  } catch (e) {
+    return false;
+  }
+}
+
+async function printWorkStatementDocument(reqId) {
+  const { data: doc, error } = await window.sb
+    .from('work_statement_requests')
+    .select('*')
+    .eq('id', reqId)
+    .single();
+
+  if (error || !doc || doc.status !== 'approved') {
+    return showDopenToast('Dokumen belum dirilis oleh Admin Pusat.', 'error');
+  }
+
+  const verifyUrl = `${window.location.origin}${window.location.pathname}?verify_rk=${encodeURIComponent(doc.document_code)}`;
+  const qrImgUrl = `https://api.qrserver.com/v1/create-qr-code/?size=160x160&color=0B3E8C&bgcolor=FFFFFF&data=${encodeURIComponent(verifyUrl)}`;
+  const roleText = doc.partner_role === 'merchant' ? 'Mitra UMKM' : 'Mitra Driver';
+  const releasedDate = doc.hq_reviewed_at
+    ? new Date(doc.hq_reviewed_at).toLocaleDateString('id-ID', { day: '2-digit', month: 'long', year: 'numeric' })
+    : new Date().toLocaleDateString('id-ID', { day: '2-digit', month: 'long', year: 'numeric' });
+
+  const printWin = window.open('', '_blank', 'width=820,height=960');
+  if (!printWin) {
+    return showDopenAlert('Pop-up Diblokir', 'Izinkan pop-up di browser Anda untuk mencetak atau menyimpan PDF Rekening Kerja.');
+  }
+
+  printWin.document.write(`
+    <!DOCTYPE html>
+    <html lang="id">
+    <head>
+      <meta charset="UTF-8" />
+      <title>Rekening Kerja Dopen - ${doc.document_code}</title>
+      <style>
+        body { font-family: Arial, Helvetica, sans-serif; color: #0f172a; margin: 0; padding: 32px; background: #fff; }
+        .header { display: flex; justify-content: space-between; align-items: center; border-bottom: 3px solid #0B3E8C; padding-bottom: 14px; margin-bottom: 22px; }
+        .brand { font-size: 24px; font-weight: 900; color: #0B3E8C; letter-spacing: 1px; }
+        .subbrand { font-size: 11px; color: #475569; margin-top: 2px; }
+        .doc-title { text-align: center; margin: 18px 0; }
+        .doc-title h2 { margin: 0; font-size: 18px; text-transform: uppercase; color: #0B3E8C; }
+        .doc-title div { font-size: 12px; font-weight: 700; color: #64748b; margin-top: 4px; }
+        table { width: 100%; border-collapse: collapse; margin-bottom: 18px; font-size: 13px; }
+        td, th { padding: 9px 12px; border: 1px solid #cbd5e1; text-align: left; }
+        th { background: #eff6ff; color: #0B3E8C; font-weight: 700; }
+        .summary-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-bottom: 20px; }
+        .card { border: 1.5px solid #f59e0b; background: #f8fafc; border-radius: 10px; padding: 12px; text-align: center; }
+        .card .lbl { font-size: 11px; color: #64748b; font-weight: 700; }
+        .card .val { font-size: 18px; font-weight: 900; color: #0B3E8C; margin-top: 4px; }
+        .footer { display: flex; justify-content: space-between; align-items: center; margin-top: 26px; border-top: 1px dashed #cbd5e1; padding-top: 16px; }
+        .qr-box { text-align: center; }
+        .qr-box img { width: 125px; height: 125px; border: 1px solid #cbd5e1; padding: 4px; border-radius: 8px; }
+        .disclaimer { font-size: 10px; color: #475569; background: #f1f5f9; padding: 10px 12px; border-radius: 8px; margin-top: 18px; line-height: 1.5; }
+        @media print { .no-print { display: none; } body { padding: 14px; } }
+      </style>
+    </head>
+    <body>
+      <div class="no-print" style="margin-bottom:16px; text-align:right;">
+        <button onclick="window.print()" style="background:#0B3E8C; color:#fff; border:none; padding:10px 18px; border-radius:8px; font-weight:700; cursor:pointer;">Cetak / Simpan PDF</button>
+      </div>
+      <div class="header">
+        <div>
+          <div class="brand">DOPEN INDONESIA</div>
+          <div class="subbrand">Platform Transportasi, Pengantaran & Ekosistem UMKM Lokal</div>
+        </div>
+        <div style="text-align:right; font-size:11px; color:#334155;">
+          <strong>Dokumen Resmi Terverifikasi</strong><br/>
+          No: ${doc.document_code}<br/>
+          Rilis: ${releasedDate}
+        </div>
+      </div>
+
+      <div class="doc-title">
+        <h2>Rekening Kerja & Ringkasan Kinerja Mitra</h2>
+        <div>Periode: ${doc.period_start} s.d. ${doc.period_end}</div>
+      </div>
+
+      <table>
+        <tr><th style="width:32%;">Nama Lengkap Mitra</th><td><strong>${doc.snapshot_partner_name || '-'}</strong></td></tr>
+        <tr><th>Kategori Kemitraan</th><td>${roleText}</td></tr>
+        <tr><th>Wilayah Operasional</th><td>${doc.snapshot_zone_name || '-'}</td></tr>
+        <tr><th>Keperluan Pengajuan</th><td>${doc.purpose || '-'}</td></tr>
+      </table>
+
+      <div class="summary-grid">
+        <div class="card">
+          <div class="lbl">Total Order Selesai</div>
+          <div class="val">${doc.snapshot_total_trips || 0} Trip</div>
+        </div>
+        <div class="card">
+          <div class="lbl">Hari Aktif & Rating</div>
+          <div class="val">${doc.snapshot_active_days || 0} Hr • ★ ${Number(doc.snapshot_avg_rating || 5).toFixed(1)}</div>
+        </div>
+        <div class="card">
+          <div class="lbl">Pendapatan Bersih</div>
+          <div class="val" style="color:#047857;">Rp ${(Number(doc.snapshot_net_income) || 0).toLocaleString('id-ID')}</div>
+        </div>
+      </div>
+
+      <table>
+        <thead>
+          <tr><th>Komponen Rekapitulasi</th><th>Nilai Tercatat di Sistem</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>Total Omzet Bruto Periode</td><td>Rp ${(Number(doc.snapshot_gross_income) || 0).toLocaleString('id-ID')}</td></tr>
+          <tr><td>Total Pendapatan Bersih Mitra</td><td><strong>Rp ${(Number(doc.snapshot_net_income) || 0).toLocaleString('id-ID')}</strong></td></tr>
+          <tr><td>Rata-Rata Pendapatan per Order</td><td>Rp ${doc.snapshot_total_trips > 0 ? Math.round((Number(doc.snapshot_net_income) || 0) / doc.snapshot_total_trips).toLocaleString('id-ID') : '0'}</td></tr>
+        </tbody>
+      </table>
+
+      <div class="footer">
+        <div style="max-width:65%; font-size:12px; line-height:1.6;">
+          <strong>Validasi Keaslian Dokumen:</strong><br/>
+          Pihak perbankan, koperasi, atau lembaga pembiayaan dapat memindai <strong>QR Code</strong> di samping menggunakan kamera ponsel untuk memverifikasi kecocokan data asli secara langsung pada server Dopen.
+        </div>
+        <div class="qr-box">
+          <img src="${qrImgUrl}" alt="QR Validasi" />
+          <div style="font-size:10px; font-weight:700; color:#0B3E8C; margin-top:4px;">Scan QR Validasi</div>
+        </div>
+      </div>
+
+      <div class="disclaimer">
+        <strong>Klausul Hukum (Disclaimer):</strong> Dokumen Rekening Kerja ini diterbitkan secara elektronik berdasarkan riwayat transaksi aktual mitra yang tercatat pada sistem Dopen selama periode tertera. Dokumen ini semata-mata berfungsi sebagai referensi riwayat aktivitas dan pendapatan usaha mitra, serta <strong>bukan merupakan surat jaminan, rekomendasi kredit mengikat, ataupun penanggungan kewajiban finansial</strong> dari pihak manajemen Dopen.
+      </div>
+    </body>
+    </html>
+  `);
+  printWin.document.close();
+}
 
 // =========================================================================
 // HELPER RBAC, DESKTOP GUARD, IDLE AUTO-LOGOUT & KOMPENSASI TERJAMIN
@@ -33,7 +249,7 @@ function isDesktopViewport() {
 function initAdminIdleLogoutGuard() {
   if (!isAnyAdmin() || adminIdleGuardStarted) return;
   adminIdleGuardStarted = true;
-  const IDLE_LIMIT_MS = 20 * 60 * 1000; // 20 menit
+  const IDLE_LIMIT_MS = 20 * 60 * 1000;
 
   const resetTimer = () => {
     if (adminIdleTimer) clearTimeout(adminIdleTimer);
@@ -507,6 +723,7 @@ const DOPEN_ICONS = {
   navHome: `<svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>`,
   navHistory: `<svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect width="8" height="4" x="8" y="2" rx="1" ry="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="M12 11h4"/><path d="M12 16h4"/><path d="M8 11h.01"/><path d="M8 16h.01"/></svg>`,
   navWallet: `<svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1"/><path d="M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4"/></svg>`,
+  navPartners: `<svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>`,
   navChat: `<svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>`,
   navProfile: `<svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>`,
   qris: `<svg class="w-5 h-5 inline mr-1 -mt-0.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect width="5" height="5" x="3" y="3" rx="1"/><rect width="5" height="5" x="16" y="3" rx="1"/><rect width="5" height="5" x="3" y="16" rx="1"/><path d="M21 16h-3a2 2 0 0 0-2 2v3"/><path d="M21 21v.01"/><path d="M12 7v3a2 2 0 0 1-2 2H7"/><path d="M3 12h.01"/><path d="M12 3h.01"/><path d="M12 16v.01"/><path d="M16 12h1"/><path d="M21 12v.01"/><path d="M12 21v-1"/></svg>`,
@@ -839,14 +1056,16 @@ function renderNavigation() {
   ] : isSuperAdmin() ? [
     { id: 'home', icon: DOPEN_ICONS.navHome, label: 'Analitik' },
     { id: 'history', icon: DOPEN_ICONS.navHistory, label: 'Audit & Log' },
-    { id: 'wallet', icon: DOPEN_ICONS.navWallet, label: 'Approval' },
+    { id: 'wallet', icon: DOPEN_ICONS.navWallet, label: 'Approval & Kas' },
+    { id: 'partners', icon: DOPEN_ICONS.navPartners, label: 'Data Mitra' },
     { id: 'admin_chat', icon: DOPEN_ICONS.navChat, label: 'Chat Cabang' },
     { id: 'radar_map', icon: DOPEN_ICONS.navHome, label: 'Peta Radar' },
     { id: 'profile', icon: DOPEN_ICONS.navProfile, label: 'Kota & RBAC' }
   ] : isCityAdmin() ? [
     { id: 'home', icon: DOPEN_ICONS.navHome, label: 'Dashboard Kota' },
     { id: 'history', icon: DOPEN_ICONS.navHistory, label: 'Order Kota' },
-    { id: 'wallet', icon: DOPEN_ICONS.navWallet, label: 'Kas & Mitra' },
+    { id: 'wallet', icon: DOPEN_ICONS.navWallet, label: 'Kas & Klaim' },
+    { id: 'partners', icon: DOPEN_ICONS.navPartners, label: 'Data Mitra' },
     { id: 'admin_chat', icon: DOPEN_ICONS.navChat, label: 'Chat Pusat' },
     { id: 'radar_map', icon: DOPEN_ICONS.navHome, label: 'Peta Radar' },
     { id: 'profile', icon: DOPEN_ICONS.navProfile, label: 'Pribadi & 2FA' }
@@ -885,7 +1104,7 @@ function switchTab(tabId) {
     return;
   }
 
-  ['home', 'history', 'wallet', 'admin_chat', 'radar_map', 'profile'].forEach(id => {
+  ['home', 'history', 'wallet', 'partners', 'admin_chat', 'radar_map', 'profile'].forEach(id => {
     const el = document.getElementById(`nav-${id}`);
     if (el) {
       el.classList.toggle('nav-pill-active', id === tabId);
@@ -905,6 +1124,9 @@ function switchTab(tabId) {
     renderHomeTab();
   } else if (tabId === 'radar_map' && isAnyAdmin()) {
     if (typeof renderAdminRadarMapTab === 'function') renderAdminRadarMapTab();
+  } else if (tabId === 'partners' && isAnyAdmin()) {
+    toggleCustomerMapPicker(false);
+    if (typeof renderAdminPartnersTab === 'function') renderAdminPartnersTab();
   } else if (tabId === 'admin_chat' && isAnyAdmin()) {
     toggleCustomerMapPicker(false);
     if (typeof renderAdminChatTab === 'function') renderAdminChatTab();
@@ -984,6 +1206,9 @@ function subscribeRealtime() {
 }
 
 async function checkSession() {
+  const isPublicQrView = await checkPublicWorkStatementQr();
+  if (isPublicQrView) return;
+
   initMobileBackButtonGuard();
   renderTransparentDigitekLogo();
   await loadAppSettings();
@@ -995,6 +1220,13 @@ async function checkSession() {
 
   const st = window.DOPEN_STATE;
   st.user = session.user;
+
+  await refreshProfile();
+  if (!st.profile) {
+    await window.sb.auth.signOut();
+    return;
+  }
+
   document.getElementById('authSection').classList.add('hidden');
   document.getElementById('appSection').classList.remove('hidden');
 
@@ -1004,8 +1236,6 @@ async function checkSession() {
     st.activeZone = zones[0];
     await loadTerrainSurcharges(st.activeZone.id);
   }
-
-  await refreshProfile();
 
   if (isAnyAdmin()) {
     initAdminIdleLogoutGuard();

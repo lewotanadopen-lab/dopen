@@ -1,4 +1,4 @@
-// app-admin.js - Dashboard Data Super Admin & City Admin + Kontrol Kota, Dispatch, Jam Rawan & Zona Medan
+// app-admin.js - Dashboard Data Super Admin & City Admin + Validasi Klaim Insiden, Blokir Fiktif, Kontrol Kota & Radar
 let adminOrderPeriod = 'monthly'; // 'daily' | 'weekly' | 'monthly'
 let adminAuditSubTab = 'orders';  // 'orders' | 'logs'
 
@@ -46,7 +46,7 @@ async function renderAdminRadarMapTab() {
   const myZoneId = st.profile?.assigned_zone_id;
 
   let drvQuery = window.sb.from('driver_locations').select('*').eq('is_online', true);
-  let ordQuery = window.sb.from('orders').select('*').in('status', ['searching', 'accepted', 'arrived_pickup', 'on_trip']);
+  let ordQuery = window.sb.from('orders').select('*').in('status', ['searching', 'accepted', 'arrived_pickup', 'on_trip', 'disputed']);
   if (!isSuper && myZoneId) {
     drvQuery = drvQuery.eq('zone_id', myZoneId);
     ordQuery = ordQuery.eq('zone_id', myZoneId);
@@ -68,7 +68,7 @@ async function renderAdminRadarMapTab() {
           <div class="text-base font-black text-dopen">${(onlineDrv || []).length}</div>
         </div>
         <div class="bg-slate-50 border border-slate-200 rounded-xl p-2">
-          <div class="text-[10px] text-slate-500 font-bold">Order Berjalan</div>
+          <div class="text-[10px] text-slate-500 font-bold">Order Pantauan</div>
           <div class="text-base font-black text-slate-800">${(activeOrds || []).length}</div>
         </div>
         <div class="bg-amber-50 border border-amber-300 rounded-xl p-2">
@@ -77,6 +77,18 @@ async function renderAdminRadarMapTab() {
         </div>
       </div>
     </div>
+
+    ${sosList.length > 0 ? `
+      <div class="bg-slate-900 text-amber-300 border-2 border-amber-400 rounded-2xl p-3 mb-3 text-xs space-y-1.5">
+        <div class="font-black">TITIK SOS AKTIF</div>
+        ${sosList.map(s => `
+          <div class="py-1 border-t border-slate-700 flex justify-between items-center gap-2">
+            <div><strong>${s.order_code}</strong> • ${s.incident_note || s.dropoff_address}</div>
+            ${(s.incident_lat || s.pickup_lat) ? `<a href="https://maps.google.com/?q=${s.incident_lat || s.pickup_lat},${s.incident_lng || s.pickup_lng}" target="_blank" class="px-2 py-1 rounded bg-amber-400 text-slate-900 font-black text-[10px] shrink-0">Peta WA/GPS</a>` : ''}
+          </div>
+        `).join('')}
+      </div>
+    ` : ''}
 
     <div class="space-y-2 text-xs">
       <div class="font-extrabold text-slate-700">Daftar Driver Aktif di Peta</div>
@@ -137,7 +149,6 @@ async function renderAdminHome() {
     const allOnline = onlineDrivers || [];
     const allLogs = logs || [];
 
-    // ---------------- TAMPILAN DATA KHUSUS CITY ADMIN ----------------
     if (!isSuper) {
       const myZone = allZones.find(z => z.id === myZoneId) || null;
       const cityName = myZone ? myZone.zone_name : 'Kota Belum Ditugaskan';
@@ -151,6 +162,7 @@ async function renderAdminHome() {
       const cancelRate = cityOrders.length ? Math.round((cancelledCity.length / cityOrders.length) * 100) : 0;
       const cityOmzet = completedCity.reduce((s, o) => s + (Number(o.gross_fare) || 0), 0);
       const sosCity = cityOrders.filter(o => o.sos_alert && o.status !== 'completed' && o.status !== 'cancelled');
+      const pendingClaimsCity = cityOrders.filter(o => o.incident_status === 'pending_review');
       const avgOrderPerDriver = cityOnline.length > 0 ? (todayOrders.length / cityOnline.length).toFixed(1) : '0.0';
       const maxSlots = Number(myZone?.max_online_drivers) || 50;
       const fairNow = myZone ? isFairDispatchActive(myZone) : false;
@@ -175,7 +187,16 @@ async function renderAdminHome() {
           </div>
         </div>
 
-        <!-- KONTROL CEPAT CITY ADMIN: KESEIMBANGAN DISPATCH & MODE DARURAT / JAM RAWAN -->
+        ${pendingClaimsCity.length > 0 ? `
+          <button onclick="switchTab('wallet')" class="w-full bg-amber-50 hover:bg-amber-100 border-2 border-amber-400 rounded-2xl p-3 mb-4 flex justify-between items-center text-left transition shadow-sm animate-dopen-card">
+            <div>
+              <div class="text-xs font-black text-amber-900">Klaim Insiden Menunggu Validasi (${pendingClaimsCity.length})</div>
+              <div class="text-[10px] text-amber-800 font-semibold">Ada klaim order fiktif atau ban bocor/kerusakan motor di kota ini</div>
+            </div>
+            <span class="px-2.5 py-1 rounded-xl bg-dopen text-white text-[10px] font-black shrink-0">Validasi →</span>
+          </button>
+        ` : ''}
+
         ${myZone ? `
           <div class="bg-white border-2 border-slate-200 rounded-2xl p-4 mb-4 space-y-3 text-xs shadow-sm animate-dopen-card">
             <div class="flex justify-between items-center">
@@ -220,14 +241,19 @@ async function renderAdminHome() {
         ${sosCity.length > 0 ? `
           <div class="bg-slate-900 text-amber-300 border-2 border-amber-400 p-3.5 rounded-2xl mb-4 text-xs animate-dopen-card">
             <div class="font-black mb-1">${DOPEN_ICONS.shield} DARURAT SOS KOTA (${sosCity.length})</div>
-            ${sosCity.map(s => `<div class="py-1 border-t border-slate-700"><strong>${s.order_code}</strong> • ${s.incident_note || s.dropoff_address}</div>`).join('')}
+            ${sosCity.map(s => `
+              <div class="py-1 border-t border-slate-700 flex justify-between items-center gap-2">
+                <div><strong>${s.order_code}</strong> • ${s.incident_note || s.dropoff_address}</div>
+                ${(s.incident_lat || s.pickup_lat) ? `<a href="https://maps.google.com/?q=${s.incident_lat || s.pickup_lat},${s.incident_lng || s.pickup_lng}" target="_blank" class="px-2 py-1 rounded bg-amber-400 text-slate-900 font-black text-[10px] shrink-0">Lokasi GPS</a>` : ''}
+              </div>
+            `).join('')}
           </div>
         ` : `<div class="bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-2xl p-3 mb-4 text-xs font-bold text-center">✓ Kondisi operasional ${cityName} aman (0 sinyal SOS aktif).</div>`}
 
         <div class="grid grid-cols-2 gap-3">
           <button onclick="switchTab('wallet')" class="p-4 rounded-2xl bg-blue-50 border-2 border-amber-300 text-left hover:bg-blue-100/70 transition">
-            <div class="text-xs font-black text-dopen">Verifikasi & Usul</div>
-            <div class="text-[11px] text-slate-600 mt-1">Kelola Dopen Kit, saldo mitra & usulan promo/iklan</div>
+            <div class="text-xs font-black text-dopen">Verifikasi, Klaim & Usul</div>
+            <div class="text-[11px] text-slate-600 mt-1">Validasi insiden, Dopen Kit, saldo & usulan ke pusat</div>
           </button>
           <button onclick="switchTab('radar_map')" class="p-4 rounded-2xl bg-slate-50 border-2 border-slate-200 text-left hover:border-amber-400 transition">
             <div class="text-xs font-black text-slate-800">Buka Peta Radar</div>
@@ -295,7 +321,8 @@ async function renderAdminHome() {
     }).sort((a, b) => b.actions - a.actions);
 
     const sosOrders = allOrders.filter(o => o.sos_alert && o.status !== 'completed' && o.status !== 'cancelled');
-    const pendingAppCount = (pendingApprovals || []).length;
+    const pendingClaimsCount = allOrders.filter(o => o.incident_status === 'pending_review').length;
+    const pendingAppCount = (pendingApprovals || []).length + pendingClaimsCount;
 
     panel.innerHTML = `
       ${renderEmbeddedUserStrip()}
@@ -303,15 +330,20 @@ async function renderAdminHome() {
       ${sosOrders.length > 0 ? `
         <div class="bg-slate-900 text-amber-300 border-2 border-amber-400 p-3.5 rounded-2xl mb-4 text-xs animate-dopen-card shadow-lg">
           <div class="font-black mb-1">${DOPEN_ICONS.shield} PERINGATAN SOS GLOBAL (${sosOrders.length})</div>
-          ${sosOrders.map(s => `<div class="py-1 border-t border-slate-700"><strong>${s.order_code}</strong> (${zoneMap[s.zone_id] || '-'}) • ${s.incident_note || s.dropoff_address}</div>`).join('')}
+          ${sosOrders.map(s => `
+            <div class="py-1 border-t border-slate-700 flex justify-between items-center gap-2">
+              <div><strong>${s.order_code}</strong> (${zoneMap[s.zone_id] || '-'}) • ${s.incident_note || s.dropoff_address}</div>
+              ${(s.incident_lat || s.pickup_lat) ? `<a href="https://maps.google.com/?q=${s.incident_lat || s.pickup_lat},${s.incident_lng || s.pickup_lng}" target="_blank" class="px-2 py-1 rounded bg-amber-400 text-slate-900 font-black text-[10px] shrink-0">Lokasi GPS</a>` : ''}
+            </div>
+          `).join('')}
         </div>
       ` : ''}
 
       ${pendingAppCount > 0 ? `
         <button onclick="switchTab('wallet')" class="w-full bg-amber-50 hover:bg-amber-100 border-2 border-amber-400 rounded-2xl p-3.5 mb-4 flex justify-between items-center text-left transition shadow-sm animate-dopen-card">
           <div>
-            <div class="text-xs font-black text-amber-900">Menunggu Persetujuan Pusat (${pendingAppCount})</div>
-            <div class="text-[11px] text-amber-800 font-semibold">Ada usulan promo, iklan UMKM, atau tarif dari Admin Kota</div>
+            <div class="text-xs font-black text-amber-900">Menunggu Persetujuan & Validasi (${pendingAppCount})</div>
+            <div class="text-[11px] text-amber-800 font-semibold">Ada usulan cabang atau klaim insiden (order fiktif / ban bocor) yang perlu ditinjau</div>
           </div>
           <span class="px-3 py-1.5 rounded-xl bg-dopen text-white text-[11px] font-black shrink-0">Tinjau →</span>
         </button>
@@ -613,7 +645,7 @@ async function renderHistoryTab() {
 }
 
 // =========================================================================
-// 3. TAB APPROVAL SYSTEM (SUPER ADMIN) & MITRA + USULAN (CITY ADMIN)
+// 3. TAB APPROVAL SYSTEM, VALIDASI KLAIM INSIDEN & BLOKIR AKUN FIKTIF
 // =========================================================================
 async function renderWalletOrPromoTab() {
   toggleCustomerMapPicker(false);
@@ -673,24 +705,96 @@ async function renderWalletOrPromoTab() {
   }
 
   const isSuper = isSuperAdmin();
+  const myZoneId = st.profile?.assigned_zone_id;
+
   const [
+    { data: zones },
     { data: drivers },
     { data: pendingReqs },
     { data: approvals },
-    { data: shops }
+    { data: shops },
+    { data: incidentOrders },
+    { data: suspendedUsers }
   ] = await Promise.all([
+    window.sb.from('service_zones').select('*'),
     window.sb.from('profiles').select('*').eq('role', 'driver'),
     window.sb.from('withdrawals').select('*, driver:profiles!driver_id(full_name, wallet_balance)').eq('status', 'pending').order('created_at', { ascending: false }),
     window.sb.from('approval_requests').select('*, requester:profiles!requester_id(full_name), zone:service_zones!zone_id(zone_name)').order('created_at', { ascending: false }).limit(30),
-    window.sb.from('merchants').select('id, shop_name, zone_id, is_featured_ad').eq('is_open', true)
+    window.sb.from('merchants').select('id, shop_name, zone_id, is_featured_ad').eq('is_open', true),
+    window.sb.from('orders').select('*').eq('incident_status', 'pending_review').order('created_at', { ascending: false }),
+    window.sb.from('profiles').select('id, full_name, phone, role, suspension_reason, pending_penalty_amount').eq('is_suspended', true)
   ]);
 
+  const zoneObjMap = Object.fromEntries((zones || []).map(z => [z.id, z]));
+  const filteredClaims = (!isSuper && myZoneId)
+    ? (incidentOrders || []).filter(o => o.zone_id === myZoneId)
+    : (incidentOrders || []);
+
   const pendingApprovals = (approvals || []).filter(a => a.status === 'pending');
-  const myCityShops = isSuper ? (shops || []) : (shops || []).filter(s => s.zone_id === st.profile?.assigned_zone_id);
+  const myCityShops = isSuper ? (shops || []) : (shops || []).filter(s => s.zone_id === myZoneId);
 
   panel.innerHTML = `
     ${renderEmbeddedUserStrip()}
 
+    <!-- 0. VALIDASI KLAIM INSIDEN DRIVER (ORDER FIKTIF & BAN BOCOR / KERUSAKAN MOTOR) -->
+    <div class="mb-5 animate-dopen-card">
+      <h3 class="font-black text-sm text-dopen mb-2">Validasi Klaim Insiden Driver (${filteredClaims.length})</h3>
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+        ${filteredClaims.map(c => {
+          const z = zoneObjMap[c.zone_id] || st.activeZone || {};
+          const isFict = c.incident_type === 'fictitious_order';
+          const capAmount = isFict
+            ? Number(z.fictitious_order_max_comp ?? 50000)
+            : Number(z.tire_repair_max_aid ?? 15000);
+          const suggestedComp = isFict
+            ? Math.min(capAmount, Number(c.food_subtotal || c.gross_fare || capAmount))
+            : capAmount;
+
+          return `
+            <div class="p-3.5 bg-white border-2 border-amber-400 rounded-2xl text-xs space-y-2 shadow-sm">
+              <div class="flex justify-between items-start">
+                <div>
+                  <span class="px-2 py-0.5 rounded bg-slate-900 text-amber-300 text-[9px] font-black uppercase">${isFict ? 'ORDER FIKTIF' : 'BAN BOCOR / RUSAK'}</span>
+                  <div class="font-extrabold text-sm text-slate-900 mt-1">${c.order_code} • ${z.zone_name || 'Wilayah'}</div>
+                </div>
+                <span class="text-[10px] font-bold text-slate-500">Plafon: ${moneyFmt(capAmount)}</span>
+              </div>
+              <p class="text-slate-700">${c.incident_note || '-'}</p>
+              ${(c.incident_lat || c.pickup_lat) ? `<a href="https://maps.google.com/?q=${c.incident_lat || c.pickup_lat},${c.incident_lng || c.pickup_lng}" target="_blank" class="inline-block text-[10px] font-extrabold text-dopen underline">Lihat Koordinat GPS di Peta →</a>` : ''}
+              ${c.incident_photo_url ? `<img src="${c.incident_photo_url}" class="w-full max-h-40 object-cover rounded-xl border border-slate-200" />` : ''}
+              <div>
+                <label class="text-[10px] text-slate-500 font-bold">Nominal Kompensasi / Bantuan ke Saldo Driver (Maks ${moneyFmt(capAmount)})</label>
+                <input id="claimCompVal-${c.id}" type="number" value="${suggestedComp}" class="w-full px-2.5 py-1.5 bg-slate-50 border border-slate-300 rounded-lg font-extrabold text-xs" />
+              </div>
+              <div class="grid grid-cols-2 gap-2">
+                <button onclick="resolveIncidentClaim('${c.id}', 'rejected')" class="bg-slate-200 text-slate-800 font-bold py-2 rounded-xl">Tolak Klaim</button>
+                <button onclick="resolveIncidentClaim('${c.id}', 'approved')" class="bg-dopen text-white font-extrabold py-2 rounded-xl border border-amber-400">Setujui & Cairkan</button>
+              </div>
+            </div>
+          `;
+        }).join('') || '<p class="text-xs text-slate-400 text-center py-3 bg-slate-50 rounded-2xl col-span-full">Tidak ada klaim insiden yang menunggu validasi.</p>'}
+      </div>
+    </div>
+
+    <!-- AKUN TERBLOKIR SEMENTARA (KLARIFIKASI / PENGGANTIAN KERUGIAN) -->
+    ${(suspendedUsers && suspendedUsers.length > 0) ? `
+      <div class="mb-5 animate-dopen-card">
+        <h3 class="font-black text-sm text-slate-900 mb-2">Akun Diblokir Sementara / Klarifikasi (${suspendedUsers.length})</h3>
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+          ${suspendedUsers.map(su => `
+            <div class="p-3 bg-amber-50 border-2 border-amber-400 rounded-2xl text-xs flex justify-between items-center gap-2">
+              <div>
+                <div class="font-extrabold text-slate-900">${su.full_name} <span class="text-[10px] text-amber-800">(${su.role})</span></div>
+                <div class="text-[10px] text-slate-600">${su.suspension_reason || 'Pelanggaran order'} • Tagihan: <strong>${moneyFmt(su.pending_penalty_amount)}</strong></div>
+              </div>
+              <button onclick="unsuspendUserAccount('${su.id}', '${(su.full_name || '').replace(/'/g, '')}')" class="px-3 py-2 rounded-xl bg-dopen text-white font-extrabold text-[10px] border border-amber-400 shrink-0">Cabut Blokir</button>
+            </div>
+          `).join('')}
+        </div>
+      </div>
+    ` : ''}
+
+    <!-- 1. SECURE APPROVAL SYSTEM -->
     ${isSuper ? `
       <div class="mb-5 animate-dopen-card">
         <h3 class="font-black text-sm text-dopen mb-2">Persetujuan Perubahan Penting (${pendingApprovals.length})</h3>
@@ -741,6 +845,7 @@ async function renderWalletOrPromoTab() {
       </div>
     `}
 
+    <!-- 2. ANTREAN VERIFIKASI SALDO -->
     <h3 class="font-black text-sm text-dopen mb-2">Antrean Verifikasi Saldo (${(pendingReqs || []).length})</h3>
     <div class="space-y-2.5 mb-5">
       ${(pendingReqs || []).map(r => {
@@ -762,8 +867,9 @@ async function renderWalletOrPromoTab() {
       }).join('') || '<p class="text-xs text-slate-400 text-center py-3 bg-slate-50 rounded-2xl">Tidak ada pengajuan saldo tertunda.</p>'}
     </div>
 
+    <!-- 3. STATUS DOPEN KIT MITRA DRIVER -->
     <h3 class="font-black text-sm text-dopen mb-2">Status Dopen Kit Mitra (${(drivers || []).length})</h3>
-    <div class="space-y-2 mb-4">
+    <div class="grid grid-cols-1 md:grid-cols-2 gap-2 mb-4">
       ${(drivers || []).map(d => {
         const tier = getDriverTierBadge(d.total_trips, d.avg_rating);
         return `
@@ -783,6 +889,83 @@ async function renderWalletOrPromoTab() {
       }).join('')}
     </div>
   `;
+}
+
+async function resolveIncidentClaim(orderId, decision) {
+  const { data: ord } = await window.sb.from('orders').select('*').eq('id', orderId).single();
+  if (!ord) return;
+
+  if (decision === 'rejected') {
+    await window.sb.from('orders').update({ incident_status: 'rejected' }).eq('id', orderId);
+    await logAdminActivity('REJECT_INCIDENT_CLAIM', ord.order_code, `Klaim ${ord.incident_type} ditolak`, ord.zone_id);
+    showDopenToast('Klaim insiden ditolak.');
+    return renderWalletOrPromoTab();
+  }
+
+  const { data: z } = ord.zone_id
+    ? await window.sb.from('service_zones').select('*').eq('id', ord.zone_id).single()
+    : { data: window.DOPEN_STATE.activeZone };
+
+  const isFict = ord.incident_type === 'fictitious_order';
+  const maxCap = isFict
+    ? Number(z?.fictitious_order_max_comp ?? 50000)
+    : Number(z?.tire_repair_max_aid ?? 15000);
+
+  const inputAmount = Number(document.getElementById(`claimCompVal-${orderId}`)?.value) || 0;
+  const finalAmount = Math.max(0, Math.min(maxCap, inputAmount));
+
+  const { data: drvProf } = await window.sb.from('profiles').select('wallet_balance, full_name').eq('id', ord.driver_id).single();
+  const newDriverBal = Number(drvProf?.wallet_balance || 0) + finalAmount;
+
+  await window.sb.from('profiles').update({ wallet_balance: newDriverBal }).eq('id', ord.driver_id);
+  await window.sb.from('wallet_transactions').insert([{
+    user_id: ord.driver_id,
+    order_id: ord.id,
+    type: 'incident_compensation',
+    amount: finalAmount,
+    balance_after: newDriverBal,
+    notes: isFict
+      ? `Kompensasi Order Fiktif ${ord.order_code} (Saldo Deposit)`
+      : `Bantuan Ban Bocor / Kerusakan Motor ${ord.order_code}`
+  }]);
+
+  await window.sb.from('orders').update({
+    incident_status: 'approved',
+    incident_comp_amount: finalAmount,
+    status: 'cancelled',
+    cancel_reason: isFict ? 'Order fiktif / pemesan tidak dapat dihubungi (tervalidasi)' : 'Kendala ban bocor / kerusakan motor saat antar (terbantu)'
+  }).eq('id', orderId);
+
+  // Jika order fiktif tervalidasi, blokir sementara akun pemesan hingga klarifikasi/penggantian kerugian
+  if (isFict && ord.customer_id) {
+    await window.sb.from('profiles').update({
+      is_suspended: true,
+      suspension_reason: `Akun ditangguhkan sementara akibat order fiktif (${ord.order_code}). Hubungi Admin Posko untuk klarifikasi & penggantian kerugian.`,
+      pending_penalty_amount: finalAmount
+    }).eq('id', ord.customer_id);
+  }
+
+  await logAdminActivity(
+    'APPROVE_INCIDENT_CLAIM',
+    ord.order_code,
+    `Cairkan ${moneyFmt(finalAmount)} ke saldo driver ${drvProf?.full_name || ''}${isFict ? ' & blokir sementara pemesan' : ''}`,
+    ord.zone_id
+  );
+
+  showDopenToast(`Kompensasi ${moneyFmt(finalAmount)} masuk ke saldo deposit driver!`);
+  renderWalletOrPromoTab();
+}
+
+async function unsuspendUserAccount(userId, userName) {
+  await window.sb.from('profiles').update({
+    is_suspended: false,
+    suspension_reason: null,
+    pending_penalty_amount: 0
+  }).eq('id', userId);
+
+  await logAdminActivity('UNSUSPEND_ACCOUNT', userName, 'Blokir akun dicabut setelah klarifikasi dengan Admin');
+  showDopenToast(`Blokir akun ${userName} telah dicabut.`);
+  renderWalletOrPromoTab();
 }
 
 function toggleCityReqFields(val) {
@@ -889,7 +1072,7 @@ async function rejectWalletRequest(reqId) {
 }
 
 // =========================================================================
-// 4. TAB IDENTITAS, MULTI-CITY CONFIG, LAYANAN, DISPATCH, RAWAN & MEDAN
+// 4. TAB IDENTITAS, MULTI-CITY CONFIG, PLAFON KOMPENSASI, RBAC & MEDAN
 // =========================================================================
 async function renderProfileTab() {
   toggleCustomerMapPicker(false);
@@ -950,7 +1133,6 @@ async function renderProfileTab() {
     ${identityEditorHtml}
 
     <div class="grid grid-cols-1 xl:grid-cols-2 gap-4 mb-4">
-      <!-- RBAC CITY ADMIN -->
       <div class="bg-white border-2 border-amber-400 rounded-2xl p-4 space-y-2.5 text-xs shadow-sm">
         <div class="font-black text-sm text-dopen">Manajemen RBAC (Angkat Admin Kota)</div>
         <select id="rbacUserSelect" class="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-bold">
@@ -965,7 +1147,6 @@ async function renderProfileTab() {
         </div>
       </div>
 
-      <!-- BUKA WILAYAH KOTA BARU (MISAL: KABUPATEN MALAKA) -->
       <div class="bg-blue-50/70 border-2 border-amber-300 rounded-2xl p-4 space-y-2 text-xs">
         <div class="font-extrabold text-dopen text-sm">Buka Wilayah Kota / Kabupaten Baru</div>
         <input id="newZoneName" type="text" placeholder="Nama Wilayah (cth: Kabupaten Malaka, Maumere)" class="w-full px-3 py-2 bg-white border rounded-xl font-semibold" />
@@ -978,8 +1159,7 @@ async function renderProfileTab() {
       </div>
     </div>
 
-    <!-- KONFIGURASI LENGKAP PER KOTA: LAYANAN, SLOT DRIVER, DISPATCH ADIL & JAM RAWAN -->
-    <h3 class="font-black text-sm text-dopen mb-2.5">Kontrol Layanan, Keseimbangan Driver & Jam Rawan per Kota (${allZones.length})</h3>
+    <h3 class="font-black text-sm text-dopen mb-2.5">Kontrol Layanan, Keseimbangan Driver, Jam Rawan & Plafon Bantuan per Kota (${allZones.length})</h3>
     <div class="grid grid-cols-1 xl:grid-cols-2 gap-3 mb-4">
       ${allZones.map(z => {
         const svcFlags = parseZoneServices(z.enabled_services);
@@ -993,13 +1173,35 @@ async function renderProfileTab() {
             <div class="grid grid-cols-3 gap-2">
               <div><label class="text-[10px] text-slate-500 font-bold">Radius (KM)</label><input id="radKm-${z.id}" type="number" value="${z.radius_km ?? 35}" class="w-full px-2 py-1.5 bg-white border rounded-lg font-extrabold" /></div>
               <div><label class="text-[10px] text-slate-500 font-bold">Max Driver Online</label><input id="maxDrv-${z.id}" type="number" value="${z.max_online_drivers ?? 50}" class="w-full px-2 py-1.5 bg-white border rounded-lg font-extrabold" /></div>
-              <div><label class="text-[10px] text-slate-500 font-bold">Komisi (%)</label><input id="commPct-${z.id}" type="number" value="${z.commission_pct ?? 15}" class="w-full px-2 py-1.5 bg-white border rounded-lg font-extrabold" /></div>
+              <div><label class="text-[10px] text-slate-500 font-bold">No. Darurat (Polisi/Posko)</label><input id="emgPhone-${z.id}" type="text" value="${z.emergency_phone || '110'}" class="w-full px-2 py-1.5 bg-white border rounded-lg font-extrabold" /></div>
             </div>
 
             <div class="grid grid-cols-3 gap-2">
               <div><label class="text-[10px] text-slate-500 font-bold">Tarif Dasar Motor</label><input id="baseBike-${z.id}" type="number" value="${z.base_fare_bike ?? 5000}" class="w-full px-2 py-1.5 bg-white border rounded-lg font-extrabold" /></div>
               <div><label class="text-[10px] text-slate-500 font-bold">Per KM Motor</label><input id="kmBike-${z.id}" type="number" value="${z.per_km_bike ?? 2500}" class="w-full px-2 py-1.5 bg-white border rounded-lg font-extrabold" /></div>
-              <div><label class="text-[10px] text-slate-500 font-bold">Komp. Batal (%)</label><input id="compPct-${z.id}" type="number" value="${z.cancel_compensation_pct ?? 40}" class="w-full px-2 py-1.5 bg-white border rounded-lg font-extrabold" /></div>
+              <div><label class="text-[10px] text-slate-500 font-bold">Komisi (%)</label><input id="commPct-${z.id}" type="number" value="${z.commission_pct ?? 15}" class="w-full px-2 py-1.5 bg-white border rounded-lg font-extrabold" /></div>
+            </div>
+
+            <!-- PLAFON KOMPENSASI & BANTUAN DRIVER (DIKONTROL PUSAT) -->
+            <div class="p-2.5 bg-blue-50/70 rounded-xl border border-blue-200 space-y-2">
+              <div class="font-extrabold text-dopen">Plafon Kompensasi & Bantuan Driver (Kas Pusat)</div>
+              <div class="grid grid-cols-2 gap-2">
+                <div>
+                  <label class="flex items-center gap-1 text-[10px] font-bold text-slate-700 cursor-pointer">
+                    <input id="fictEn-${z.id}" type="checkbox" ${z.fictitious_order_comp_enabled !== false ? 'checked' : ''} class="accent-blue-600" />
+                    <span>Maks Order Fiktif (Rp)</span>
+                  </label>
+                  <input id="fictMax-${z.id}" type="number" value="${z.fictitious_order_max_comp ?? 50000}" class="w-full px-2 py-1 bg-white border rounded-lg font-extrabold mt-0.5" />
+                </div>
+                <div>
+                  <label class="flex items-center gap-1 text-[10px] font-bold text-slate-700 cursor-pointer">
+                    <input id="tireEn-${z.id}" type="checkbox" ${z.tire_repair_aid_enabled !== false ? 'checked' : ''} class="accent-blue-600" />
+                    <span>Maks Ban Bocor/Rusak (Rp)</span>
+                  </label>
+                  <input id="tireMax-${z.id}" type="number" value="${z.tire_repair_max_aid ?? 15000}" class="w-full px-2 py-1 bg-white border rounded-lg font-extrabold mt-0.5" />
+                </div>
+              </div>
+              <div><span class="text-[9px] text-slate-500 font-bold">Kompensasi Batal Sepihak (%)</span><input id="compPct-${z.id}" type="number" value="${z.cancel_compensation_pct ?? 40}" class="w-full px-2 py-1 bg-white border rounded-lg font-extrabold" /></div>
             </div>
 
             <!-- AUTO-DISPATCH ADIL BERJADWAL -->
@@ -1092,7 +1294,6 @@ async function renderProfileTab() {
       </div>
     </div>
 
-    <!-- PENGUMUMAN PIN & BACKGROUND LOGIN -->
     <div class="grid grid-cols-1 xl:grid-cols-2 gap-4 mb-4">
       <div class="bg-amber-50 border-2 border-amber-400 rounded-2xl p-4 space-y-2 text-xs">
         <div class="font-extrabold text-slate-900">${DOPEN_ICONS.pin} Pengumuman Pin Global</div>
@@ -1141,10 +1342,16 @@ async function assignCityAdminRole(targetRole) {
 async function updateZoneConfig(zoneId, zoneName) {
   const radKm = Math.max(5, Number(document.getElementById(`radKm-${zoneId}`).value) || 35);
   const maxDrv = Math.max(1, Number(document.getElementById(`maxDrv-${zoneId}`).value) || 50);
+  const emgPhone = (document.getElementById(`emgPhone-${zoneId}`)?.value || '110').trim();
   const comm = Math.min(50, Math.max(0, Number(document.getElementById(`commPct-${zoneId}`).value) || 15));
   const comp = Math.min(80, Math.max(0, Number(document.getElementById(`compPct-${zoneId}`).value) || 40));
   const baseBike = Math.max(2000, Number(document.getElementById(`baseBike-${zoneId}`).value) || 5000);
   const kmBike = Math.max(1000, Number(document.getElementById(`kmBike-${zoneId}`).value) || 2500);
+
+  const fictEn = document.getElementById(`fictEn-${zoneId}`)?.checked ?? true;
+  const fictMax = Math.max(0, Number(document.getElementById(`fictMax-${zoneId}`)?.value) || 50000);
+  const tireEn = document.getElementById(`tireEn-${zoneId}`)?.checked ?? true;
+  const tireMax = Math.max(0, Number(document.getElementById(`tireMax-${zoneId}`)?.value) || 15000);
 
   const dispMode = document.getElementById(`dispMode-${zoneId}`).value;
   const fairStart = Number(document.getElementById(`fairStart-${zoneId}`).value) || 11;
@@ -1165,10 +1372,15 @@ async function updateZoneConfig(zoneId, zoneName) {
   await window.sb.from('service_zones').update({
     radius_km: radKm,
     max_online_drivers: maxDrv,
+    emergency_phone: emgPhone,
     commission_pct: comm,
     cancel_compensation_pct: comp,
     base_fare_bike: baseBike,
     per_km_bike: kmBike,
+    fictitious_order_comp_enabled: fictEn,
+    fictitious_order_max_comp: fictMax,
+    tire_repair_aid_enabled: tireEn,
+    tire_repair_max_aid: tireMax,
     dispatch_mode: dispMode,
     fair_dispatch_start_hour: fairStart,
     fair_dispatch_end_hour: fairEnd,
@@ -1180,7 +1392,7 @@ async function updateZoneConfig(zoneId, zoneName) {
     enabled_services: servicesObj
   }).eq('id', zoneId);
 
-  await logAdminActivity('UPDATE_CITY_CONFIG', zoneName, `Radius ${radKm}km, MaxDrv ${maxDrv}, Dispatch ${dispMode}, Rawan ${curfewEn}`, zoneId);
+  await logAdminActivity('UPDATE_CITY_CONFIG', zoneName, `Radius ${radKm}km, MaxDrv ${maxDrv}, Fiktif maks ${moneyFmt(fictMax)}, Ban maks ${moneyFmt(tireMax)}`, zoneId);
   showDopenToast(`Semua pengaturan ${zoneName} berhasil disimpan!`);
   renderProfileTab();
 }

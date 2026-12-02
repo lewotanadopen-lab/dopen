@@ -1,4 +1,4 @@
-// app-core.js - Inti Dopen (RBAC Super Admin & City Admin, Curfew/Darurat, Auto-Dispatch Adil & Terrain Surcharge)
+// app-core.js - Inti Dopen (RBAC, Kas 1 Pintu, Verifikasi Selfie Driver, Kompensasi Terjamin, Curfew & Terrain)
 let isRegisterMode = false;
 let gpsInterval = null;
 let wakeLock = null;
@@ -9,7 +9,7 @@ let isCustomerMapOpen = false;
 let cachedTerrainZones = [];
 
 // =========================================================================
-// HELPER RBAC, DESKTOP GUARD & ADMIN ACTIVITY LOGS
+// HELPER RBAC, DESKTOP GUARD, ADMIN LOGS & KOMPENSASI TERJAMIN
 // =========================================================================
 function isSuperAdmin() {
   const r = window.DOPEN_STATE?.profile?.role;
@@ -26,6 +26,50 @@ function isAnyAdmin() {
 
 function isDesktopViewport() {
   return window.innerWidth >= 1024;
+}
+
+function needsDriverSelfieCheck(zone, profile) {
+  if (!zone || !zone.selfie_check_enabled) return false;
+  if (!profile || profile.role !== 'driver') return false;
+  if (!profile.last_selfie_verified_at) return true;
+  const verifiedDate = new Date(profile.last_selfie_verified_at).toISOString().slice(0, 10);
+  const todayDate = new Date().toISOString().slice(0, 10);
+  return verifiedDate !== todayDate;
+}
+
+async function creditDriverCompensation(driverId, amount, txType = 'cancel_compensation', orderId = null, notes = 'Kompensasi Driver') {
+  const amt = Math.max(0, Number(amount) || 0);
+  if (!driverId || amt <= 0) return false;
+
+  const { data: drv } = await window.sb
+    .from('profiles')
+    .select('wallet_balance')
+    .eq('id', driverId)
+    .single();
+
+  const currentBal = Number(drv?.wallet_balance || 0);
+  const newBal = currentBal + amt;
+
+  const { error: updErr } = await window.sb
+    .from('profiles')
+    .update({ wallet_balance: newBal })
+    .eq('id', driverId);
+
+  if (updErr) return false;
+
+  await window.sb.from('wallet_transactions').insert([{
+    user_id: driverId,
+    order_id: orderId || null,
+    type: txType,
+    amount: amt,
+    balance_after: newBal,
+    notes
+  }]);
+
+  if (window.DOPEN_STATE?.user?.id === driverId) {
+    await refreshProfile();
+  }
+  return true;
 }
 
 function renderAdminDesktopOnlyBlock() {
@@ -75,7 +119,6 @@ function isHourInRange(currentHour, startHour, endHour) {
   if (s < e) {
     return currentHour >= s && currentHour < e;
   }
-  // Rentang melewati tengah malam (misal jam 22 s.d. jam 5 pagi)
   return currentHour >= s || currentHour < e;
 }
 
@@ -87,8 +130,6 @@ function getZoneCurfewStatus(zone) {
   const hasSchedule = Number(zone.curfew_start_hour) !== Number(zone.curfew_end_hour);
   const inCurfewHour = hasSchedule ? isHourInRange(nowHour, zone.curfew_start_hour, zone.curfew_end_hour) : true;
 
-  // Jika curfew_enabled aktif tanpa rentang jam spesifik (misal jam sama), anggap darurat/kerusuhan massal aktif penuh.
-  // Jika ada rentang jam berbeda, aktif pada jam tersebut atau jika diaktifkan darurat oleh admin.
   const isBlocked = !hasSchedule || inCurfewHour;
   const politeMsg = zone.curfew_notice ||
     `Demi keselamatan bersama, layanan Dopen di wilayah ${zone.zone_name} sedang dihentikan sementara karena situasi keamanan / jam rawan. Terima kasih atas pengertian Anda.`;

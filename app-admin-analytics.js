@@ -1,4 +1,4 @@
-// app-admin-analytics.js - Modul Analisa Kepadatan & Kebijakan + Buku Kas Investor-Ready (P&L, OPEX, Cetak PDF & Ekspor CSV)
+// app-admin-analytics.js - Modul Analisa Kepadatan, Pendapatan per Unit Usaha (Bankable) & Buku Kas Investor-Ready (P&L, OPEX, PDF/CSV)
 let analyticsZoneFilter = 'all';
 let financePeriodFilter = 'this_month'; // 'this_month' | 'last_month' | 'this_year' | 'all'
 let financeZoneFilter = 'all';
@@ -13,8 +13,16 @@ const OPEX_CATEGORIES = [
   'Lain-lain'
 ];
 
+function classifyBusinessUnit(serviceType) {
+  const s = String(serviceType || 'ojek_motor');
+  if (s === 'mobil') return 'mobil';
+  if (s === 'dopen_food') return 'umkm';
+  if (['ojek_motor', 'kurir_barang', 'titip_belanja', 'isi_galon'].includes(s)) return 'motor';
+  return 'lainnya';
+}
+
 // =========================================================================
-// 1. MENU ANALISA & KEPADATAN (ADMIN KOTA & ADMIN PUSAT)
+// 1. MENU ANALISA, PENDAPATAN PER UNIT USAHA & KEPADATAN (KOTA & PUSAT)
 // =========================================================================
 async function renderAdminAnalyticsTab() {
   toggleCustomerMapPicker(false);
@@ -25,9 +33,16 @@ async function renderAdminAnalyticsTab() {
 
   if (typeof setDopenLoading === 'function') setDopenLoading(true);
   try {
-    const [{ data: zones }, { data: orders }] = await Promise.all([
+    const [
+      { data: zones },
+      { data: orders },
+      { data: driverProfiles },
+      { data: merchants }
+    ] = await Promise.all([
       window.sb.from('service_zones').select('id, zone_name').order('created_at', { ascending: true }),
-      window.sb.from('orders').select('*').order('created_at', { ascending: false }).limit(1000)
+      window.sb.from('orders').select('*').order('created_at', { ascending: false }).limit(1000),
+      window.sb.from('profiles').select('id, role, vehicle_type, assigned_zone_id, driver_verification_status').eq('role', 'driver'),
+      window.sb.from('merchants').select('id, zone_id, verification_status, is_open')
     ]);
 
     const allZones = zones || [];
@@ -35,11 +50,62 @@ async function renderAdminAnalyticsTab() {
     const activeZoneId = isSuper ? (analyticsZoneFilter === 'all' ? null : analyticsZoneFilter) : myZoneId;
     const scopeLabel = activeZoneId ? (zoneMap[activeZoneId] || 'Wilayah Cabang') : 'Seluruh Wilayah Nasional';
 
+    const allOrdersRaw = orders || [];
     const list = activeZoneId
-      ? (orders || []).filter(o => o.zone_id === activeZoneId)
-      : (orders || []);
+      ? allOrdersRaw.filter(o => o.zone_id === activeZoneId)
+      : allOrdersRaw;
 
-    // A. Distribusi Jam Sibuk (00:00 - 23:00)
+    const completed = list.filter(o => o.status === 'completed');
+    const cancelled = list.filter(o => o.status === 'cancelled');
+
+    // A. PENDAPATAN & MITRA AKTIF PER UNIT USAHA (MOTOR, MOBIL, UMKM, LAINNYA)
+    const verifiedDrivers = (driverProfiles || []).filter(d =>
+      d.driver_verification_status === 'verified' && (!activeZoneId || !d.assigned_zone_id || d.assigned_zone_id === activeZoneId)
+    );
+    const activeMotorDrivers = verifiedDrivers.filter(d => d.vehicle_type !== 'mobil').length;
+    const activeCarDrivers = verifiedDrivers.filter(d => d.vehicle_type === 'mobil').length;
+    const activeMerchantsCount = (merchants || []).filter(m =>
+      m.verification_status === 'verified' && (!activeZoneId || m.zone_id === activeZoneId)
+    ).length;
+
+    const unitSummary = {
+      motor: { key: 'motor', label: 'Driver Motor & Kurir', activePartners: activeMotorDrivers, orders: 0, gmv: 0, revenue: 0 },
+      mobil: { key: 'mobil', label: 'Driver Mobil', activePartners: activeCarDrivers, orders: 0, gmv: 0, revenue: 0 },
+      umkm: { key: 'umkm', label: 'Mitra UMKM / Kuliner', activePartners: activeMerchantsCount, orders: 0, gmv: 0, revenue: 0 },
+      lainnya: { key: 'lainnya', label: 'Layanan Lainnya', activePartners: null, orders: 0, gmv: 0, revenue: 0 }
+    };
+
+    completed.forEach(o => {
+      const uKey = classifyBusinessUnit(o.service_type);
+      unitSummary[uKey].orders += 1;
+      unitSummary[uKey].gmv += (Number(o.gross_fare) || 0) + (Number(o.food_subtotal) || 0);
+      unitSummary[uKey].revenue += Number(o.platform_fee) || 0;
+    });
+
+    const unitRows = Object.values(unitSummary);
+    const totalUnitRev = unitRows.reduce((s, u) => s + u.revenue, 0);
+    const totalUnitGmv = unitRows.reduce((s, u) => s + u.gmv, 0);
+
+    // Matriks Unit Usaha per Kota (Khusus Super Admin tampilan Nasional)
+    const cityUnitMatrix = isSuper && !activeZoneId
+      ? allZones.map(z => {
+          const zComp = allOrdersRaw.filter(o => o.zone_id === z.id && o.status === 'completed');
+          const mRev = zComp.filter(o => classifyBusinessUnit(o.service_type) === 'motor').reduce((s, o) => s + (Number(o.platform_fee) || 0), 0);
+          const cRev = zComp.filter(o => classifyBusinessUnit(o.service_type) === 'mobil').reduce((s, o) => s + (Number(o.platform_fee) || 0), 0);
+          const uRev = zComp.filter(o => classifyBusinessUnit(o.service_type) === 'umkm').reduce((s, o) => s + (Number(o.platform_fee) || 0), 0);
+          const lRev = zComp.filter(o => classifyBusinessUnit(o.service_type) === 'lainnya').reduce((s, o) => s + (Number(o.platform_fee) || 0), 0);
+          return {
+            zoneName: z.zone_name,
+            motor: mRev,
+            mobil: cRev,
+            umkm: uRev,
+            lainnya: lRev,
+            total: mRev + cRev + uRev + lRev
+          };
+        }).sort((a, b) => b.total - a.total)
+      : [];
+
+    // B. Distribusi Jam Sibuk (00:00 - 23:00)
     const hourCounts = Array(24).fill(0);
     list.forEach(o => {
       if (o.created_at) {
@@ -51,7 +117,7 @@ async function renderAdminAnalyticsTab() {
     let peakHour = 0;
     hourCounts.forEach((c, idx) => { if (c > hourCounts[peakHour]) peakHour = idx; });
 
-    // B. Pola Hari Ramai (Senin - Minggu)
+    // C. Pola Hari Ramai (Senin - Minggu)
     const dayNames = ['Min', 'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab'];
     const dayCounts = Array(7).fill(0);
     list.forEach(o => {
@@ -60,7 +126,7 @@ async function renderAdminAnalyticsTab() {
     const orderedDays = [1, 2, 3, 4, 5, 6, 0].map(idx => ({ label: dayNames[idx], count: dayCounts[idx] }));
     const maxDayCount = Math.max(1, ...orderedDays.map(d => d.count));
 
-    // C. Top 10 Titik Paling Padat (Hotspots Pickup & Dropoff)
+    // D. Top 10 Titik Paling Padat (Hotspots Pickup & Dropoff)
     const spotMap = {};
     list.forEach(o => {
       const pAddr = (o.pickup_address || '').split(',')[0].trim();
@@ -74,13 +140,10 @@ async function renderAdminAnalyticsTab() {
       .slice(0, 10);
     const maxSpotCount = Math.max(1, ...(topSpots.map(s => s.count)));
 
-    // D. Metrik Kebijakan Khusus Super Admin
-    const completed = list.filter(o => o.status === 'completed');
-    const cancelled = list.filter(o => o.status === 'cancelled');
+    // E. Metrik Kebijakan Khusus Super Admin
     const totalGross = completed.reduce((s, o) => s + (Number(o.gross_fare) || 0), 0);
     const aov = completed.length ? Math.round(totalGross / completed.length) : 0;
 
-    // Rasio Repeat Order Pelanggan
     const custCounts = {};
     list.forEach(o => {
       if (o.customer_id) custCounts[o.customer_id] = (custCounts[o.customer_id] || 0) + 1;
@@ -89,7 +152,6 @@ async function renderAdminAnalyticsTab() {
     const repeatCust = Object.values(custCounts).filter(c => c > 1).length;
     const repeatRatePct = uniqueCust ? Math.round((repeatCust / uniqueCust) * 100) : 0;
 
-    // Layanan Paling Menguntungkan (berdasarkan Komisi Platform)
     const svcProfitMap = {};
     completed.forEach(o => {
       const k = o.service_type || 'ojek_motor';
@@ -102,7 +164,6 @@ async function renderAdminAnalyticsTab() {
       .map(([k, v]) => ({ label: SERVICE_LABEL_MAP[k] || k, ...v }))
       .sort((a, b) => b.fee - a.fee);
 
-    // Analisa Alasan Pembatalan
     const cancelReasonMap = {};
     cancelled.forEach(o => {
       const r = (o.cancel_reason || 'Tanpa keterangan').trim();
@@ -123,7 +184,7 @@ async function renderAdminAnalyticsTab() {
       <div class="bg-gradient-to-r from-[#051E4A] to-[#1264D8] text-white rounded-3xl p-5 mb-4 border-2 border-amber-400 shadow-lg flex flex-wrap justify-between items-center gap-3 animate-dopen-card">
         <div>
           <div class="text-[10px] font-black uppercase tracking-widest text-amber-300">Data-Driven Intelligence</div>
-          <h3 class="text-lg font-black">Analisa Kepadatan & Kebijakan • ${scopeLabel}</h3>
+          <h3 class="text-lg font-black">Analisa Unit Usaha & Kepadatan • ${scopeLabel}</h3>
           <div class="text-[11px] text-blue-200 mt-0.5">Sampel Data: <strong>${list.length} Order</strong> • Jam Tersibuk: <strong class="text-amber-300">${String(peakHour).padStart(2, '0')}:00 (${hourCounts[peakHour]} order)</strong></div>
         </div>
         ${isSuper ? `
@@ -131,6 +192,89 @@ async function renderAdminAnalyticsTab() {
             <option value="all" ${analyticsZoneFilter === 'all' ? 'selected' : ''}>Semua Wilayah (Nasional)</option>
             ${allZones.map(z => `<option value="${z.id}" ${analyticsZoneFilter === z.id ? 'selected' : ''}>${z.zone_name}</option>`).join('')}
           </select>
+        ` : ''}
+      </div>
+
+      <!-- PENDAPATAN & MITRA AKTIF PER UNIT USAHA (BANK & INVESTOR VIEW) -->
+      <div class="bg-white border-2 border-amber-400 rounded-3xl p-4 mb-4 shadow-sm animate-dopen-card">
+        <div class="flex flex-wrap justify-between items-center gap-2 mb-3">
+          <div>
+            <div class="text-xs font-black text-dopen">Pendapatan & Mitra Aktif per Unit Usaha (${scopeLabel})</div>
+            <div class="text-[10px] text-slate-500">Rincian kontribusi lini usaha Driver Motor, Mobil, UMKM, dan Layanan Lainnya</div>
+          </div>
+          <span class="px-2.5 py-1 rounded-xl bg-emerald-50 text-emerald-800 border border-emerald-200 font-black text-[10px]">Total Komisi: ${moneyFmt(totalUnitRev)}</span>
+        </div>
+
+        <div class="overflow-x-auto">
+          <table class="w-full text-left text-[11px]">
+            <thead>
+              <tr class="text-slate-400 border-b border-slate-200">
+                <th class="pb-2 font-extrabold">Unit Usaha</th>
+                <th class="pb-2 font-extrabold text-center">Mitra Aktif</th>
+                <th class="pb-2 font-extrabold text-center">Order Selesai</th>
+                <th class="pb-2 font-extrabold text-right">GMV (Perputaran)</th>
+                <th class="pb-2 font-extrabold text-right">Pendapatan (Komisi)</th>
+                <th class="pb-2 font-extrabold text-right">Share (%)</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-slate-100">
+              ${unitRows.map(u => {
+                const sharePct = totalUnitRev > 0 ? ((u.revenue / totalUnitRev) * 100).toFixed(1) : '0.0';
+                return `
+                  <tr class="hover:bg-blue-50/40">
+                    <td class="py-2.5 font-black text-slate-800">${u.label}</td>
+                    <td class="py-2.5 text-center font-bold text-dopen">${u.activePartners !== null ? `${u.activePartners} Aktif` : '-'}</td>
+                    <td class="py-2.5 text-center font-bold text-slate-700">${u.orders}</td>
+                    <td class="py-2.5 text-right font-semibold text-slate-600">${moneyFmt(u.gmv)}</td>
+                    <td class="py-2.5 text-right font-black text-emerald-700">${moneyFmt(u.revenue)}</td>
+                    <td class="py-2.5 text-right">
+                      <span class="px-2 py-0.5 rounded-lg bg-blue-50 text-dopen font-black text-[10px]">${sharePct}%</span>
+                    </td>
+                  </tr>
+                `;
+              }).join('')}
+              <tr class="bg-slate-50 font-black text-slate-900 border-t-2 border-slate-200">
+                <td class="py-2.5">TOTAL KONSOLIDASI</td>
+                <td class="py-2.5 text-center text-dopen">${activeMotorDrivers + activeCarDrivers + activeMerchantsCount} Mitra</td>
+                <td class="py-2.5 text-center">${completed.length}</td>
+                <td class="py-2.5 text-right">${moneyFmt(totalUnitGmv)}</td>
+                <td class="py-2.5 text-right text-emerald-700">${moneyFmt(totalUnitRev)}</td>
+                <td class="py-2.5 text-right">100%</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        ${cityUnitMatrix.length > 0 ? `
+          <div class="mt-4 pt-3.5 border-t border-slate-200">
+            <div class="text-[11px] font-black text-slate-700 mb-2">Matriks Pendapatan Unit Usaha per Kota (Nasional)</div>
+            <div class="overflow-x-auto">
+              <table class="w-full text-left text-[11px]">
+                <thead>
+                  <tr class="text-slate-400 border-b border-slate-100">
+                    <th class="pb-1.5 font-extrabold">Kota / Wilayah</th>
+                    <th class="pb-1.5 font-extrabold text-right">Motor</th>
+                    <th class="pb-1.5 font-extrabold text-right">Mobil</th>
+                    <th class="pb-1.5 font-extrabold text-right">UMKM</th>
+                    <th class="pb-1.5 font-extrabold text-right">Lainnya</th>
+                    <th class="pb-1.5 font-extrabold text-right">Total Komisi</th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-slate-100">
+                  ${cityUnitMatrix.map(c => `
+                    <tr>
+                      <td class="py-2 font-extrabold text-slate-800">${c.zoneName}</td>
+                      <td class="py-2 text-right text-slate-600">${moneyFmt(c.motor)}</td>
+                      <td class="py-2 text-right text-slate-600">${moneyFmt(c.mobil)}</td>
+                      <td class="py-2 text-right text-slate-600">${moneyFmt(c.umkm)}</td>
+                      <td class="py-2 text-right text-slate-600">${moneyFmt(c.lainnya)}</td>
+                      <td class="py-2 text-right font-black text-dopen">${moneyFmt(c.total)}</td>
+                    </tr>
+                  `).join('')}
+                </tbody>
+              </table>
+            </div>
+          </div>
         ` : ''}
       </div>
 
@@ -236,7 +380,7 @@ async function renderAdminAnalyticsTab() {
       ${isSuper ? `
         <div class="grid grid-cols-1 xl:grid-cols-2 gap-4 animate-dopen-card">
           <div class="bg-white border-2 border-slate-200 rounded-3xl p-4 shadow-sm">
-            <div class="text-xs font-black text-slate-800 mb-3">Kontribusi Profitabilitas per Layanan</div>
+            <div class="text-xs font-black text-slate-800 mb-3">Detail Profitabilitas per Sub-Layanan</div>
             <div class="overflow-x-auto">
               <table class="w-full text-left text-[11px]">
                 <thead>
@@ -333,13 +477,11 @@ async function renderAdminFinanceBookTab() {
     const periodExpenses = scopedExpenses.filter(e => isDateInFinancePeriod(e.expense_date || e.created_at, financePeriodFilter));
     const periodRewards = (walletTxs || []).filter(t => t.type === 'partner_reward' && isDateInFinancePeriod(t.created_at, financePeriodFilter));
 
-    // Perhitungan Standar Investor: GMV, Net Revenue, Take Rate
     const completedOrders = periodOrders.filter(o => o.status === 'completed');
     const gmvTotal = completedOrders.reduce((s, o) => s + (Number(o.gross_fare) || 0) + (Number(o.food_subtotal) || 0), 0);
     const netRevenue = completedOrders.reduce((s, o) => s + (Number(o.platform_fee) || 0), 0);
     const takeRatePct = gmvTotal > 0 ? ((netRevenue / gmvTotal) * 100).toFixed(1) : '0.0';
 
-    // Beban Langsung / Subsidi Mitra
     const incidentCompTotal = periodOrders
       .filter(o => o.incident_status === 'approved')
       .reduce((s, o) => s + (Number(o.incident_comp_amount) || 0), 0);
@@ -352,7 +494,6 @@ async function renderAdminFinanceBookTab() {
     const netProfit = grossProfit - totalOpex;
     const netMarginPct = netRevenue > 0 ? ((netProfit / netRevenue) * 100).toFixed(1) : '0.0';
 
-    // MoM Growth (Bulan Ini vs Bulan Lalu)
     const revThisMonth = scopedOrders
       .filter(o => o.status === 'completed' && isDateInFinancePeriod(o.created_at, 'this_month'))
       .reduce((s, o) => s + (Number(o.platform_fee) || 0), 0);
@@ -363,14 +504,12 @@ async function renderAdminFinanceBookTab() {
       ? (((revThisMonth - revLastMonth) / revLastMonth) * 100).toFixed(1)
       : (revThisMonth > 0 ? '+100.0' : '0.0');
 
-    // Rekap OPEX per Kategori
     const opexByCat = {};
     periodExpenses.forEach(e => {
       const cat = e.category || 'Lain-lain';
       opexByCat[cat] = (opexByCat[cat] || 0) + (Number(e.amount) || 0);
     });
 
-    // Gabungkan Mutasi Kronologis (Buku Besar)
     const ledgerRows = [];
     completedOrders.forEach(o => {
       if (Number(o.platform_fee) > 0) {
@@ -492,7 +631,6 @@ async function renderAdminFinanceBookTab() {
       </div>
 
       <div class="grid grid-cols-1 xl:grid-cols-2 gap-4 mb-4 animate-dopen-card">
-        <!-- RINGKASAN LABA RUGI (P&L) -->
         <div class="bg-white border-2 border-slate-200 rounded-3xl p-4 shadow-sm space-y-2.5 text-xs">
           <div class="font-black text-sm text-dopen border-b border-slate-100 pb-2">Ringkasan Laba Rugi (Profit & Loss)</div>
           <div class="flex justify-between py-1"><span class="text-slate-600 font-semibold">1. Pendapatan Komisi Platform</span><strong class="text-slate-900">${moneyFmt(netRevenue)}</strong></div>
@@ -508,7 +646,6 @@ async function renderAdminFinanceBookTab() {
           </div>
         </div>
 
-        <!-- FORM INPUT PENGELUARAN OPERASIONAL (OPEX) -->
         <div class="bg-blue-50/60 border-2 border-amber-400 rounded-3xl p-4 shadow-sm space-y-2.5 text-xs">
           <div class="font-black text-sm text-dopen">Catat Pengeluaran Operasional (OPEX)</div>
           <div class="grid grid-cols-2 gap-2">
@@ -543,7 +680,6 @@ async function renderAdminFinanceBookTab() {
         </div>
       </div>
 
-      <!-- TABEL MUTASI ALUR KEUANGAN KRONOLOGIS (BUKU BESAR) -->
       <div class="bg-white border-2 border-slate-200 rounded-3xl p-4 shadow-sm animate-dopen-card">
         <div class="flex justify-between items-center mb-3">
           <div>

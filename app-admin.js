@@ -1,4 +1,4 @@
-// app-admin.js - Inti Dashboard Admin (Analitik Murni, SOS, Chat, Radar, Audit/Log, Menu Pengaturan Terpusat & Profile)
+// app-admin.js - Inti Dashboard Admin (Analitik Murni, SOS, Chat, Peta Radar Full-Screen, Audit/Log, Pengaturan Terpusat & Profile)
 let adminOrderPeriod = 'monthly';
 let adminAuditSubTab = 'orders';
 let selectedChatZoneId = null;
@@ -151,13 +151,52 @@ async function sendAdminChatMessage() {
 }
 
 // =========================================================================
-// 2. PETA RADAR ADMIN
+// 2. PETA RADAR ADMIN (DENGAN MODE FULL-SCREEN PETA)
 // =========================================================================
+function toggleAdminRadarPanel(hidePanel, isLeavingRadar = false) {
+  const rolePanel = document.getElementById('rolePanel');
+  const showBtn = document.getElementById('btnShowRadarPanel');
+  if (!rolePanel) return;
+
+  if (hidePanel) {
+    rolePanel.classList.add('hidden');
+    if (showBtn) {
+      showBtn.classList.remove('hidden');
+      showBtn.classList.add('flex');
+    }
+  } else {
+    rolePanel.classList.remove('hidden');
+    if (showBtn) {
+      showBtn.classList.add('hidden');
+      showBtn.classList.remove('flex');
+    }
+    if (isLeavingRadar && isAnyAdmin() && isDesktopViewport()) {
+      rolePanel.classList.remove('lg:w-[380px]', 'lg:shrink-0');
+      rolePanel.classList.add('lg:flex-1', 'lg:w-auto');
+    }
+  }
+
+  if (window.dopenMap) {
+    setTimeout(() => window.dopenMap.invalidateSize(true), 180);
+  }
+}
+
 async function renderAdminRadarMapTab() {
   const st = window.DOPEN_STATE;
   const panel = document.getElementById('rolePanel');
   const isSuper = isSuperAdmin();
   const myZoneId = st.profile?.assigned_zone_id;
+
+  // Rampingkan panel radar agar peta langsung luas
+  if (panel && isDesktopViewport()) {
+    panel.classList.remove('hidden', 'lg:flex-1', 'lg:w-auto', 'lg:w-[460px]');
+    panel.classList.add('lg:w-[380px]', 'lg:shrink-0');
+  }
+  const showBtn = document.getElementById('btnShowRadarPanel');
+  if (showBtn) {
+    showBtn.classList.add('hidden');
+    showBtn.classList.remove('flex');
+  }
 
   let drvQuery = window.sb.from('driver_locations').select('*').eq('is_online', true);
   let ordQuery = window.sb.from('orders').select('*').in('status', ['searching', 'accepted', 'arrived_pickup', 'on_trip', 'disputed']);
@@ -172,9 +211,11 @@ async function renderAdminRadarMapTab() {
   panel.innerHTML = `
     ${renderEmbeddedUserStrip()}
     <div class="bg-white border-2 border-amber-400 rounded-2xl p-3.5 mb-3 space-y-2.5 text-xs shadow-sm animate-dopen-card">
-      <div class="flex justify-between items-center">
+      <div class="flex justify-between items-center gap-2">
         <span class="font-black text-sm text-dopen">Peta Radar Operasional</span>
-        <button onclick="switchTab('home')" class="px-2.5 py-1 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-extrabold text-[11px]">← Kembali ke Data</button>
+        <button onclick="toggleAdminRadarPanel(true)" title="Sembunyikan panel untuk peta penuh" class="px-3 py-1.5 rounded-xl bg-dopen hover:bg-blue-700 text-white border border-amber-400 font-black text-[11px] shadow-sm shrink-0">
+          ⛶ Full Peta
+        </button>
       </div>
       <div class="grid grid-cols-3 gap-2 text-center pt-1">
         <div class="bg-blue-50 border border-blue-200 rounded-xl p-2">
@@ -222,8 +263,9 @@ async function renderAdminRadarMapTab() {
   if (st.activeZone?.center_lat && st.activeZone?.center_lng && window.dopenMap) {
     setTimeout(() => {
       window.dopenMap.setView([Number(st.activeZone.center_lat), Number(st.activeZone.center_lng)], 13);
+      window.dopenMap.invalidateSize(true);
       loadOnlineDriversOnMap();
-    }, 200);
+    }, 220);
   }
 }
 
@@ -1692,6 +1734,18 @@ async function resetLoginBackground() {
   await logAdminActivity('RESET_LOGIN_BG', 'Global', 'Background dikembalikan ke standar');
   showDopenToast('Background login dikembalikan ke standar.');
   renderAdminSettingsTab();
+}
+
+// Pastikan panel otomatis kembali normal saat berpindah dari Peta Radar ke tab lain
+if (typeof switchTab === 'function' && !window._dopenRadarSwitchPatched) {
+  window._dopenRadarSwitchPatched = true;
+  const origSwitchTab = switchTab;
+  window.switchTab = function(tabId) {
+    if (tabId !== 'radar_map') {
+      toggleAdminRadarPanel(false, true);
+    }
+    return origSwitchTab(tabId);
+  };
 }
 
 checkSession();

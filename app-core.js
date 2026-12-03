@@ -1,4 +1,4 @@
-// app-core.js - Inti Dopen (RBAC, MFA 2FA, Auto-Logout, Chat, Rekening Kerja & QR Validasi Publik, Logo Sidebar Transparan, Toggle Sidebar, City Notice & Menu Pengaturan)
+// app-core.js - Inti Dopen (RBAC, MFA 2FA, Auto-Logout, Chat, Rekening Kerja & QR Validasi Publik, Sidebar, Analisa, Buku Kas & Pengaturan)
 let isRegisterMode = false;
 let gpsInterval = null;
 let wakeLock = null;
@@ -734,6 +734,8 @@ const DOPEN_ICONS = {
   navChat: `<svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>`,
   navProfile: `<svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>`,
   navSettings: `<svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>`,
+  navAnalytics: `<svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>`,
+  navBook: `<svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/></svg>`,
   qris: `<svg class="w-5 h-5 inline mr-1 -mt-0.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect width="5" height="5" x="3" y="3" rx="1"/><rect width="5" height="5" x="16" y="3" rx="1"/><rect width="5" height="5" x="3" y="16" rx="1"/><path d="M21 16h-3a2 2 0 0 0-2 2v3"/><path d="M21 21v.01"/><path d="M12 7v3a2 2 0 0 1-2 2H7"/><path d="M3 12h.01"/><path d="M12 3h.01"/><path d="M12 16v.01"/><path d="M16 12h1"/><path d="M21 12v.01"/><path d="M12 21v-1"/></svg>`,
   bell: `<svg class="w-4 h-4 inline mr-1 -mt-0.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>`
 };
@@ -1082,18 +1084,22 @@ function renderNavigation() {
     { id: 'profile', icon: DOPEN_ICONS.navProfile, label: 'Identitas' }
   ] : isSuperAdmin() ? [
     { id: 'home', icon: DOPEN_ICONS.navHome, label: 'Analitik' },
-    { id: 'history', icon: DOPEN_ICONS.navHistory, label: 'Audit & Log' },
+    { id: 'analytics', icon: DOPEN_ICONS.navAnalytics, label: 'Analisa' },
+    { id: 'finance_book', icon: DOPEN_ICONS.navBook, label: 'Buku Kas' },
     { id: 'wallet', icon: DOPEN_ICONS.navWallet, label: 'Approval & Kas' },
     { id: 'partners', icon: DOPEN_ICONS.navPartners, label: 'Data Mitra' },
+    { id: 'history', icon: DOPEN_ICONS.navHistory, label: 'Audit & Log' },
     { id: 'admin_chat', icon: DOPEN_ICONS.navChat, label: 'Chat Cabang' },
     { id: 'radar_map', icon: DOPEN_ICONS.navHome, label: 'Peta Radar' },
     { id: 'settings', icon: DOPEN_ICONS.navSettings, label: 'Pengaturan' },
     { id: 'profile', icon: DOPEN_ICONS.navProfile, label: 'Profile' }
   ] : isCityAdmin() ? [
     { id: 'home', icon: DOPEN_ICONS.navHome, label: 'Dashboard Kota' },
-    { id: 'history', icon: DOPEN_ICONS.navHistory, label: 'Order Kota' },
+    { id: 'analytics', icon: DOPEN_ICONS.navAnalytics, label: 'Analisa' },
+    { id: 'finance_book', icon: DOPEN_ICONS.navBook, label: 'Buku Kas' },
     { id: 'wallet', icon: DOPEN_ICONS.navWallet, label: 'Kas & Klaim' },
     { id: 'partners', icon: DOPEN_ICONS.navPartners, label: 'Data Mitra' },
+    { id: 'history', icon: DOPEN_ICONS.navHistory, label: 'Order & Log' },
     { id: 'admin_chat', icon: DOPEN_ICONS.navChat, label: 'Chat Pusat' },
     { id: 'radar_map', icon: DOPEN_ICONS.navHome, label: 'Peta Radar' },
     { id: 'settings', icon: DOPEN_ICONS.navSettings, label: 'Pengaturan' },
@@ -1119,7 +1125,7 @@ function renderNavigation() {
   }
 
   if (desktopNav) {
-    desktopNav.innerHTML = menus.filter(m => !m.isCenter).map(m => `<button onclick="switchTab('${m.id}')" id="dnav-${m.id}" class="w-full px-4 py-3.5 rounded-2xl flex items-center gap-3.5 text-sm font-bold transition text-blue-100 hover:bg-white/10 border-2 border-transparent">${m.icon}<span>${m.label}</span></button>`).join('');
+    desktopNav.innerHTML = menus.filter(m => !m.isCenter).map(m => `<button onclick="switchTab('${m.id}')" id="dnav-${m.id}" class="w-full px-3.5 py-2.5 rounded-2xl flex items-center gap-3 text-xs font-bold transition text-blue-100 hover:bg-white/10 border-2 border-transparent">${m.icon}<span>${m.label}</span></button>`).join('');
   }
 }
 
@@ -1133,7 +1139,7 @@ function switchTab(tabId) {
     return;
   }
 
-  ['home', 'history', 'wallet', 'partners', 'admin_chat', 'radar_map', 'settings', 'profile'].forEach(id => {
+  ['home', 'analytics', 'finance_book', 'history', 'wallet', 'partners', 'admin_chat', 'radar_map', 'settings', 'profile'].forEach(id => {
     const el = document.getElementById(`nav-${id}`);
     if (el) {
       el.classList.toggle('nav-pill-active', id === tabId);
@@ -1151,6 +1157,12 @@ function switchTab(tabId) {
 
   if (tabId === 'home') {
     renderHomeTab();
+  } else if (tabId === 'analytics' && isAnyAdmin()) {
+    toggleCustomerMapPicker(false);
+    if (typeof renderAdminAnalyticsTab === 'function') renderAdminAnalyticsTab();
+  } else if (tabId === 'finance_book' && isAnyAdmin()) {
+    toggleCustomerMapPicker(false);
+    if (typeof renderAdminFinanceBookTab === 'function') renderAdminFinanceBookTab();
   } else if (tabId === 'radar_map' && isAnyAdmin()) {
     if (typeof renderAdminRadarMapTab === 'function') renderAdminRadarMapTab();
   } else if (tabId === 'partners' && isAnyAdmin()) {

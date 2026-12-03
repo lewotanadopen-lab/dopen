@@ -1,4 +1,4 @@
-// app-core.js - Inti Dopen (RBAC, MFA 2FA, Auto-Logout, Chat, Rekening Kerja & QR Validasi Publik, Kas 1 Pintu, Selfie & Terrain)
+// app-core.js - Inti Dopen (RBAC, MFA 2FA, Auto-Logout, Chat, Rekening Kerja & QR Validasi Publik, Logo Sidebar Transparan, Toggle Sidebar & City Notice)
 let isRegisterMode = false;
 let gpsInterval = null;
 let wakeLock = null;
@@ -570,7 +570,7 @@ function showDopenPrompt(title, placeholderText = 'Ketik di sini...') {
     box.innerHTML = `
       <div class="font-extrabold text-base text-dopen mb-1">${title}</div>
       <p class="text-[11px] text-slate-500 mb-3">Masukkan informasi di bawah ini</p>
-      <input id="dopenDialogInput" type="text" placeholder="${placeholderText}" class="w-full px-3.5 py-2.5 border-2 border-slate-200 focus:border-amber-400 rounded-xl text-xs font-bold mb-4 focus:outline-none" />
+      <input id="dopenDialogInput" type="text" placeholder="${placeholderText}" class="dopen-input mb-4" />
       <div class="grid grid-cols-2 gap-2">
         <button id="btnPromptCancel" class="bg-slate-100 text-slate-700 font-bold py-2.5 rounded-xl text-xs">Batal</button>
         <button id="btnPromptSave" class="bg-dopen text-white font-extrabold py-2.5 rounded-xl border border-amber-400 text-xs">Simpan</button>
@@ -602,30 +602,37 @@ function renderDopenSkeleton() {
   `;
 }
 
+function drawTransparentLogoToCanvas(img, canvas) {
+  if (!img || !canvas) return;
+  canvas.width = img.naturalWidth || 600;
+  canvas.height = img.naturalHeight || 260;
+  const ctx = canvas.getContext('2d');
+  ctx.drawImage(img, 0, 0);
+  try {
+    const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+    const data = imgData.data;
+    for (let i = 0; i < data.length; i += 4) {
+      const r = data[i], g = data[i + 1], b = data[i + 2];
+      if (r > 235 && g > 235 && b > 235) data[i + 3] = 0;
+      else if (r > 210 && g > 210 && b > 210) data[i + 3] = Math.max(0, 255 - ((r - 210) * 10));
+    }
+    ctx.putImageData(imgData, 0, 0);
+  } catch (e) {}
+}
+
 function renderTransparentDigitekLogo() {
   const img = document.getElementById('rawLogoSource');
-  const canvas = document.getElementById('cleanLogoCanvas');
-  if (!img || !canvas) return;
+  const loginCanvas = document.getElementById('cleanLogoCanvas');
+  const sidebarCanvas = document.getElementById('sidebarLogoCanvas');
+  if (!img) return;
 
-  const drawClean = () => {
-    canvas.width = img.naturalWidth || 600;
-    canvas.height = img.naturalHeight || 260;
-    const ctx = canvas.getContext('2d');
-    ctx.drawImage(img, 0, 0);
-    try {
-      const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
-      const data = imgData.data;
-      for (let i = 0; i < data.length; i += 4) {
-        const r = data[i], g = data[i + 1], b = data[i + 2];
-        if (r > 235 && g > 235 && b > 235) data[i + 3] = 0;
-        else if (r > 210 && g > 210 && b > 210) data[i + 3] = Math.max(0, 255 - ((r - 210) * 10));
-      }
-      ctx.putImageData(imgData, 0, 0);
-    } catch (e) {}
+  const drawAll = () => {
+    if (loginCanvas) drawTransparentLogoToCanvas(img, loginCanvas);
+    if (sidebarCanvas) drawTransparentLogoToCanvas(img, sidebarCanvas);
   };
 
-  if (img.complete && img.naturalWidth > 0) drawClean();
-  else img.onload = drawClean;
+  if (img.complete && img.naturalWidth > 0) drawAll();
+  else img.onload = drawAll;
 }
 
 function initMobileBackButtonGuard() {
@@ -658,7 +665,7 @@ function initMobileBackButtonGuard() {
       return;
     }
 
-    showDopenToast('Gunakan tombol Keluar Akun di menu Identitas untuk logout');
+    showDopenToast('Gunakan tombol Keluar Akun di menu Profile untuk logout');
   });
 }
 
@@ -883,6 +890,7 @@ function renderEmbeddedUserStrip() {
   const assignedZone = isCityAdmin() && st.allZones
     ? st.allZones.find(z => z.id === p.assigned_zone_id)
     : null;
+  const activeZoneObj = assignedZone || st.activeZone || null;
   const zoneBadge = isSuperAdmin()
     ? 'Pusat (Multi-Kota)'
     : (assignedZone ? assignedZone.zone_name : (isZoneAvailable && st.activeZone ? st.activeZone.zone_name : 'Luar Area'));
@@ -891,6 +899,7 @@ function renderEmbeddedUserStrip() {
   const shiftBadge = isCityAdmin()
     ? `<span class="px-2 py-0.5 rounded-md font-extrabold text-[9px] ${p.is_on_shift ? 'bg-emerald-400 text-slate-900' : 'bg-white/20 text-blue-100'}">${p.is_on_shift ? '● SHIFT AKTIF' : '○ OFF SHIFT'}</span>`
     : '';
+  const cityNotice = activeZoneObj?.city_notice || '';
 
   return `
     <div class="bg-dopen-hero text-white rounded-2xl p-3.5 mb-3 border-2 border-amber-400 shadow-md">
@@ -915,7 +924,8 @@ function renderEmbeddedUserStrip() {
         </div>
       </div>
     </div>
-    ${pinnedAnnouncement ? `<div class="bg-amber-50 border-2 border-amber-400 rounded-2xl px-3.5 py-2.5 mb-3.5 flex items-start gap-2 text-xs text-slate-800 shadow-sm"><div class="shrink-0 mt-0.5">${DOPEN_ICONS.pin}</div><div class="font-semibold leading-snug">${pinnedAnnouncement}</div></div>` : ''}
+    ${pinnedAnnouncement ? `<div class="bg-amber-50 border-2 border-amber-400 rounded-2xl px-3.5 py-2.5 mb-2.5 flex items-start gap-2 text-xs text-slate-800 shadow-sm"><div class="shrink-0 mt-0.5">${DOPEN_ICONS.pin}</div><div class="font-semibold leading-snug">${pinnedAnnouncement}</div></div>` : ''}
+    ${cityNotice && !isSuperAdmin() ? `<div class="bg-blue-50 border border-blue-300 rounded-2xl px-3.5 py-2 mb-3 flex items-start gap-2 text-xs text-dopen shadow-sm"><div class="shrink-0 mt-0.5">${DOPEN_ICONS.bell}</div><div class="font-bold leading-snug"><span class="uppercase text-[10px] text-amber-700 mr-1">[Info ${activeZoneObj?.zone_name || 'Kota'}]</span> ${cityNotice}</div></div>` : ''}
   `;
 }
 
@@ -967,10 +977,26 @@ function playDopenRingtone() {
 
 function toggleDesktopSidebar() {
   const sidebar = document.getElementById('desktopSidebar');
-  if (sidebar) {
-    sidebar.classList.toggle('lg:flex'); sidebar.classList.toggle('lg:hidden');
-    if (window.dopenMap) setTimeout(() => window.dopenMap.invalidateSize(), 200);
+  const showBtn = document.getElementById('btnShowDesktopSidebar');
+  if (!sidebar) return;
+
+  const isCurrentlyVisible = sidebar.classList.contains('lg:flex');
+  if (isCurrentlyVisible) {
+    sidebar.classList.remove('lg:flex');
+    sidebar.classList.add('lg:hidden');
+    if (showBtn) {
+      showBtn.classList.remove('hidden');
+      showBtn.classList.add('flex');
+    }
+  } else {
+    sidebar.classList.remove('lg:hidden');
+    sidebar.classList.add('lg:flex');
+    if (showBtn) {
+      showBtn.classList.add('hidden');
+      showBtn.classList.remove('flex');
+    }
   }
+  if (window.dopenMap) setTimeout(() => window.dopenMap.invalidateSize(), 200);
 }
 
 function toggleAuthMode() {
@@ -1068,7 +1094,7 @@ function renderNavigation() {
     { id: 'partners', icon: DOPEN_ICONS.navPartners, label: 'Data Mitra' },
     { id: 'admin_chat', icon: DOPEN_ICONS.navChat, label: 'Chat Pusat' },
     { id: 'radar_map', icon: DOPEN_ICONS.navHome, label: 'Peta Radar' },
-    { id: 'profile', icon: DOPEN_ICONS.navProfile, label: 'Pribadi & 2FA' }
+    { id: 'profile', icon: DOPEN_ICONS.navProfile, label: 'Profile' }
   ] : [
     { id: 'home', icon: DOPEN_ICONS.navHome, label: 'Pesan' },
     { id: 'history', icon: DOPEN_ICONS.navHistory, label: 'Aktivitas' },
@@ -1252,6 +1278,7 @@ async function checkSession() {
   }
 
   renderNavigation();
+  renderTransparentDigitekLogo();
   switchTab('home');
   subscribeRealtime();
 }

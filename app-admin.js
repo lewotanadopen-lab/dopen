@@ -1,6 +1,9 @@
-// app-admin.js - Inti Dashboard Admin (Analitik Eksekutif Pusat & Kota, Grafik 7 Hari, SOS, Chat, Peta Radar Full-Screen, Audit/Log, Pengaturan & Profile)
+// app-admin.js - Inti Dashboard Admin (Analitik Eksekutif, SOS, Chat, Peta Radar Full-Screen, Audit & Log Perubahan, Pengaturan & Profile)
 let adminOrderPeriod = 'monthly';
 let adminAuditSubTab = 'orders';
+let adminLogCategoryFilter = 'all';
+let adminLogSearchQuery = '';
+let cachedAdminLogs = [];
 let selectedChatZoneId = null;
 let pendingMfaFactorId = null;
 
@@ -609,7 +612,6 @@ async function renderAdminHome() {
     const totalGrossOmzet = completedAll.reduce((s, o) => s + (Number(o.gross_fare) || 0), 0);
     const totalReceivedHq = allRemit.filter(r => r.status === 'received_hq').reduce((s, r) => s + (Number(r.amount) || 0), 0);
 
-    // Grafik Tren Order Global 7 Hari Terakhir
     const globalLast7Days = [];
     for (let i = 6; i >= 0; i--) {
       const d = new Date();
@@ -621,7 +623,6 @@ async function renderAdminHome() {
     }
     const maxGlobal7Day = Math.max(1, ...globalLast7Days.map(x => x.count));
 
-    // Infografis Proporsi Layanan Nasional
     const globalSvcMap = {};
     allOrders.forEach(o => {
       const k = o.service_type || 'ojek_motor';
@@ -756,7 +757,6 @@ async function renderAdminHome() {
         </div>
       </div>
 
-      <!-- GRAFIK TREN ORDER GLOBAL 7 HARI & INFOGRAFIS LAYANAN NASIONAL -->
       <div class="grid grid-cols-1 xl:grid-cols-2 gap-4 mb-4 animate-dopen-card">
         <div class="bg-white border-2 border-slate-200 rounded-3xl p-4 shadow-sm">
           <div class="flex justify-between items-center mb-3">
@@ -1217,8 +1217,92 @@ async function saveCityOperationsControl(zoneId, cityName) {
 }
 
 // =========================================================================
-// 5. TAB RIWAYAT, AUDIT ORDER & ADMIN ACTIVITY LOGS
+// 5. TAB RIWAYAT, AUDIT ORDER & LOG PERUBAHAN SISTEM (FILTER + CARI + CSV)
 // =========================================================================
+function classifyAdminLogCategory(actionType) {
+  const a = String(actionType || '').toUpperCase();
+  if (a.includes('TOPUP') || a.includes('WITHDRAW') || a.includes('WALLET') || a.includes('REMITTANCE') || a.includes('OPEX') || a.includes('INCIDENT_CLAIM') || a.includes('FINANCE')) return 'finance';
+  if (a.includes('CITY_CONFIG') || a.includes('CITY_OPS') || a.includes('CREATE_CITY') || a.includes('TERRAIN') || a.includes('PINNED_NOTICE') || a.includes('LOGIN_BG')) return 'config';
+  if (a.includes('RBAC') || a.includes('KILL_SWITCH') || a.includes('MFA') || a.includes('SHIFT') || a.includes('UNSUSPEND')) return 'rbac';
+  if (a.includes('KIT') || a.includes('CHECKLIST') || a.includes('REWARD') || a.includes('SANCTION') || a.includes('WORK_STATEMENT') || a.includes('PARTNER')) return 'partners';
+  return 'ops';
+}
+
+function getFilteredAdminLogs() {
+  const q = adminLogSearchQuery.trim().toLowerCase();
+  return (cachedAdminLogs || []).filter(l => {
+    const cat = classifyAdminLogCategory(l.action_type);
+    if (adminLogCategoryFilter !== 'all' && cat !== adminLogCategoryFilter) return false;
+    if (!q) return true;
+    return (
+      (l.action_type || '').toLowerCase().includes(q) ||
+      (l.target_info || '').toLowerCase().includes(q) ||
+      (l.details || '').toLowerCase().includes(q) ||
+      (l.admin?.full_name || '').toLowerCase().includes(q)
+    );
+  });
+}
+
+function renderFilteredAdminLogsList() {
+  const container = document.getElementById('adminLogsListContainer');
+  const countBadge = document.getElementById('adminLogsCountBadge');
+  if (!container) return;
+
+  const filtered = getFilteredAdminLogs();
+  if (countBadge) countBadge.innerText = `${filtered.length} Log`;
+
+  const catStyle = {
+    finance: { label: 'KEUANGAN', cls: 'bg-emerald-100 text-emerald-800' },
+    config: { label: 'PENGATURAN', cls: 'bg-blue-100 text-dopen' },
+    rbac: { label: 'RBAC / AKSES', cls: 'bg-red-100 text-red-700' },
+    partners: { label: 'MITRA', cls: 'bg-amber-100 text-amber-900' },
+    ops: { label: 'OPERASIONAL', cls: 'bg-slate-200 text-slate-700' }
+  };
+
+  container.innerHTML = filtered.map(l => {
+    const cat = classifyAdminLogCategory(l.action_type);
+    const meta = catStyle[cat] || catStyle.ops;
+    return `
+      <div class="p-3.5 bg-white border border-slate-200 hover:border-amber-400 rounded-2xl text-xs transition shadow-sm">
+        <div class="flex flex-wrap justify-between items-center gap-1.5 mb-1">
+          <div class="flex items-center gap-1.5">
+            <span class="px-2 py-0.5 rounded-md text-[9px] font-black uppercase ${meta.cls}">${meta.label}</span>
+            <span class="font-black text-dopen">${l.action_type}</span>
+          </div>
+          <span class="text-[10px] text-slate-400 font-semibold">${new Date(l.created_at).toLocaleString('id-ID')}</span>
+        </div>
+        <div class="font-bold text-slate-800">
+          ${l.admin?.full_name || 'Admin'}
+          <span class="text-[10px] text-slate-400 font-semibold">(${l.admin?.role || 'admin'})</span>
+          • <span class="text-amber-700">${l.target_info || '-'}</span>
+        </div>
+        <p class="text-[11px] text-slate-600 mt-0.5 leading-relaxed">${l.details || '-'}</p>
+      </div>
+    `;
+  }).join('') || '<p class="text-xs text-slate-400 text-center py-8 bg-slate-50 rounded-2xl">Tidak ada log perubahan yang cocok dengan filter atau pencarian.</p>';
+}
+
+function exportAdminLogsCSV() {
+  const filtered = getFilteredAdminLogs();
+  if (!filtered.length) return showDopenToast('Tidak ada data log untuk diekspor.', 'error');
+
+  const headers = ['Waktu', 'Kategori', 'Aksi', 'Nama_Admin', 'Role_Admin', 'Target', 'Detail_Perubahan'];
+  const rows = filtered.map(l => [
+    `"${new Date(l.created_at).toLocaleString('id-ID').replace(/,/g, '')}"`,
+    classifyAdminLogCategory(l.action_type).toUpperCase(),
+    l.action_type || '-',
+    `"${(l.admin?.full_name || 'Admin').replace(/"/g, '')}"`,
+    l.admin?.role || '-',
+    `"${(l.target_info || '-').replace(/"/g, '')}"`,
+    `"${(l.details || '-').replace(/"/g, '')}"`
+  ]);
+  const csvContent = 'data:text/csv;charset=utf-8,' + [headers.join(','), ...rows.map(e => e.join(','))].join('\n');
+  const link = document.createElement('a');
+  link.setAttribute('href', encodeURI(csvContent));
+  link.setAttribute('download', `Log_Perubahan_Dopen_${new Date().toISOString().slice(0, 10)}.csv`);
+  document.body.appendChild(link); link.click(); document.body.removeChild(link);
+}
+
 async function exportOrdersAuditCSV() {
   const st = window.DOPEN_STATE;
   let query = window.sb.from('orders').select('*').order('created_at', { ascending: false });
@@ -1236,7 +1320,7 @@ async function exportOrdersAuditCSV() {
   const csvContent = 'data:text/csv;charset=utf-8,' + [headers.join(','), ...rows.map(e => e.join(','))].join('\n');
   const link = document.createElement('a');
   link.setAttribute('href', encodeURI(csvContent));
-  link.setAttribute('download', `Laporan_Audit_Dopen_${new Date().toISOString().slice(0,10)}.csv`);
+  link.setAttribute('download', `Laporan_Audit_Dopen_${new Date().toISOString().slice(0, 10)}.csv`);
   document.body.appendChild(link); link.click(); document.body.removeChild(link);
   await logAdminActivity('EXPORT_CSV', 'Laporan Audit Order', `Ekspor ${orders.length} baris transaksi`);
 }
@@ -1251,22 +1335,34 @@ async function renderHistoryTab() {
   }
 
   if (isAnyAdmin()) {
-    let ordQuery = window.sb.from('orders').select('*').order('created_at', { ascending: false }).limit(40);
+    let ordQuery = window.sb.from('orders').select('*').order('created_at', { ascending: false }).limit(50);
     if (isCityAdmin() && st.profile?.assigned_zone_id) ordQuery = ordQuery.eq('zone_id', st.profile.assigned_zone_id);
 
-    let logQuery = window.sb.from('admin_logs').select('*, admin:profiles!admin_id(full_name, role)').order('created_at', { ascending: false }).limit(50);
+    let logQuery = window.sb.from('admin_logs').select('*, admin:profiles!admin_id(full_name, role)').order('created_at', { ascending: false }).limit(150);
     if (isCityAdmin()) logQuery = logQuery.eq('admin_id', st.user.id);
 
     const [{ data: orders }, { data: logs }] = await Promise.all([ordQuery, logQuery]);
+    cachedAdminLogs = logs || [];
+
+    const logCategories = [
+      { id: 'all', label: 'Semua' },
+      { id: 'finance', label: 'Keuangan & OPEX' },
+      { id: 'config', label: 'Tarif & Kota' },
+      { id: 'rbac', label: 'RBAC & Akses' },
+      { id: 'partners', label: 'Mitra & Sanksi' },
+      { id: 'ops', label: 'Operasional & SOS' }
+    ];
 
     panel.innerHTML = `
       ${renderEmbeddedUserStrip()}
-      <div class="flex justify-between items-center mb-3">
+      <div class="flex flex-wrap justify-between items-center gap-2 mb-3">
         <div class="flex gap-1.5 bg-slate-100 p-1 rounded-xl">
-          <button onclick="adminAuditSubTab='orders'; renderHistoryTab();" class="px-3 py-1.5 rounded-lg text-xs font-extrabold ${adminAuditSubTab === 'orders' ? 'bg-dopen text-white' : 'text-slate-600'}">Audit Order</button>
-          <button onclick="adminAuditSubTab='logs'; renderHistoryTab();" class="px-3 py-1.5 rounded-lg text-xs font-extrabold ${adminAuditSubTab === 'logs' ? 'bg-dopen text-white' : 'text-slate-600'}">Activity Log</button>
+          <button onclick="adminAuditSubTab='orders'; renderHistoryTab();" class="px-3.5 py-1.5 rounded-lg text-xs font-extrabold ${adminAuditSubTab === 'orders' ? 'bg-dopen text-white shadow-sm' : 'text-slate-600'}">Audit Order</button>
+          <button onclick="adminAuditSubTab='logs'; renderHistoryTab();" class="px-3.5 py-1.5 rounded-lg text-xs font-extrabold ${adminAuditSubTab === 'logs' ? 'bg-dopen text-white shadow-sm' : 'text-slate-600'}">Log Perubahan</button>
         </div>
-        <button onclick="exportOrdersAuditCSV()" class="bg-dopen text-white text-[11px] font-extrabold px-3 py-2 rounded-xl border border-amber-400">Ekspor CSV</button>
+        ${adminAuditSubTab === 'orders'
+          ? `<button onclick="exportOrdersAuditCSV()" class="bg-dopen text-white text-[11px] font-extrabold px-3.5 py-2 rounded-xl border border-amber-400">Ekspor Order (CSV)</button>`
+          : `<button onclick="exportAdminLogsCSV()" class="bg-dopen text-white text-[11px] font-extrabold px-3.5 py-2 rounded-xl border border-amber-400">Ekspor Log (CSV)</button>`}
       </div>
 
       ${adminAuditSubTab === 'orders' ? `
@@ -1287,20 +1383,26 @@ async function renderHistoryTab() {
           `).join('') || '<p class="text-xs text-slate-400 text-center py-6">Belum ada transaksi.</p>'}
         </div>
       ` : `
-        <div class="space-y-2 animate-dopen-card">
-          ${(logs || []).map(l => `
-            <div class="p-3 bg-blue-50/50 border border-blue-200 rounded-2xl text-xs">
-              <div class="flex justify-between items-center mb-0.5">
-                <span class="font-black text-dopen">${l.action_type}</span>
-                <span class="text-[10px] text-slate-400 font-semibold">${new Date(l.created_at).toLocaleString('id-ID')}</span>
-              </div>
-              <div class="font-bold text-slate-800">${l.admin?.full_name || 'Admin'} <span class="text-[10px] text-amber-700">(${l.target_info || '-'})</span></div>
-              <p class="text-[11px] text-slate-600 mt-0.5">${l.details || ''}</p>
+        <div class="bg-white border-2 border-slate-200 rounded-3xl p-4 mb-3 space-y-3 shadow-sm animate-dopen-card">
+          <div class="flex justify-between items-center">
+            <div>
+              <div class="text-xs font-black text-dopen">Log Perubahan & Audit Trail Sistem</div>
+              <div class="text-[10px] text-slate-500">Mencatat seluruh perubahan tarif, RBAC, pengeluaran, sanksi, dan aksi admin</div>
             </div>
-          `).join('') || '<p class="text-xs text-slate-400 text-center py-6">Belum ada catatan aktivitas admin.</p>'}
+            <span id="adminLogsCountBadge" class="px-2.5 py-1 rounded-xl bg-blue-50 text-dopen font-black text-[10px]">${cachedAdminLogs.length} Log</span>
+          </div>
+          <input type="text" value="${adminLogSearchQuery}" oninput="adminLogSearchQuery=this.value; renderFilteredAdminLogsList();" placeholder="Cari nama admin, aksi, kode order, atau keterangan perubahan..." class="dopen-input" />
+          <div class="flex flex-wrap gap-1.5">
+            ${logCategories.map(c => `
+              <button onclick="adminLogCategoryFilter='${c.id}'; renderHistoryTab();" class="px-3 py-1.5 rounded-xl text-[11px] font-extrabold border transition ${adminLogCategoryFilter === c.id ? 'bg-dopen text-white border-amber-400 shadow-sm' : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'}">${c.label}</button>
+            `).join('')}
+          </div>
         </div>
+        <div id="adminLogsListContainer" class="space-y-2 animate-dopen-card"></div>
       `}
     `;
+
+    if (adminAuditSubTab === 'logs') renderFilteredAdminLogsList();
     return;
   }
 

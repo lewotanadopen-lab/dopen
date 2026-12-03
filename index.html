@@ -44,19 +44,12 @@ body { font-family: 'Montserrat', sans-serif; }
 }
 .logo-digitek { animation: digiFloat 3.6s ease-in-out infinite; }
 
-/* Animasi Transisi Kartu Halus */
 @keyframes dopenSlideUp {
   from { opacity: 0; transform: translateY(14px) scale(0.98); }
   to { opacity: 1; transform: translateY(0) scale(1); }
 }
 .animate-dopen-card { animation: dopenSlideUp 0.28s cubic-bezier(0.16, 1, 0.3, 1) forwards; }
 
-@keyframes dopenShimmer {
-  0% { background-position: -200% 0; }
-  100% { background-position: 200% 0; }
-}
-
-/* Top Neon Progress Bar & Dual-Ring Spinner */
 @keyframes dopenTopBarSlide {
   0% { transform: translateX(-100%); }
   100% { transform: translateX(300%); }
@@ -94,7 +87,6 @@ body { font-family: 'Montserrat', sans-serif; }
   animation: dopenSpinDual 0.75s linear infinite;
 }
 
-/* Animasi Radar Pencarian Driver di Peta */
 @keyframes dopenRadarPulse {
   0% { transform: scale(0.8); opacity: 0.9; }
   100% { transform: scale(2.8); opacity: 0; }
@@ -149,7 +141,6 @@ body { font-family: 'Montserrat', sans-serif; }
   transform: translateY(-2px);
 }
 
-/* Floating Navigation Dock Biru Soft Transparan 90% */
 .floating-nav-dock {
   background: rgba(219, 234, 254, 0.10) !important;
   backdrop-filter: blur(12px);
@@ -165,7 +156,6 @@ body { font-family: 'Montserrat', sans-serif; }
   transform: translateY(-3px);
 }
 
-/* Peta Full Layar 100vh + Kartu Input Transparan */
 #map { height: 100vh; width: 100%; z-index: 1; }
 .map-overlay-sheet {
   position: fixed;
@@ -218,7 +208,7 @@ body { font-family: 'Montserrat', sans-serif; }
 <body class="bg-slate-100 text-slate-800 pb-28 lg:pb-0">
 <div id="dopenGlobalLoader" class="hidden dopen-top-loader"></div>
 
-<!-- Sumber Logo Dopen (Selalu dimuat browser untuk kanvas Login & Sidebar) -->
+<!-- Sumber Logo Dopen untuk Halaman Login -->
 <img id="rawLogoSource" src="logo-dopen.png?v=2" alt="Logo Dopen" crossorigin="anonymous" onload="if(typeof renderTransparentDigitekLogo==='function') renderTransparentDigitekLogo();" class="fixed -left-[9999px] -top-[9999px] opacity-0 pointer-events-none" />
 
 <!-- HALAMAN LOGIN -->
@@ -268,21 +258,24 @@ body { font-family: 'Montserrat', sans-serif; }
   <div class="lg:flex lg:h-screen lg:overflow-hidden">
     <aside id="desktopSidebar" class="hidden lg:flex lg:flex-col lg:w-64 bg-dopen text-white p-4 justify-between shrink-0 border-r-2 border-amber-400 transition-all">
       <div>
-        <div class="flex items-center justify-between px-1 mb-6">
-          <div class="flex items-center gap-2">
-            <canvas id="sidebarLogoCanvas" class="h-11 w-auto max-w-[165px] object-contain logo-digitek"></canvas>
-          </div>
-          <button onclick="toggleDesktopSidebar()" title="Sembunyikan Menu" class="w-8 h-8 rounded-lg bg-white/15 hover:bg-white/25 text-white font-bold text-sm shrink-0">✕</button>
+        <div class="relative flex items-center justify-center px-1 mb-6 min-h-[48px]">
+          <img src="logo-depan-chrome.png" alt="Logo Dopen Chrome" class="h-11 w-auto max-w-[160px] object-contain mx-auto drop-shadow-[0_4px_12px_rgba(255,255,255,0.28)]" />
+          <button onclick="toggleDesktopSidebar()" title="Sembunyikan Menu" class="absolute right-0 w-8 h-8 rounded-lg bg-white/15 hover:bg-white/25 text-white font-bold text-sm shrink-0">✕</button>
         </div>
         <div id="desktopNavItems" class="space-y-2"></div>
       </div>
       <div class="text-[11px] text-amber-200/90 px-2 pt-3 border-t border-blue-400/40 font-semibold">Dopen • v2.8 Modular UI</div>
     </aside>
 
-    <!-- Tombol Melayang Munculkan Sidebar (Hanya tampil saat sidebar disembunyikan) -->
+    <!-- Tombol Melayang Munculkan Sidebar -->
     <button id="btnShowDesktopSidebar" onclick="toggleDesktopSidebar()" class="hidden fixed top-4 left-4 z-50 px-3.5 py-2.5 rounded-2xl bg-[#0B3E8C] hover:bg-blue-700 text-white border-2 border-amber-400 shadow-xl items-center gap-2 text-xs font-black transition active:scale-95">
       <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
       <span>Menu</span>
+    </button>
+
+    <!-- Tombol Melayang Munculkan Panel Radar (Saat Mode Full Peta Aktif) -->
+    <button id="btnShowRadarPanel" onclick="toggleAdminRadarPanel(false)" class="hidden fixed top-4 right-4 z-[55] px-4 py-2.5 rounded-2xl bg-[#0B3E8C] hover:bg-blue-700 text-white border-2 border-amber-400 shadow-xl items-center gap-2 text-xs font-black transition active:scale-95">
+      <span>☰ Tampilkan Panel Radar</span>
     </button>
 
     <!-- Panel Utama -->
@@ -334,6 +327,6 @@ body { font-family: 'Montserrat', sans-serif; }
 <script src="app-merchant.js?v=1"></script>
 <script src="app-admin-partners.js?v=1"></script>
 <script src="app-admin-finance.js?v=1"></script>
-<script src="app-admin.js?v=1"></script>
+<script src="app-admin.js?v=2"></script>
 </body>
 </html>

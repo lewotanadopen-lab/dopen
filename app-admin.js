@@ -1,4 +1,4 @@
-// app-admin.js - Inti Dashboard Admin (Analitik Murni, SOS, Chat, Peta Radar Full-Screen, Audit/Log, Pengaturan Terpusat & Profile)
+// app-admin.js - Inti Dashboard Admin (Analitik Eksekutif Pusat & Kota, Grafik 7 Hari, SOS, Chat, Peta Radar Full-Screen, Audit/Log, Pengaturan & Profile)
 let adminOrderPeriod = 'monthly';
 let adminAuditSubTab = 'orders';
 let selectedChatZoneId = null;
@@ -187,7 +187,6 @@ async function renderAdminRadarMapTab() {
   const isSuper = isSuperAdmin();
   const myZoneId = st.profile?.assigned_zone_id;
 
-  // Rampingkan panel radar agar peta langsung luas
   if (panel && isDesktopViewport()) {
     panel.classList.remove('hidden', 'lg:flex-1', 'lg:w-auto', 'lg:w-[460px]');
     panel.classList.add('lg:w-[380px]', 'lg:shrink-0');
@@ -587,7 +586,7 @@ async function renderAdminHome() {
       return;
     }
 
-    // ---------------- TAMPILAN DATA EKSEKUTIF SUPER ADMIN ----------------
+    // ---------------- TAMPILAN DATA EKSEKUTIF SUPER ADMIN (PUSAT) ----------------
     const activeCitiesCount = allZones.filter(z => z.is_active).length;
     const totalDrivers = allProfiles.filter(p => p.role === 'driver').length;
     const totalCustomers = allProfiles.filter(p => p.role === 'customer').length;
@@ -609,6 +608,34 @@ async function renderAdminHome() {
     const totalPlatformRevenue = completedAll.reduce((s, o) => s + (Number(o.platform_fee) || 0), 0);
     const totalGrossOmzet = completedAll.reduce((s, o) => s + (Number(o.gross_fare) || 0), 0);
     const totalReceivedHq = allRemit.filter(r => r.status === 'received_hq').reduce((s, r) => s + (Number(r.amount) || 0), 0);
+
+    // Grafik Tren Order Global 7 Hari Terakhir
+    const globalLast7Days = [];
+    for (let i = 6; i >= 0; i--) {
+      const d = new Date();
+      d.setDate(d.getDate() - i);
+      const key = d.toISOString().slice(0, 10);
+      const dayLabel = d.toLocaleDateString('id-ID', { weekday: 'short' });
+      const cnt = allOrders.filter(o => (o.created_at || '').startsWith(key)).length;
+      globalLast7Days.push({ key, dayLabel, count: cnt });
+    }
+    const maxGlobal7Day = Math.max(1, ...globalLast7Days.map(x => x.count));
+
+    // Infografis Proporsi Layanan Nasional
+    const globalSvcMap = {};
+    allOrders.forEach(o => {
+      const k = o.service_type || 'ojek_motor';
+      globalSvcMap[k] = (globalSvcMap[k] || 0) + 1;
+    });
+    const globalSvcBreakdown = Object.entries(globalSvcMap)
+      .map(([key, count]) => ({
+        key,
+        label: SERVICE_LABEL_MAP[key] || key,
+        count,
+        pct: allOrders.length ? Math.round((count / allOrders.length) * 100) : 0
+      }))
+      .sort((a, b) => b.count - a.count)
+      .slice(0, 5);
 
     const cityStats = allZones.map(z => {
       const zOrders = allOrders.filter(o => o.zone_id === z.id);
@@ -685,14 +712,15 @@ async function renderAdminHome() {
       ` : ''}
 
       <div class="grid grid-cols-1 xl:grid-cols-2 gap-4 mb-4 animate-dopen-card">
-        <div class="bg-gradient-to-br from-[#051E4A] via-[#0B3E8C] to-[#1264D8] text-white rounded-3xl p-5 border-2 border-amber-400 shadow-xl flex flex-col justify-between">
-          <div class="flex justify-between items-start">
+        <div class="bg-gradient-to-br from-[#04183B] via-[#0B3E8C] to-[#1264D8] text-white rounded-3xl p-5 border-2 border-amber-400 shadow-xl flex flex-col justify-between">
+          <div class="flex justify-between items-start gap-2">
             <div>
-              <div class="text-[10px] font-extrabold text-amber-300 uppercase tracking-widest">Total Pendapatan Platform</div>
-              <div class="text-3xl font-black mt-1 tracking-tight">${moneyFmt(totalPlatformRevenue)}</div>
-              <div class="text-[11px] text-blue-200 mt-1">Omzet Bruto: <strong class="text-white">${moneyFmt(totalGrossOmzet)}</strong> • Kas 1 Pintu Diterima: <strong class="text-amber-200">${moneyFmt(totalReceivedHq)}</strong></div>
+              <span class="px-2.5 py-0.5 rounded-full bg-amber-400 text-slate-900 text-[9px] font-black uppercase">EXECUTIVE HQ • PUSAT</span>
+              <div class="text-[10px] font-extrabold text-blue-200 uppercase tracking-widest mt-2">Total Pendapatan Platform</div>
+              <div class="text-3xl font-black mt-0.5 tracking-tight">${moneyFmt(totalPlatformRevenue)}</div>
+              <div class="text-[11px] text-blue-200 mt-1">Omzet Bruto: <strong class="text-white">${moneyFmt(totalGrossOmzet)}</strong> • Kas 1 Pintu: <strong class="text-amber-200">${moneyFmt(totalReceivedHq)}</strong></div>
             </div>
-            <span class="px-3 py-1 rounded-xl bg-white/15 border border-amber-300/60 text-[11px] font-black text-amber-200">${allOnline.length} Online</span>
+            <span class="px-3 py-1 rounded-xl bg-white/15 border border-amber-300/60 text-[11px] font-black text-amber-200 shrink-0">${allOnline.length} Online</span>
           </div>
 
           <div class="grid grid-cols-3 gap-2.5 mt-4 pt-3.5 border-t border-white/15 text-center">
@@ -728,6 +756,54 @@ async function renderAdminHome() {
         </div>
       </div>
 
+      <!-- GRAFIK TREN ORDER GLOBAL 7 HARI & INFOGRAFIS LAYANAN NASIONAL -->
+      <div class="grid grid-cols-1 xl:grid-cols-2 gap-4 mb-4 animate-dopen-card">
+        <div class="bg-white border-2 border-slate-200 rounded-3xl p-4 shadow-sm">
+          <div class="flex justify-between items-center mb-3">
+            <div>
+              <div class="text-xs font-black text-slate-800">Grafik Tren Order Global (7 Hari Terakhir)</div>
+              <div class="text-[10px] text-slate-500">Gabungan seluruh wilayah operasional Dopen</div>
+            </div>
+            <span class="px-2 py-0.5 rounded-lg bg-blue-50 text-dopen font-black text-[10px]">7 HARI</span>
+          </div>
+          <div class="flex items-end justify-between gap-2 h-36 pt-4 px-1 border-b border-slate-100">
+            ${globalLast7Days.map(d => {
+              const heightPct = Math.max(10, Math.round((d.count / maxGlobal7Day) * 100));
+              return `
+                <div class="flex-1 flex flex-col items-center justify-end h-full gap-1">
+                  <span class="text-[10px] font-black text-dopen">${d.count}</span>
+                  <div class="w-full max-w-[34px] rounded-t-xl bg-gradient-to-t from-[#1264D8] to-[#38BDF8] border border-amber-300/70 transition-all" style="height:${heightPct}%"></div>
+                  <span class="text-[10px] font-bold text-slate-500 pb-1">${d.dayLabel}</span>
+                </div>
+              `;
+            }).join('')}
+          </div>
+        </div>
+
+        <div class="bg-white border-2 border-slate-200 rounded-3xl p-4 shadow-sm flex flex-col justify-between">
+          <div class="flex justify-between items-center mb-3">
+            <div>
+              <div class="text-xs font-black text-slate-800">Infografis Proporsi Layanan Nasional</div>
+              <div class="text-[10px] text-slate-500">Distribusi minat layanan pelanggan di seluruh kota</div>
+            </div>
+            <span class="px-2 py-0.5 rounded-lg bg-amber-50 text-amber-800 font-black text-[10px]">${allOrders.length} TOTAL</span>
+          </div>
+          <div class="space-y-2.5">
+            ${globalSvcBreakdown.map(sv => `
+              <div>
+                <div class="flex justify-between text-[11px] font-bold mb-1">
+                  <span class="text-slate-700">${sv.label}</span>
+                  <span class="text-dopen font-black">${sv.count} order (${sv.pct}%)</span>
+                </div>
+                <div class="w-full h-2.5 bg-slate-100 rounded-full overflow-hidden">
+                  <div class="h-full bg-gradient-to-r from-[#1264D8] to-[#F59E0B] rounded-full" style="width:${Math.max(8, sv.pct)}%"></div>
+                </div>
+              </div>
+            `).join('') || '<p class="text-xs text-slate-400 text-center py-6">Belum ada transaksi tercatat untuk grafik layanan.</p>'}
+          </div>
+        </div>
+      </div>
+
       <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mb-4 animate-dopen-card">
         <div class="bg-blue-50/80 border-2 border-amber-300 rounded-2xl p-4">
           <div class="text-[10px] font-extrabold text-amber-700 uppercase">Kota Transaksi Tertinggi</div>
@@ -742,7 +818,7 @@ async function renderAdminHome() {
       </div>
 
       <div class="grid grid-cols-1 xl:grid-cols-2 gap-4 animate-dopen-card">
-        <div class="bg-white border-2 border-slate-200 rounded-2xl p-4 shadow-sm">
+        <div class="bg-white border-2 border-slate-200 rounded-3xl p-4 shadow-sm">
           <div class="text-xs font-black text-slate-800 mb-3">Pendapatan & Keseimbangan per Kota</div>
           <div class="space-y-3">
             ${cityStats.map(c => {
@@ -766,7 +842,7 @@ async function renderAdminHome() {
           </div>
         </div>
 
-        <div class="bg-white border-2 border-slate-200 rounded-2xl p-4 shadow-sm">
+        <div class="bg-white border-2 border-slate-200 rounded-3xl p-4 shadow-sm">
           <div class="flex justify-between items-center mb-3">
             <span class="text-xs font-black text-slate-800">Performa & Status Shift Admin Kota</span>
             <button onclick="switchTab('settings')" class="text-[11px] font-extrabold text-dopen underline">+ Kelola RBAC</button>

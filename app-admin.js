@@ -853,16 +853,81 @@ async function freezeCityAdminKillSwitch(adminId, adminName) {
   renderAdminHome();
 }
 
-// Pastikan panel otomatis kembali normal saat berpindah dari Peta Radar ke tab lain
+// Sinkronisasi tombol menu Admin agar 'Pengaturan' dan 'Peta Radar' tidak pernah tertukar
+function syncAdminNavButtons() {
+  if (typeof isAnyAdmin !== 'function' || !isAnyAdmin()) return;
+  const navBtns = document.querySelectorAll('aside button, nav button, [id*="sidebar" i] button, [id*="nav" i] button');
+  navBtns.forEach(btn => {
+    if (btn.closest('#rolePanel')) return;
+    const txt = (btn.innerText || btn.textContent || '').trim().toLowerCase();
+    const oc = btn.getAttribute('onclick') || '';
+    if (txt.includes('pengaturan') && !oc.includes("'settings'") && !oc.includes('"settings"')) {
+      btn.setAttribute('onclick', "switchTab('settings')");
+    } else if (txt.includes('peta radar') && !oc.includes("'radar_map'") && !oc.includes('"radar_map"')) {
+      btn.setAttribute('onclick', "switchTab('radar_map')");
+    }
+  });
+}
+
+function highlightAdminNavState(targetTab) {
+  const containers = document.querySelectorAll('aside, nav, [id*="sidebar" i], [id*="nav" i]');
+  containers.forEach(container => {
+    if (container.closest('#rolePanel')) return;
+    const btns = Array.from(container.querySelectorAll('button[onclick*="switchTab"]'));
+    if (!btns.length) return;
+    const targetBtn = btns.find(b => (b.getAttribute('onclick') || '').includes(`'${targetTab}'`) || (b.getAttribute('onclick') || '').includes(`"${targetTab}"`));
+    if (!targetBtn) return;
+
+    btns.forEach(b => {
+      const isTarget = b === targetBtn;
+      if (isTarget) {
+        b.classList.add('bg-dopen', 'text-white', 'border-amber-400', 'shadow');
+        b.classList.remove('text-slate-600', 'text-slate-700', 'bg-transparent');
+      } else {
+        b.classList.remove('bg-dopen', 'text-white', 'border-amber-400', 'shadow');
+        if (!b.className.includes('text-red')) b.classList.add('text-slate-600');
+      }
+    });
+  });
+
+  // Tutup drawer sidebar mobile jika sedang terbuka
+  const mobileBackdrop = document.getElementById('mobileSidebarBackdrop') || document.getElementById('sidebarOverlay');
+  if (mobileBackdrop && !mobileBackdrop.classList.contains('hidden')) {
+    mobileBackdrop.click();
+  }
+}
+
+// Kunci routing tab Admin secara pasti (mencegah Pengaturan tertukar ke Peta Radar)
 if (typeof switchTab === 'function' && !window._dopenRadarSwitchPatched) {
   window._dopenRadarSwitchPatched = true;
   const origSwitchTab = switchTab;
   window.switchTab = function(tabId) {
+    syncAdminNavButtons();
+
+    if (typeof isAnyAdmin === 'function' && isAnyAdmin()) {
+      if (tabId === 'settings') {
+        toggleAdminRadarPanel(false, true);
+        toggleCustomerMapPicker(false);
+        highlightAdminNavState('settings');
+        if (window.DOPEN_STATE) window.DOPEN_STATE.activeTab = 'settings';
+        if (typeof renderAdminSettingsTab === 'function') return renderAdminSettingsTab();
+      }
+      if (tabId === 'radar_map') {
+        highlightAdminNavState('radar_map');
+        if (window.DOPEN_STATE) window.DOPEN_STATE.activeTab = 'radar_map';
+        if (typeof renderAdminRadarMapTab === 'function') return renderAdminRadarMapTab();
+      }
+    }
+
     if (tabId !== 'radar_map') {
       toggleAdminRadarPanel(false, true);
     }
     return origSwitchTab(tabId);
   };
 }
+
+// Pantau render sidebar agar tombol otomatis sinkron setelah login
+const _adminNavObserver = new MutationObserver(() => syncAdminNavButtons());
+_adminNavObserver.observe(document.body, { childList: true, subtree: true });
 
 checkSession();

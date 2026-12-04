@@ -242,10 +242,6 @@ function isAnyAdmin() {
   return isSuperAdmin() || isCityAdmin();
 }
 
-function isAnyAdmin() {
-return isSuperAdmin() || isCityAdmin();
-}
-
 function isPitstopHead() {
 return window.DOPEN_STATE?.profile?.role === 'pitstop_head';
 }
@@ -873,9 +869,6 @@ function getDistanceKmBetween(lat1, lon1, lat2, lon2) {
 }
 
 function autoDetectActiveZone(lat, lng) {
-  const st = window.DOPEN_STATE;
-  if (!st.allZones || st.allZones.length === 0) return;
-  function autoDetectActiveZone(lat, lng) {
 const st = window.DOPEN_STATE;
 if (!st.allZones || st.allZones.length === 0) return;
 if ((isCityAdmin() || isPitstopHead()) && st.profile?.assigned_zone_id) {

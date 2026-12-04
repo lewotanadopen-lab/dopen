@@ -384,27 +384,27 @@ async function renderAdminHome() {
           </div>
 
           <div class="grid grid-cols-2 lg:grid-cols-4 gap-2.5 pt-3.5 border-t border-white/15">
-            <div class="bg-white/10 backdrop-blur-sm rounded-2xl p-3">
-              <div class="text-[10px] text-blue-200 font-semibold">Order Hari Ini</div>
-              <div class="text-xl font-black mt-0.5">${todayOrders.length}</div>
-              <div class="text-[10px] text-amber-200">Menunggu: ${waitingOrders.length}</div>
-            </div>
-            <div class="bg-white/10 backdrop-blur-sm rounded-2xl p-3">
-              <div class="text-[10px] text-blue-200 font-semibold">Omzet Bruto Kota</div>
-              <div class="text-lg font-black mt-0.5 truncate">${moneyFmt(cityOmzet)}</div>
-              <div class="text-[10px] text-emerald-300">${completedCity.length} order selesai</div>
-            </div>
-            <div class="bg-white/10 backdrop-blur-sm rounded-2xl p-3">
-              <div class="text-[10px] text-blue-200 font-semibold">Kontribusi Komisi</div>
-              <div class="text-lg font-black text-amber-300 mt-0.5 truncate">${moneyFmt(cityCommission)}</div>
-              <div class="text-[10px] text-blue-200">Tarif ${myZone?.commission_pct ?? 15}%</div>
-            </div>
-            <div class="bg-white/10 backdrop-blur-sm rounded-2xl p-3">
-              <div class="text-[10px] text-blue-200 font-semibold">Rasio Penyelesaian</div>
-              <div class="text-xl font-black text-emerald-300 mt-0.5">${successRate}%</div>
-              <div class="text-[10px] ${cancelRate > 20 ? 'text-amber-300' : 'text-blue-200'}">Batal: ${cancelRate}%</div>
-            </div>
-          </div>
+<div class="bg-white/10 backdrop-blur-sm rounded-2xl p-3">
+<div class="text-[10px] text-blue-200 font-semibold">Order Hari Ini</div>
+<div class="text-xl font-black mt-0.5">${todayOrders.length}</div>
+<div class="text-[10px] text-amber-200">Menunggu: ${waitingOrders.length}</div>
+</div>
+<div class="bg-white/10 backdrop-blur-sm rounded-2xl p-3">
+<div class="text-[10px] text-blue-200 font-semibold">Order Selesai</div>
+<div class="text-xl font-black text-emerald-300 mt-0.5">${completedCity.length}</div>
+<div class="text-[10px] text-blue-200">Dari ${cityOrders.length} total order</div>
+</div>
+<div class="bg-white/10 backdrop-blur-sm rounded-2xl p-3">
+<div class="text-[10px] text-blue-200 font-semibold">Rasio Penyelesaian</div>
+<div class="text-xl font-black text-emerald-300 mt-0.5">${successRate}%</div>
+<div class="text-[10px] ${cancelRate > 20 ? 'text-amber-300' : 'text-blue-200'}">Batal: ${cancelRate}%</div>
+</div>
+<div class="bg-white/10 backdrop-blur-sm rounded-2xl p-3">
+<div class="text-[10px] text-blue-200 font-semibold">SOS & Klaim Aktif</div>
+<div class="text-xl font-black text-amber-300 mt-0.5">${sosAndViolationsCity.length + pendingClaimsCity.length}</div>
+<div class="text-[10px] text-blue-200">SOS: ${sosAndViolationsCity.length} • Klaim: ${pendingClaimsCity.length}</div>
+</div>
+</div>
         </div>
 
         <div class="bg-white border-2 ${sosAndViolationsCity.length > 0 ? 'border-red-400' : 'border-emerald-300'} rounded-3xl p-4 mb-4 shadow-sm animate-dopen-card">

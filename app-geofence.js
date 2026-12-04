@@ -1,13 +1,15 @@
-// app-geofence.js - Polygon Geofencing (Ray-Casting), Grup Daratan (Anti-Seberang Laut) & Editor Peta Satelit Interaktif
+// app-geofence.js - Polygon Geofencing (Ray-Casting), Grup Daratan & Editor Peta Satelit Full-Screen dengan Titik Draggable
 window.DOPEN_DRAFT_POLYGON = null;
 
 let dopenGeoMapInstance = null;
 let dopenGeoPoints = [];
 let dopenGeoMarkers = [];
+let dopenGeoRefLayers = [];
 let dopenGeoPolygonLayer = null;
 let dopenGeoTileLayer = null;
 let dopenGeoIsSatellite = true;
 let dopenGeoModalConfig = null;
+let dopenGeoResizeHandler = null;
 
 // =========================================================================
 // 1. ALGORITMA RAY-CASTING: CEK APAKAH KOORDINAT DI DALAM POLIGON
@@ -57,7 +59,6 @@ function findZoneForCoords(lat, lng, zonesList) {
   const zones = Array.isArray(zonesList) ? zonesList : (window.DOPEN_STATE?.allZones || []);
   if (!zones.length) return null;
 
-  // 1) Cek semua wilayah yang sudah memakai Poligon (100% patuh garis pantai/batas)
   for (const z of zones) {
     if (Array.isArray(z.polygon_coords) && z.polygon_coords.length >= 3) {
       if (isPointInPolygon(lat, lng, z.polygon_coords)) {
@@ -66,7 +67,6 @@ function findZoneForCoords(lat, lng, zonesList) {
     }
   }
 
-  // 2) Fallback ke radius HANYA untuk wilayah yang belum digambar poligonnya
   let nearestZone = null;
   let minDistance = Infinity;
   zones.forEach((z) => {
@@ -92,12 +92,10 @@ function validateDropoffCoordsForZone(dropoffLat, dropoffLng, pickupZone, zonesL
   const zones = Array.isArray(zonesList) ? zonesList : (window.DOPEN_STATE?.allZones || []);
   const hasPoly = Array.isArray(pickupZone.polygon_coords) && pickupZone.polygon_coords.length >= 3;
 
-  // 1) Masih di dalam poligon wilayah jemput -> Pasti boleh
   if (hasPoly && isPointInPolygon(dropoffLat, dropoffLng, pickupZone.polygon_coords)) {
     return { allowed: true, targetZone: pickupZone };
   }
 
-  // 2) Masuk ke wilayah aktif lain -> Boleh jika 1 Grup Daratan yang sama
   const targetZone = findZoneForCoords(dropoffLat, dropoffLng, zones);
   if (targetZone) {
     if (targetZone.id === pickupZone.id) return { allowed: true, targetZone };
@@ -112,7 +110,6 @@ function validateDropoffCoordsForZone(dropoffLat, dropoffLng, pickupZone, zonesL
     };
   }
 
-  // 3) Di luar semua poligon aktif -> Jika wilayah jemput pakai poligon ketat, tolak
   if (hasPoly) {
     return {
       allowed: false,
@@ -123,7 +120,7 @@ function validateDropoffCoordsForZone(dropoffLat, dropoffLng, pickupZone, zonesL
 }
 
 // =========================================================================
-// 2. MODAL EDITOR PETA POLIGON & PICKER KOORDINAT (LEAFLET + SATELIT)
+// 2. MODAL EDITOR PETA POLIGON & PICKER KOORDINAT FULL-SCREEN (100% LAYAR)
 // =========================================================================
 function ensureDopenGeoModalDom() {
   let el = document.getElementById('dopenGeoModal');
@@ -131,39 +128,42 @@ function ensureDopenGeoModalDom() {
 
   el = document.createElement('div');
   el.id = 'dopenGeoModal';
-  el.className = 'hidden fixed inset-0 z-[95] bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4';
+  el.className = 'hidden fixed inset-0 z-[95] w-screen h-screen bg-slate-950 flex flex-col overflow-hidden';
   el.innerHTML = `
-    <div class="bg-white border-2 border-amber-400 rounded-3xl w-full max-w-4xl max-h-[94vh] flex flex-col overflow-hidden shadow-2xl animate-dopen-card">
-      <div class="bg-gradient-to-r from-[#051E4A] to-[#1264D8] text-white px-4 py-3 flex flex-wrap justify-between items-center gap-2">
-        <div>
-          <div id="geoModalBadge" class="text-[9px] font-black uppercase tracking-widest text-amber-300">EDITOR PETA GEOFENCING</div>
-          <h3 id="geoModalTitle" class="text-sm sm:text-base font-black">Gambar Batas Wilayah</h3>
-        </div>
-        <button type="button" onclick="closeDopenGeoModal()" class="px-3 py-1.5 rounded-xl bg-white/15 hover:bg-red-500 text-white font-black text-xs">✕ Tutup</button>
+    <!-- TOOLBAR ATAS RINGKAS (1 BARIS) -->
+    <div class="bg-gradient-to-r from-[#04183B] via-[#0B3E8C] to-[#1264D8] text-white px-3 sm:px-4 py-2.5 border-b-2 border-amber-400 flex flex-wrap items-center justify-between gap-2 shrink-0 shadow-lg z-20">
+      <div class="flex items-center gap-2.5 min-w-0">
+        <span id="geoModalBadge" class="hidden sm:inline-block px-2 py-0.5 rounded-md bg-amber-400 text-slate-900 text-[9px] font-black uppercase tracking-wider shrink-0">GEOFENCE</span>
+        <h3 id="geoModalTitle" class="text-xs sm:text-sm font-black truncate">Gambar Batas Wilayah</h3>
       </div>
 
-      <div class="p-3 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center gap-2 text-xs">
-        <div class="flex flex-1 min-w-[200px] gap-1.5">
-          <input id="geoSearchInput" type="text" onkeydown="if(event.key==='Enter') searchPlaceInGeoModal()" placeholder="Cari kota / pulau / jalan (cth: Waiwerang, Larantuka, Oesao)..." class="dopen-input flex-1" />
-          <button type="button" onclick="searchPlaceInGeoModal()" class="px-3 py-2 rounded-xl bg-dopen text-white font-black shrink-0 border border-amber-400">Cari</button>
+      <div class="flex flex-wrap items-center gap-1.5 flex-1 justify-end">
+        <div class="flex items-center gap-1 flex-1 max-w-xs min-w-[160px]">
+          <input id="geoSearchInput" type="text" onkeydown="if(event.key==='Enter') searchPlaceInGeoModal()" placeholder="Cari Waiwerang, Kupang, Oesao..." class="w-full px-3 py-1.5 rounded-xl bg-slate-950/60 border border-white/25 text-white placeholder-blue-200/70 text-xs font-semibold focus:outline-none focus:border-amber-400" />
+          <button type="button" onclick="searchPlaceInGeoModal()" class="px-3 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-900 font-black text-xs shrink-0">Cari</button>
         </div>
-        <div class="flex flex-wrap items-center gap-1.5">
-          <button type="button" id="btnToggleGeoTile" onclick="toggleGeoMapLayer()" class="px-3 py-2 rounded-xl bg-slate-900 text-amber-300 font-extrabold">🛰️ Mode Satelit</button>
-          <button type="button" id="btnGeoUndo" onclick="undoGeoPolygonPoint()" class="px-3 py-2 rounded-xl bg-amber-100 text-amber-900 font-extrabold">↶ Undo</button>
-          <button type="button" id="btnGeoClear" onclick="clearGeoPolygonPoints()" class="px-3 py-2 rounded-xl bg-red-100 text-red-700 font-extrabold">Hapus Titik</button>
-        </div>
-      </div>
 
-      <div class="relative flex-1 min-h-[340px] sm:min-h-[430px] bg-slate-200">
-        <div id="dopenGeoMapCanvas" class="w-full h-[360px] sm:h-[450px]"></div>
+        <button type="button" id="btnToggleGeoTile" onclick="toggleGeoMapLayer()" class="px-2.5 py-1.5 rounded-xl bg-white/15 hover:bg-white/25 border border-white/25 text-white font-extrabold text-xs shrink-0">🗺️ Peta Jalan</button>
+        <button type="button" id="btnGeoUndo" onclick="undoGeoPolygonPoint()" class="px-2.5 py-1.5 rounded-xl bg-amber-400/20 hover:bg-amber-400/35 border border-amber-300/60 text-amber-200 font-extrabold text-xs shrink-0">↶ Undo</button>
+        <button type="button" id="btnGeoClear" onclick="clearGeoPolygonPoints()" class="px-2.5 py-1.5 rounded-xl bg-red-500/25 hover:bg-red-500/45 border border-red-300/50 text-red-100 font-extrabold text-xs shrink-0">Hapus</button>
+        <button type="button" onclick="closeDopenGeoModal()" class="px-2.5 py-1.5 rounded-xl bg-slate-900/70 hover:bg-red-600 border border-white/25 text-white font-black text-xs shrink-0">✕</button>
       </div>
+    </div>
 
-      <div class="p-3.5 bg-white border-t border-slate-200 flex flex-wrap justify-between items-center gap-2 text-xs">
-        <div id="geoModalStatus" class="text-slate-600 font-bold">Klik pada peta untuk meletakkan titik sudut batas wilayah.</div>
-        <div class="flex items-center gap-2">
-          <button type="button" onclick="closeDopenGeoModal()" class="px-4 py-2.5 rounded-xl bg-slate-200 text-slate-700 font-bold">Batal</button>
-          <button type="button" id="btnSaveGeoModal" onclick="confirmDopenGeoModal()" class="px-5 py-2.5 rounded-xl bg-dopen hover:bg-blue-700 text-white font-black border-2 border-amber-400 shadow">✓ Simpan Batas Peta</button>
-        </div>
+    <!-- AREA PETA FULL-SCREEN (MENGISI 100% RUANG TENGAH) -->
+    <div class="relative flex-1 w-full min-h-0 bg-slate-900">
+      <div id="dopenGeoMapCanvas" class="absolute inset-0 w-full h-full"></div>
+      <div id="geoMapHintPill" class="absolute top-3 left-1/2 -translate-x-1/2 z-[450] pointer-events-none px-3.5 py-1.5 rounded-full bg-slate-950/80 backdrop-blur-md border border-amber-400/70 text-[11px] font-bold text-amber-200 shadow-lg text-center max-w-[92vw] truncate">
+        Klik peta untuk tambah titik sudut • Geser (drag) titik kuning/hijau untuk merapikan garis pantai
+      </div>
+    </div>
+
+    <!-- TOOLBAR BAWAH (STATUS + TOMBOL SIMPAN) -->
+    <div class="bg-slate-950 text-white px-3 sm:px-5 py-2.5 border-t-2 border-amber-400 flex flex-wrap justify-between items-center gap-2 text-xs shrink-0 z-20">
+      <div id="geoModalStatus" class="text-blue-100 font-bold">Klik pada peta untuk meletakkan titik sudut batas wilayah.</div>
+      <div class="flex items-center gap-2">
+        <button type="button" onclick="closeDopenGeoModal()" class="px-4 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-slate-200 font-bold">Batal</button>
+        <button type="button" id="btnSaveGeoModal" onclick="confirmDopenGeoModal()" class="px-5 py-2 rounded-xl bg-gradient-to-r from-[#1264D8] to-[#2563EB] hover:brightness-110 text-white font-black border-2 border-amber-400 shadow-lg">✓ Simpan Poligon Wilayah</button>
       </div>
     </div>
   `;
@@ -196,6 +196,48 @@ function toggleGeoMapLayer() {
   applyGeoTileLayer();
 }
 
+function renderNeighborReferencePolygons() {
+  if (!dopenGeoMapInstance) return;
+  dopenGeoRefLayers.forEach((l) => dopenGeoMapInstance.removeLayer(l));
+  dopenGeoRefLayers = [];
+
+  const allZones = window.DOPEN_STATE?.allZones || [];
+  const editingId = dopenGeoModalConfig?.zoneId || null;
+
+  allZones.forEach((z) => {
+    if (z.id === editingId) return;
+    if (Array.isArray(z.polygon_coords) && z.polygon_coords.length >= 3) {
+      const refPoly = L.polygon(z.polygon_coords, {
+        color: '#38BDF8',
+        weight: 2,
+        dashArray: '6, 6',
+        fillColor: '#38BDF8',
+        fillOpacity: 0.10,
+        interactive: false
+      }).addTo(dopenGeoMapInstance);
+      refPoly.bindTooltip(`Wilayah Aktif: ${z.zone_name}`, { sticky: true });
+      dopenGeoRefLayers.push(refPoly);
+    }
+  });
+}
+
+function updateGeoStatusText() {
+  const statusEl = document.getElementById('geoModalStatus');
+  if (!statusEl) return;
+  const isPointMode = dopenGeoModalConfig?.mode === 'point';
+
+  if (isPointMode) {
+    statusEl.innerHTML = dopenGeoPoints.length
+      ? `Titik dipilih: <strong class="text-amber-300">${dopenGeoPoints[0][0].toFixed(6)}, ${dopenGeoPoints[0][1].toFixed(6)}</strong>`
+      : 'Klik 1 titik pada peta untuk memilih koordinat.';
+  } else if (dopenGeoPoints.length < 3) {
+    statusEl.innerHTML = `Titik sudut: <strong class="text-amber-300">${dopenGeoPoints.length}</strong> (klik minimal <strong>3 titik</strong> mengelilingi wilayah layanan).`;
+  } else {
+    const m = computePolygonMetrics(dopenGeoPoints);
+    statusEl.innerHTML = `<span class="text-emerald-400">✓ Poligon siap (${dopenGeoPoints.length} titik)</span> • Pusat: <span class="text-amber-200">${m.centerLat}, ${m.centerLng}</span> • Est. Jangkauan ~${m.radiusKm} km`;
+  }
+}
+
 function redrawGeoMapShapes() {
   if (!dopenGeoMapInstance) return;
   dopenGeoMarkers.forEach((m) => dopenGeoMapInstance.removeLayer(m));
@@ -207,40 +249,48 @@ function redrawGeoMapShapes() {
 
   const isPointMode = dopenGeoModalConfig?.mode === 'point';
 
-  dopenGeoPoints.forEach((pt, idx) => {
-    const marker = L.circleMarker([pt[0], pt[1]], {
-      radius: isPointMode ? 9 : 6,
-      color: '#FFFFFF',
-      weight: 2,
-      fillColor: idx === 0 ? '#10B981' : '#F59E0B',
-      fillOpacity: 1
-    }).addTo(dopenGeoMapInstance);
-    marker.bindTooltip(isPointMode ? 'Titik Dipilih' : `Titik #${idx + 1}`, { direction: 'top' });
-    dopenGeoMarkers.push(marker);
-  });
-
   if (!isPointMode && dopenGeoPoints.length >= 2) {
     dopenGeoPolygonLayer = L.polygon(dopenGeoPoints, {
-      color: '#F59E0B',
+      color: '#FBBF24',
       weight: 3,
       fillColor: '#1264D8',
       fillOpacity: 0.28
     }).addTo(dopenGeoMapInstance);
   }
 
-  const statusEl = document.getElementById('geoModalStatus');
-  if (statusEl) {
-    if (isPointMode) {
-      statusEl.innerHTML = dopenGeoPoints.length
-        ? `Titik dipilih: <strong class="text-dopen">${dopenGeoPoints[0][0].toFixed(6)}, ${dopenGeoPoints[0][1].toFixed(6)}</strong>`
-        : 'Klik 1 titik pada peta untuk memilih lokasi.';
-    } else if (dopenGeoPoints.length < 3) {
-      statusEl.innerHTML = `Titik sudut: <strong class="text-amber-700">${dopenGeoPoints.length}</strong> (klik minimal <strong>3 titik</strong> mengelilingi area layanan).`;
-    } else {
-      const m = computePolygonMetrics(dopenGeoPoints);
-      statusEl.innerHTML = `<span class="text-emerald-700">✓ Poligon siap (${dopenGeoPoints.length} titik)</span> • Pusat: ${m.centerLat}, ${m.centerLng} • Est. Jangkauan ~${m.radiusKm} km`;
-    }
-  }
+  dopenGeoPoints.forEach((pt, idx) => {
+    const bgColor = isPointMode ? '#F59E0B' : (idx === 0 ? '#10B981' : '#FBBF24');
+    const size = isPointMode ? 18 : 14;
+    const handleIcon = L.divIcon({
+      className: '',
+      html: `<div style="width:${size}px;height:${size}px;border-radius:9999px;background:${bgColor};border:2.5px solid #FFFFFF;box-shadow:0 2px 8px rgba(0,0,0,0.65);cursor:grab;"></div>`,
+      iconSize: [size, size],
+      iconAnchor: [size / 2, size / 2]
+    });
+
+    const marker = L.marker([pt[0], pt[1]], {
+      icon: handleIcon,
+      draggable: true
+    }).addTo(dopenGeoMapInstance);
+
+    marker.bindTooltip(isPointMode ? 'Geser titik lokasi' : `Titik #${idx + 1} (geser untuk ubah)`, { direction: 'top', offset: [0, -8] });
+
+    marker.on('drag', (ev) => {
+      const ll = ev.target.getLatLng();
+      dopenGeoPoints[idx] = [Number(ll.lat.toFixed(6)), Number(ll.lng.toFixed(6))];
+      if (dopenGeoPolygonLayer) {
+        dopenGeoPolygonLayer.setLatLngs(dopenGeoPoints);
+      }
+    });
+
+    marker.on('dragend', () => {
+      updateGeoStatusText();
+    });
+
+    dopenGeoMarkers.push(marker);
+  });
+
+  updateGeoStatusText();
 }
 
 function undoGeoPolygonPoint() {
@@ -274,12 +324,18 @@ async function searchPlaceInGeoModal() {
 function closeDopenGeoModal() {
   const el = document.getElementById('dopenGeoModal');
   if (el) el.classList.add('hidden');
+  document.body.style.overflow = '';
+  if (dopenGeoResizeHandler) {
+    window.removeEventListener('resize', dopenGeoResizeHandler);
+    dopenGeoResizeHandler = null;
+  }
   if (dopenGeoMapInstance) {
     dopenGeoMapInstance.remove();
     dopenGeoMapInstance = null;
   }
   dopenGeoTileLayer = null;
   dopenGeoMarkers = [];
+  dopenGeoRefLayers = [];
   dopenGeoPolygonLayer = null;
 }
 
@@ -291,11 +347,18 @@ function openDopenPolygonModal(config) {
   dopenGeoModalConfig = config || {};
   const isPointMode = config.mode === 'point';
 
-  document.getElementById('geoModalBadge').innerText = isPointMode ? 'PEMILIH TITIK KOORDINAT GPS' : 'EDITOR POLIGON BATAS WILAYAH (GEOFENCING)';
+  document.getElementById('geoModalBadge').innerText = isPointMode ? 'PICKER GPS' : 'POLIGON FULL-SCREEN';
   document.getElementById('geoModalTitle').innerText = config.title || (isPointMode ? 'Pilih Titik di Peta' : 'Gambar Poligon Batas Wilayah');
   document.getElementById('btnGeoUndo').classList.toggle('hidden', isPointMode);
   document.getElementById('btnSaveGeoModal').innerText = isPointMode ? '✓ Gunakan Titik Ini' : '✓ Simpan Poligon Wilayah';
   document.getElementById('geoSearchInput').value = config.defaultSearch || '';
+
+  const hintEl = document.getElementById('geoMapHintPill');
+  if (hintEl) {
+    hintEl.innerText = isPointMode
+      ? 'Klik 1 titik di peta (atau geser pin emas) untuk menentukan koordinat persis'
+      : 'Klik peta untuk tambah titik sudut • Geser (drag) titik kuning/hijau untuk merapikan lekuk batas';
+  }
 
   dopenGeoPoints = Array.isArray(config.initialPolygon)
     ? config.initialPolygon.map((p) => [Number(p[0]), Number(p[1])])
@@ -304,18 +367,20 @@ function openDopenPolygonModal(config) {
       : []);
 
   modal.classList.remove('hidden');
+  document.body.style.overflow = 'hidden';
 
   if (dopenGeoMapInstance) {
     dopenGeoMapInstance.remove();
     dopenGeoMapInstance = null;
   }
 
-  const startLat = Number(config.centerLat) || (dopenGeoPoints[0]?.[0]) || -8.3872; // Default area Waiwerang / NTT
+  const startLat = Number(config.centerLat) || (dopenGeoPoints[0]?.[0]) || -8.3872;
   const startLng = Number(config.centerLng) || (dopenGeoPoints[0]?.[1]) || 123.1686;
-  const startZoom = Number(config.zoom) || (isPointMode ? 15 : 12);
+  const startZoom = Number(config.zoom) || (isPointMode ? 15 : 13);
 
   dopenGeoMapInstance = L.map('dopenGeoMapCanvas', { zoomControl: true }).setView([startLat, startLng], startZoom);
   applyGeoTileLayer();
+  renderNeighborReferencePolygons();
 
   dopenGeoMapInstance.on('click', (e) => {
     const pt = [Number(e.latlng.lat.toFixed(6)), Number(e.latlng.lng.toFixed(6))];
@@ -329,13 +394,21 @@ function openDopenPolygonModal(config) {
 
   redrawGeoMapShapes();
 
+  dopenGeoResizeHandler = () => {
+    if (dopenGeoMapInstance) dopenGeoMapInstance.invalidateSize(true);
+  };
+  window.addEventListener('resize', dopenGeoResizeHandler);
+
   setTimeout(() => {
     if (!dopenGeoMapInstance) return;
     dopenGeoMapInstance.invalidateSize(true);
     if (!isPointMode && dopenGeoPolygonLayer) {
-      dopenGeoMapInstance.fitBounds(dopenGeoPolygonLayer.getBounds(), { padding: [28, 28] });
+      dopenGeoMapInstance.fitBounds(dopenGeoPolygonLayer.getBounds(), { padding: [50, 50] });
     }
-  }, 180);
+  }, 150);
+  setTimeout(() => {
+    if (dopenGeoMapInstance) dopenGeoMapInstance.invalidateSize(true);
+  }, 400);
 }
 
 async function confirmDopenGeoModal() {
@@ -353,7 +426,6 @@ async function confirmDopenGeoModal() {
     return;
   }
 
-  // Mode Poligon
   if (dopenGeoPoints.length > 0 && dopenGeoPoints.length < 3) {
     return showDopenToast('Poligon minimal membutuhkan 3 titik sudut! (Atau hapus semua titik untuk kembali ke mode radius)', 'error');
   }
@@ -413,7 +485,7 @@ async function openExistingZonePolygonEditor(zoneId) {
     mode: 'edit_zone',
     zoneId: z.id,
     zoneName: z.zone_name,
-    title: `Gambar Batas Poligon • ${z.zone_name}`,
+    title: `Poligon Batas Wilayah • ${z.zone_name}`,
     defaultSearch: z.zone_name,
     centerLat: Number(z.center_lat) || -10.1772,
     centerLng: Number(z.center_lng) || 123.6070,

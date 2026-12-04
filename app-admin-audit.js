@@ -94,17 +94,26 @@ function exportAdminLogsCSV() {
 
 async function exportOrdersAuditCSV() {
   const st = window.DOPEN_STATE;
+  const isSuper = isSuperAdmin();
   let query = window.sb.from('orders').select('*').order('created_at', { ascending: false });
   if (isCityAdmin() && st.profile?.assigned_zone_id) query = query.eq('zone_id', st.profile.assigned_zone_id);
   const { data: orders } = await query;
   if (!orders || orders.length === 0) return showDopenToast('Belum ada data transaksi.', 'error');
 
-  const headers = ['Kode_Order', 'Tanggal', 'Layanan', 'Asal', 'Singgah', 'Tujuan', 'Jarak_KM', 'Total_Bayar', 'Komisi_Dopen', 'Status', 'Alasan_Batal', 'Kompensasi_Driver'];
-  const rows = orders.map(o => [
+  const headers = isSuper
+    ? ['Kode_Order', 'Tanggal', 'Layanan', 'Asal', 'Singgah', 'Tujuan', 'Jarak_KM', 'Total_Bayar', 'Komisi_Dopen', 'Status', 'Alasan_Batal', 'Kompensasi_Driver']
+    : ['Kode_Order', 'Tanggal', 'Layanan', 'Asal', 'Singgah', 'Tujuan', 'Jarak_KM', 'Total_Bayar', 'Status', 'Alasan_Batal'];
+
+  const rows = orders.map(o => isSuper ? [
     o.order_code, new Date(o.created_at).toLocaleString('id-ID').replace(/,/g, ''), o.service_type,
     `"${(o.pickup_address || '').replace(/"/g, '')}"`, `"${(o.stops_info || '-').replace(/"/g, '')}"`, `"${(o.dropoff_address || '').replace(/"/g, '')}"`,
     o.distance_km, o.final_fare, o.platform_fee, o.status,
     `"${(o.cancel_reason || '-').replace(/"/g, '')}"`, o.cancel_compensation || 0
+  ] : [
+    o.order_code, new Date(o.created_at).toLocaleString('id-ID').replace(/,/g, ''), o.service_type,
+    `"${(o.pickup_address || '').replace(/"/g, '')}"`, `"${(o.stops_info || '-').replace(/"/g, '')}"`, `"${(o.dropoff_address || '').replace(/"/g, '')}"`,
+    o.distance_km, o.final_fare, o.status,
+    `"${(o.cancel_reason || '-').replace(/"/g, '')}"`
   ]);
   const csvContent = 'data:text/csv;charset=utf-8,' + [headers.join(','), ...rows.map(e => e.join(','))].join('\n');
   const link = document.createElement('a');

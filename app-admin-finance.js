@@ -1,4 +1,4 @@
-// app-admin-finance.js - Modul Kas, Pencairan BI-FAST Otomatis, Klaim Insiden Anti-Fraud, Approval & Dopen Pitstop (Servis Ringan + Cicilan)
+// app-admin-finance.js - Modul Kas, Pencairan BI-FAST (Driver & UMKM), Klaim Insiden Anti-Fraud (Motor/Mobil/UMKM), Approval & Dopen Pitstop
 let adminWalletSubTab = 'cash'; // 'cash' | 'pitstop'
 
 function escFinAttr(val) {
@@ -121,7 +121,6 @@ async function renderWalletOrPromoTab() {
         </div>
       ` : ''}
 
-      <!-- TARIK SALDO OTOMATIS BERBASIS REKENING TERVERIFIKASI -->
       <div class="bg-white border-2 ${bankVerified ? 'border-slate-200' : 'border-amber-400'} rounded-2xl p-3.5 mb-4 space-y-2.5 text-xs shadow-sm">
         <div class="flex justify-between items-center">
           <div class="font-black text-sm text-slate-800">Tarik Saldo ke Rekening Bank</div>
@@ -189,7 +188,7 @@ async function renderWalletOrPromoTab() {
       { data: zones },
       { data: pendingReqs },
       { data: approvals },
-      { data: shops },
+      { data: allShops },
       { data: incidentOrders },
       { data: monthApprovedClaims },
       { data: suspendedUsers },
@@ -197,11 +196,11 @@ async function renderWalletOrPromoTab() {
       { data: driverVehicles }
     ] = await Promise.all([
       window.sb.from('service_zones').select('*'),
-      window.sb.from('withdrawals').select('*, driver:profiles!driver_id(full_name, wallet_balance, assigned_zone_id, bank_name, bank_account_number, bank_account_holder, bank_verification_status)').eq('status', 'pending').order('created_at', { ascending: false }),
+      window.sb.from('withdrawals').select('*, driver:profiles!driver_id(full_name, role, wallet_balance, assigned_zone_id, bank_name, bank_account_number, bank_account_holder, bank_verification_status)').eq('status', 'pending').order('created_at', { ascending: false }),
       window.sb.from('approval_requests').select('*, requester:profiles!requester_id(full_name), zone:service_zones!zone_id(zone_name)').order('created_at', { ascending: false }).limit(30),
-      window.sb.from('merchants').select('id, shop_name, zone_id, is_featured_ad').eq('is_open', true),
+      window.sb.from('merchants').select('id, owner_id, shop_name, zone_id, is_open, is_featured_ad'),
       window.sb.from('orders').select('*').eq('incident_status', 'pending_review').order('created_at', { ascending: false }),
-      window.sb.from('orders').select('driver_id').eq('incident_status', 'approved').gte('created_at', startOfMonthIso),
+      window.sb.from('orders').select('driver_id, merchant_id').eq('incident_status', 'approved').gte('created_at', startOfMonthIso),
       window.sb.from('profiles').select('id, full_name, phone, role, suspension_reason, pending_penalty_amount').eq('is_suspended', true),
       window.sb.from('hq_cash_remittances').select('*, zone:service_zones!zone_id(zone_name), submitter:profiles!submitted_by(full_name)').order('created_at', { ascending: false }).limit(30),
       window.sb.from('profiles').select('id, vehicle_type, full_name').eq('role', 'driver')
@@ -209,13 +208,14 @@ async function renderWalletOrPromoTab() {
 
     const zoneObjMap = Object.fromEntries((zones || []).map(z => [z.id, z]));
     const drvMap = Object.fromEntries((driverVehicles || []).map(d => [d.id, d]));
+    const shopMap = Object.fromEntries((allShops || []).map(s => [s.id, s]));
     const activeZoneObj = zoneObjMap[myZoneId] || st.activeZone || {};
     const hqAccountLabel = activeZoneObj.hq_bank_account || 'Rekening Resmi Dopen (1 Pintu Pusat)';
 
-    // Hitung jumlah klaim disetujui bulan ini per driver (Rem Anti-Fraud)
     const monthlyClaimCountMap = {};
     (monthApprovedClaims || []).forEach(c => {
       if (c.driver_id) monthlyClaimCountMap[c.driver_id] = (monthlyClaimCountMap[c.driver_id] || 0) + 1;
+      if (c.merchant_id) monthlyClaimCountMap[`m_${c.merchant_id}`] = (monthlyClaimCountMap[`m_${c.merchant_id}`] || 0) + 1;
     });
 
     const filteredClaims = (!isSuper && myZoneId)
@@ -227,7 +227,8 @@ async function renderWalletOrPromoTab() {
       : (pendingReqs || []);
 
     const pendingApprovals = (approvals || []).filter(a => a.status === 'pending');
-    const myCityShops = isSuper ? (shops || []) : (shops || []).filter(s => s.zone_id === myZoneId);
+    const openShops = (allShops || []).filter(s => s.is_open);
+    const myCityShops = isSuper ? openShops : openShops.filter(s => s.zone_id === myZoneId);
     const myRemittances = (!isSuper && myZoneId)
       ? (remittances || []).filter(r => r.zone_id === myZoneId)
       : (remittances || []);
@@ -288,12 +289,13 @@ async function renderWalletOrPromoTab() {
         </div>
       `}
 
-      <!-- ANTREAN VERIFIKASI SALDO (TOP-UP & TARIK SALDO DENGAN RINCIAN BI-FAST) -->
+      <!-- ANTREAN VERIFIKASI SALDO & PENARIKAN DANA (DRIVER & UMKM) -->
       <div class="mb-5 animate-dopen-card">
         <h3 class="font-black text-sm text-dopen mb-2">Antrean Verifikasi Saldo & Penarikan Dana (${filteredReqs.length})</h3>
         <div class="grid grid-cols-1 xl:grid-cols-2 gap-2.5">
           ${filteredReqs.map(r => {
             const isTopup = r.request_type === 'topup';
+            const isMerchWd = r.driver?.role === 'merchant';
             const dZone = zoneObjMap[r.driver?.assigned_zone_id] || activeZoneObj;
             const bankName = r.bank_name || r.driver?.bank_name || '';
             const bankNum = r.bank_account_number || r.driver?.bank_account_number || '';
@@ -307,7 +309,7 @@ async function renderWalletOrPromoTab() {
               <div class="p-3.5 bg-blue-50/90 border-2 border-amber-400 rounded-2xl text-xs space-y-2 shadow-sm">
                 <div class="flex justify-between items-start gap-2">
                   <div>
-                    <span class="px-2 py-0.5 rounded text-[9px] font-black uppercase ${isTopup ? 'bg-dopen text-white' : 'bg-slate-900 text-amber-300'}">${isTopup ? 'SETOR DEPOSIT' : 'TARIK SALDO'}</span>
+                    <span class="px-2 py-0.5 rounded text-[9px] font-black uppercase ${isTopup ? 'bg-dopen text-white' : (isMerchWd ? 'bg-amber-500 text-slate-900' : 'bg-slate-900 text-amber-300')}">${isTopup ? 'SETOR DEPOSIT' : (isMerchWd ? 'TARIK SALDO UMKM' : 'TARIK SALDO DRIVER')}</span>
                     <div class="font-black text-sm text-slate-900 mt-1">${r.driver?.full_name || 'Mitra'}</div>
                   </div>
                   <div class="text-right">
@@ -342,45 +344,54 @@ async function renderWalletOrPromoTab() {
         </div>
       </div>
 
-      <!-- VALIDASI KLAIM INSIDEN DRIVER (MOTOR VS MOBIL + REM ANTI-FRAUD KUOTA BULANAN) -->
+      <!-- VALIDASI KLAIM INSIDEN MITRA (DRIVER MOTOR / MOBIL / UMKM + REM ANTI-FRAUD) -->
       <div class="mb-5 animate-dopen-card">
-        <h3 class="font-black text-sm text-dopen mb-2">Validasi Klaim Insiden Driver (${filteredClaims.length})</h3>
+        <h3 class="font-black text-sm text-dopen mb-2">Validasi Klaim Insiden Driver & UMKM (${filteredClaims.length})</h3>
         <div class="grid grid-cols-1 md:grid-cols-2 gap-2.5">
           ${filteredClaims.map(c => {
             const z = zoneObjMap[c.zone_id] || st.activeZone || {};
+            const isMerchClaim = c.incident_type === 'merchant_cancel_claim';
+            const shopInfo = c.merchant_id ? shopMap[c.merchant_id] : null;
             const drvInfo = drvMap[c.driver_id] || {};
-            const isCar = drvInfo.vehicle_type === 'mobil' || c.service_type === 'mobil';
+            const isCar = !isMerchClaim && (drvInfo.vehicle_type === 'mobil' || c.service_type === 'mobil');
             const isFict = c.incident_type === 'fictitious_order';
-            const usedClaims = monthlyClaimCountMap[c.driver_id] || 0;
+            const usedClaims = isMerchClaim ? (monthlyClaimCountMap[`m_${c.merchant_id}`] || 0) : (monthlyClaimCountMap[c.driver_id] || 0);
             const maxClaims = Number(z.max_claims_per_month ?? 2);
             const overQuota = usedClaims >= maxClaims;
 
-            const capAmount = isCar
-              ? (isFict ? Number(z.car_cancel_max_comp ?? 15000) : Number(z.car_tire_max_aid ?? 25000))
-              : (isFict ? Number(z.fictitious_order_max_comp ?? 50000) : Number(z.tire_repair_max_aid ?? 15000));
-            const suggestedComp = isFict
-              ? Math.min(capAmount, Number(c.food_subtotal || c.gross_fare || capAmount))
-              : capAmount;
+            let capAmount = 15000;
+            let suggestedComp = 15000;
+            if (isMerchClaim) {
+              capAmount = Number(z.merchant_cancel_max_comp ?? 60000);
+              const pct = Number(z.merchant_cancel_comp_pct ?? 65);
+              suggestedComp = Math.min(capAmount, Math.round((Number(c.food_subtotal || c.final_fare || 0) * pct) / 100));
+            } else if (isCar) {
+              capAmount = isFict ? Number(z.car_cancel_max_comp ?? 15000) : Number(z.car_tire_max_aid ?? 25000);
+              suggestedComp = isFict ? Math.min(capAmount, Number(c.gross_fare || capAmount)) : capAmount;
+            } else {
+              capAmount = isFict ? Number(z.fictitious_order_max_comp ?? 50000) : Number(z.tire_repair_max_aid ?? 15000);
+              suggestedComp = isFict ? Math.min(capAmount, Number(c.food_subtotal || c.gross_fare || capAmount)) : capAmount;
+            }
 
             return `
               <div class="p-3.5 bg-white border-2 ${overQuota ? 'border-red-400' : 'border-amber-400'} rounded-2xl text-xs space-y-2 shadow-sm">
                 <div class="flex justify-between items-start gap-2">
                   <div>
                     <div class="flex flex-wrap items-center gap-1">
-                      <span class="px-2 py-0.5 rounded bg-slate-900 text-amber-300 text-[9px] font-black uppercase">${isFict ? 'ORDER FIKTIF' : 'BAN BOCOR / RUSAK'}</span>
-                      <span class="px-2 py-0.5 rounded bg-blue-100 text-dopen text-[9px] font-black uppercase">${isCar ? 'DOPEN CAR' : 'MOTOR'}</span>
+                      <span class="px-2 py-0.5 rounded text-[9px] font-black uppercase ${isMerchClaim ? 'bg-amber-500 text-slate-900' : 'bg-slate-900 text-amber-300'}">${isMerchClaim ? 'KLAIM MODAL UMKM' : (isFict ? 'ORDER FIKTIF' : 'BAN BOCOR / DARURAT')}</span>
+                      ${!isMerchClaim ? `<span class="px-2 py-0.5 rounded bg-blue-100 text-dopen text-[9px] font-black uppercase">${isCar ? 'DOPEN CAR' : 'MOTOR'}</span>` : ''}
                       <span class="px-2 py-0.5 rounded text-[9px] font-black ${overQuota ? 'bg-red-100 text-red-700' : 'bg-emerald-100 text-emerald-800'}">Klaim Bln Ini: ${usedClaims}/${maxClaims}</span>
                     </div>
-                    <div class="font-extrabold text-sm text-slate-900 mt-1">${c.order_code} • ${drvInfo.full_name || 'Driver'}</div>
+                    <div class="font-extrabold text-sm text-slate-900 mt-1">${c.order_code} • ${isMerchClaim ? (shopInfo?.shop_name || 'Mitra UMKM') : (drvInfo.full_name || 'Driver')}</div>
                   </div>
                   <span class="text-[10px] font-bold text-slate-500 shrink-0">Plafon: ${moneyFmt(capAmount)}</span>
                 </div>
-                ${overQuota ? `<div class="p-2 bg-red-50 border border-red-200 rounded-xl text-[10px] text-red-700 font-bold">⚠ Peringatan Anti-Fraud: Driver ini sudah mencapai batas kuota ${maxClaims}x klaim bulan ini!</div>` : ''}
+                ${overQuota ? `<div class="p-2 bg-red-50 border border-red-200 rounded-xl text-[10px] text-red-700 font-bold">⚠ Peringatan Anti-Fraud: Mitra ini sudah mencapai batas kuota ${maxClaims}x klaim bulan ini!</div>` : ''}
                 <p class="text-slate-700">${c.incident_note || '-'}</p>
                 ${(c.incident_lat || c.pickup_lat) ? `<a href="https://maps.google.com/?q=${c.incident_lat || c.pickup_lat},${c.incident_lng || c.pickup_lng}" target="_blank" class="inline-block text-[10px] font-extrabold text-dopen underline">Lihat Koordinat GPS di Peta →</a>` : ''}
                 ${c.incident_photo_url ? `<img src="${c.incident_photo_url}" class="w-full max-h-40 object-cover rounded-xl border border-slate-200" />` : ''}
                 <div>
-                  <label class="text-[10px] text-slate-500 font-bold">Nominal Kompensasi ke Saldo Driver (Maks ${moneyFmt(capAmount)})</label>
+                  <label class="text-[10px] text-slate-500 font-bold">Nominal Kompensasi ke Saldo ${isMerchClaim ? 'UMKM' : 'Driver'} (Maks ${moneyFmt(capAmount)})</label>
                   <input id="claimCompVal-${c.id}" type="number" value="${suggestedComp}" class="dopen-input" />
                 </div>
                 <div class="grid grid-cols-2 gap-2">
@@ -503,7 +514,6 @@ async function renderAdminPitstopSubTab(panel, isSuper, myZoneId) {
     </div>
 
     <div class="grid grid-cols-1 xl:grid-cols-2 gap-4 mb-4 animate-dopen-card">
-      <!-- FORM CATAT SERVIS RINGAN -->
       <div class="bg-blue-50/70 border-2 border-amber-400 rounded-3xl p-4 space-y-2.5 text-xs shadow-sm">
         <div class="font-black text-sm text-dopen">Catat Servis Ringan Mitra (Ongkos Kerja Gratis)</div>
         <div class="p-2.5 bg-white rounded-xl border border-blue-200 text-[10px] text-slate-600 leading-relaxed">
@@ -549,7 +559,6 @@ async function renderAdminPitstopSubTab(panel, isSuper, myZoneId) {
         </button>
       </div>
 
-      <!-- DAFTAR CICILAN AKTIF & RIWAYAT SERVIS -->
       <div class="bg-white border-2 border-slate-200 rounded-3xl p-4 space-y-3 text-xs shadow-sm">
         <div class="font-black text-sm text-slate-800">Daftar Cicilan & Riwayat Servis (${allPit.length})</div>
         <div class="space-y-2.5 max-h-[470px] overflow-y-auto pr-1">
@@ -631,7 +640,6 @@ async function createPitstopService() {
       );
     }
 
-    // Rem 1 Cicilan Aktif
     const { data: existingActive } = await window.sb.from('pitstop_services').select('id, item_summary').eq('driver_id', driverId).eq('status', 'active').limit(1);
     if (existingActive && existingActive.length > 0) {
       return showDopenAlert(
@@ -701,7 +709,7 @@ async function recordPitstopManualPay(pitId, remainingAmt, driverName) {
 }
 
 // =========================================================================
-// 3. AKSI TOP-UP & PENARIKAN SALDO MITRA (OTOMATIS REKENING TERVERIFIKASI + BI-FAST)
+// 3. AKSI TOP-UP & PENARIKAN SALDO MITRA (REKENING TERVERIFIKASI + BI-FAST)
 // =========================================================================
 async function requestDriverTopup() {
   const st = window.DOPEN_STATE;
@@ -791,7 +799,7 @@ async function requestDriverWithdraw() {
 }
 
 // =========================================================================
-// 4. AKSI KAS 1 PINTU, KLAIM INSIDEN, BLOKIR, APPROVAL & VERIFIKASI SALDO
+// 4. AKSI KAS 1 PINTU, KLAIM INSIDEN (DRIVER & UMKM), BLOKIR & APPROVAL
 // =========================================================================
 async function submitHqCashRemittance() {
   const st = window.DOPEN_STATE;
@@ -855,43 +863,57 @@ async function resolveIncidentClaim(orderId, decision) {
     return renderWalletOrPromoTab();
   }
 
-  const [{ data: z }, { data: drv }] = await Promise.all([
+  const isMerchClaim = ord.incident_type === 'merchant_cancel_claim';
+  const [{ data: z }, { data: drv }, { data: shop }] = await Promise.all([
     ord.zone_id ? window.sb.from('service_zones').select('*').eq('id', ord.zone_id).single() : { data: window.DOPEN_STATE.activeZone },
-    ord.driver_id ? window.sb.from('profiles').select('vehicle_type').eq('id', ord.driver_id).single() : { data: null }
+    ord.driver_id ? window.sb.from('profiles').select('vehicle_type').eq('id', ord.driver_id).single() : { data: null },
+    ord.merchant_id ? window.sb.from('merchants').select('owner_id, shop_name').eq('id', ord.merchant_id).single() : { data: null }
   ]);
 
-  const isCar = drv?.vehicle_type === 'mobil' || ord.service_type === 'mobil';
+  const isCar = !isMerchClaim && (drv?.vehicle_type === 'mobil' || ord.service_type === 'mobil');
   const isFict = ord.incident_type === 'fictitious_order';
-  const maxCap = isCar
-    ? (isFict ? Number(z?.car_cancel_max_comp ?? 15000) : Number(z?.car_tire_max_aid ?? 25000))
-    : (isFict ? Number(z?.fictitious_order_max_comp ?? 50000) : Number(z?.tire_repair_max_aid ?? 15000));
+  const maxCap = isMerchClaim
+    ? Number(z?.merchant_cancel_max_comp ?? 60000)
+    : isCar
+      ? (isFict ? Number(z?.car_cancel_max_comp ?? 15000) : Number(z?.car_tire_max_aid ?? 25000))
+      : (isFict ? Number(z?.fictitious_order_max_comp ?? 50000) : Number(z?.tire_repair_max_aid ?? 15000));
 
   const inputAmount = Number(document.getElementById(`claimCompVal-${orderId}`)?.value) || 0;
   const finalAmount = Math.max(0, Math.min(maxCap, inputAmount));
+  const recipientUserId = isMerchClaim ? shop?.owner_id : ord.driver_id;
 
-  if (typeof creditDriverCompensation === 'function') {
+  if (recipientUserId && typeof creditDriverCompensation === 'function') {
     await creditDriverCompensation(
-      ord.driver_id,
+      recipientUserId,
       finalAmount,
       'incident_compensation',
       ord.id,
-      isFict
-        ? `Kompensasi Order Fiktif ${ord.order_code} (${isCar ? 'Dopen Car' : 'Motor'})`
-        : `Bantuan Tambal Ban / Kendala ${ord.order_code} (${isCar ? 'Dopen Car' : 'Motor'})`
+      isMerchClaim
+        ? `Ganti Modal Bahan Order Batal UMKM ${ord.order_code} (Komisi 0%)`
+        : isFict
+          ? `Kompensasi Order Fiktif ${ord.order_code} (${isCar ? 'Dopen Car' : 'Motor'})`
+          : `Bantuan Tambal Ban / Kendala ${ord.order_code} (${isCar ? 'Dopen Car' : 'Motor'})`
     );
   }
 
-  await window.sb.from('orders').update({
+  const ordUpdates = {
     incident_status: 'approved',
     incident_comp_amount: finalAmount,
     status: 'cancelled',
-    cancel_reason: isFict ? 'Order fiktif / pemesan tidak dapat dihubungi (tervalidasi)' : 'Kendala ban bocor / darurat saat antar (terbantu)'
-  }).eq('id', orderId);
+    cancel_reason: isMerchClaim
+      ? 'Order batal/fiktif setelah disiapkan UMKM (ganti modal bahan tervalidasi)'
+      : isFict
+        ? 'Order fiktif / pemesan tidak dapat dihubungi (tervalidasi)'
+        : 'Kendala ban bocor / darurat saat antar (terbantu)'
+  };
+  if (isMerchClaim) ordUpdates.platform_fee = 0;
 
-  if (isFict && ord.customer_id) {
+  await window.sb.from('orders').update(ordUpdates).eq('id', orderId);
+
+  if ((isFict || isMerchClaim) && ord.customer_id) {
     await window.sb.from('profiles').update({
       is_suspended: true,
-      suspension_reason: `Akun ditangguhkan sementara akibat order fiktif (${ord.order_code}). Hubungi Admin Posko untuk klarifikasi & penggantian kerugian.`,
+      suspension_reason: `Akun ditangguhkan sementara akibat order fiktif/batal sepihak (${ord.order_code}). Hubungi Admin Posko untuk klarifikasi & penggantian kerugian.`,
       pending_penalty_amount: finalAmount
     }).eq('id', ord.customer_id);
   }
@@ -899,11 +921,11 @@ async function resolveIncidentClaim(orderId, decision) {
   await logAdminActivity(
     'APPROVE_INCIDENT_CLAIM',
     ord.order_code,
-    `Cairkan ${moneyFmt(finalAmount)} ke saldo driver${isFict ? ' & blokir sementara pemesan' : ''}`,
+    `Cairkan ${moneyFmt(finalAmount)} ke saldo ${isMerchClaim ? 'UMKM' : 'Driver'}${(isFict || isMerchClaim) ? ' & blokir sementara pemesan' : ''}`,
     ord.zone_id
   );
 
-  showDopenToast(`Kompensasi ${moneyFmt(finalAmount)} masuk ke saldo deposit driver!`);
+  showDopenToast(`Kompensasi ${moneyFmt(finalAmount)} masuk ke saldo ${isMerchClaim ? 'Mitra UMKM' : 'Driver'}!`);
   renderWalletOrPromoTab();
 }
 
@@ -1039,7 +1061,6 @@ async function approveWalletRequest(reqId, driverId, amount, fallbackBal, reqTyp
     }
   }
 
-  // Ambil saldo terbaru dari database agar akurat
   const { data: freshDrv } = await window.sb.from('profiles').select('wallet_balance').eq('id', driverId).single();
   const currentBal = Number(freshDrv?.wallet_balance ?? fallbackBal ?? 0);
   const newBal = isTopup ? currentBal + Number(amount) : Math.max(0, currentBal - Number(amount));

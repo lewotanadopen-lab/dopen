@@ -1015,7 +1015,7 @@ function toggleDesktopSidebar() {
 function toggleAuthMode() {
   isRegisterMode = !isRegisterMode;
   document.getElementById('registerFields').classList.toggle('hidden', !isRegisterMode);
-  document.getElementById('authTitle').innerText = isRegisterMode ? 'Daftar Akun Baru' : 'Masuk Akun';
+  document.getElementById('authTitle').innerText = isRegisterMode ? 'Daftar Akun Baru' : 'Lewotana Molo Kame Dore';
   document.getElementById('btnSubmitAuth').innerText = isRegisterMode ? 'Daftar Sekarang' : 'Masuk';
   document.getElementById('toggleText').innerText = isRegisterMode ? 'Sudah punya akun?' : 'Belum punya akun?';
   document.getElementById('toggleBtn').innerText = isRegisterMode ? 'Masuk' : 'Daftar Baru';

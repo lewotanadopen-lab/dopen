@@ -1,8 +1,22 @@
-// app-admin-finance.js - Modul Kas, Pencairan BI-FAST (Driver & UMKM), Klaim Insiden Anti-Fraud (Motor/Mobil/UMKM), Approval & Dopen Pitstop
+// app-admin-finance.js - Modul Kas, Rekap Kas Fisik Wajib Setor (Posko + Pitstop), Pencairan BI-FAST, Klaim Insiden Anti-Fraud, Approval & Dopen Pitstop
 let adminWalletSubTab = 'cash'; // 'cash' | 'pitstop'
 
 function escFinAttr(val) {
   return String(val ?? '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+}
+
+function fillRemittanceFromCalc(amount, noteText) {
+  const amtEl = document.getElementById('remitAmount');
+  const noteEl = document.getElementById('remitNotes');
+  const refEl = document.getElementById('remitRef');
+  if (amtEl) amtEl.value = Math.max(0, Math.round(Number(amount) || 0));
+  if (noteEl) noteEl.value = noteText || 'Setoran kas fisik posko & Dopen Pitstop ke Rekening 1 Pintu';
+  if (refEl && !refEl.value) {
+    const tgl = new Date().toLocaleDateString('id-ID', { day: '2-digit', month: '2-digit', year: 'numeric' });
+    refEl.placeholder = `No. Ref Transfer / Setor (${tgl})`;
+  }
+  amtEl?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  showDopenToast('Nominal wajib setor otomatis diisi ke formulir!');
 }
 
 function updateDriverWithdrawPreview() {
@@ -182,35 +196,124 @@ async function renderWalletOrPromoTab() {
       return await renderAdminPitstopSubTab(panel, isSuper, myZoneId);
     }
 
-    const startOfMonthIso = new Date(new Date().getFullYear(), new Date().getMonth(), 1).toISOString();
+    const nowObj = new Date();
+    const todayStr = nowObj.toISOString().slice(0, 10);
+    const startOfMonthIso = new Date(nowObj.getFullYear(), nowObj.getMonth(), 1).toISOString();
+
+    let pitCashQuery = window.sb
+      .from('pitstop_services')
+      .select('id, zone_id, dp_paid, manual_cash_paid, total_price, status, item_summary, created_at, driver:profiles!driver_id(full_name, plate_number)')
+      .order('created_at', { ascending: false })
+      .limit(500);
+    if (!isSuper && myZoneId) pitCashQuery = pitCashQuery.eq('zone_id', myZoneId);
 
     const [
       { data: zones },
       { data: pendingReqs },
+      { data: approvedTopups },
       { data: approvals },
       { data: allShops },
       { data: incidentOrders },
       { data: monthApprovedClaims },
       { data: suspendedUsers },
       { data: remittances },
-      { data: driverVehicles }
+      { data: driverVehicles },
+      { data: pitCashRows }
     ] = await Promise.all([
-      window.sb.from('service_zones').select('*'),
+      window.sb.from('service_zones').select('*').order('created_at', { ascending: true }),
       window.sb.from('withdrawals').select('*, driver:profiles!driver_id(full_name, role, wallet_balance, assigned_zone_id, bank_name, bank_account_number, bank_account_holder, bank_verification_status)').eq('status', 'pending').order('created_at', { ascending: false }),
+      window.sb.from('withdrawals').select('amount, bank_info, processed_at, created_at, driver:profiles!driver_id(assigned_zone_id)').eq('request_type', 'topup').eq('status', 'approved').limit(1000),
       window.sb.from('approval_requests').select('*, requester:profiles!requester_id(full_name), zone:service_zones!zone_id(zone_name)').order('created_at', { ascending: false }).limit(30),
       window.sb.from('merchants').select('id, owner_id, shop_name, zone_id, is_open, is_featured_ad'),
       window.sb.from('orders').select('*').eq('incident_status', 'pending_review').order('created_at', { ascending: false }),
       window.sb.from('orders').select('driver_id, merchant_id').eq('incident_status', 'approved').gte('created_at', startOfMonthIso),
       window.sb.from('profiles').select('id, full_name, phone, role, suspension_reason, pending_penalty_amount').eq('is_suspended', true),
-      window.sb.from('hq_cash_remittances').select('*, zone:service_zones!zone_id(zone_name), submitter:profiles!submitted_by(full_name)').order('created_at', { ascending: false }).limit(30),
-      window.sb.from('profiles').select('id, vehicle_type, full_name').eq('role', 'driver')
+      window.sb.from('hq_cash_remittances').select('*, zone:service_zones!zone_id(zone_name), submitter:profiles!submitted_by(full_name)').order('created_at', { ascending: false }).limit(500),
+      window.sb.from('profiles').select('id, vehicle_type, full_name').eq('role', 'driver'),
+      pitCashQuery
     ]);
 
-    const zoneObjMap = Object.fromEntries((zones || []).map(z => [z.id, z]));
+    const allZonesList = zones || [];
+    const zoneObjMap = Object.fromEntries(allZonesList.map(z => [z.id, z]));
     const drvMap = Object.fromEntries((driverVehicles || []).map(d => [d.id, d]));
     const shopMap = Object.fromEntries((allShops || []).map(s => [s.id, s]));
-    const activeZoneObj = zoneObjMap[myZoneId] || st.activeZone || {};
+    const activeZoneObj = zoneObjMap[myZoneId] || st.activeZone || allZonesList[0] || {};
     const hqAccountLabel = activeZoneObj.hq_bank_account || 'Rekening Resmi Dopen (1 Pintu Pusat)';
+    const fallbackZoneId = activeZoneObj.id || allZonesList[0]?.id || null;
+
+    // -----------------------------------------------------------------------
+    // HITUNG OTOMATIS KAS FISIK WAJIB SETOR PER WILAYAH (TOP-UP TUNAI + PITSTOP)
+    // -----------------------------------------------------------------------
+    const cashLedgerByZone = {};
+    const ensureLedger = (zId) => {
+      const key = zId || fallbackZoneId || 'global';
+      if (!cashLedgerByZone[key]) {
+        cashLedgerByZone[key] = {
+          zoneId: key,
+          zoneName: zoneObjMap[key]?.zone_name || 'Wilayah Utama',
+          topupCashTotal: 0,
+          topupCashToday: 0,
+          pitstopCashTotal: 0,
+          pitstopCashToday: 0,
+          remittedReceived: 0,
+          remittedPending: 0
+        };
+      }
+      return cashLedgerByZone[key];
+    };
+
+    allZonesList.forEach(z => ensureLedger(z.id));
+
+    // 1) Top-Up Tunai Posko yang sudah disetujui
+    (approvedTopups || []).forEach(t => {
+      const methodStr = (t.bank_info || '').toLowerCase();
+      if (!methodStr.includes('tunai')) return; // Transfer Bank/QRIS langsung ke rekening pusat, bukan kas fisik posko
+      const zKey = t.driver?.assigned_zone_id || fallbackZoneId;
+      const rec = ensureLedger(zKey);
+      const amt = Number(t.amount) || 0;
+      rec.topupCashTotal += amt;
+      if (((t.processed_at || t.created_at || '')).startsWith(todayStr)) {
+        rec.topupCashToday += amt;
+      }
+    });
+
+    // 2) Kas Fisik Dopen Pitstop (Servis Tunai + DP Cicilan + Pelunasan Tunai di Posko; potong per trip TIDAK dihitung)
+    (pitCashRows || []).forEach(ps => {
+      const zKey = ps.zone_id || fallbackZoneId;
+      const rec = ensureLedger(zKey);
+      const cashAmt = (Number(ps.dp_paid) || 0) + (Number(ps.manual_cash_paid) || 0);
+      rec.pitstopCashTotal += cashAmt;
+      if ((ps.created_at || '').startsWith(todayStr)) {
+        rec.pitstopCashToday += cashAmt;
+      }
+    });
+
+    // 3) Setoran Kas 1 Pintu (Diterima Pusat & Menunggu Verifikasi)
+    (remittances || []).forEach(rm => {
+      const zKey = rm.zone_id || fallbackZoneId;
+      const rec = ensureLedger(zKey);
+      const amt = Number(rm.amount) || 0;
+      if (rm.status === 'received_hq') rec.remittedReceived += amt;
+      else if (rm.status === 'pending_hq') rec.remittedPending += amt;
+    });
+
+    const myCashLedger = ensureLedger(myZoneId || fallbackZoneId);
+    const myCashTotalIn = myCashLedger.topupCashTotal + myCashLedger.pitstopCashTotal;
+    const myCashDueNow = Math.max(0, myCashTotalIn - myCashLedger.remittedReceived - myCashLedger.remittedPending);
+    const myCashTodayIn = myCashLedger.topupCashToday + myCashLedger.pitstopCashToday;
+    const autoRemitNote = `Setoran Kas ${myCashLedger.zoneName} • Top-Up Tunai ${moneyFmt(myCashLedger.topupCashTotal)} + Pitstop Tunai/DP ${moneyFmt(myCashLedger.pitstopCashTotal)}`;
+
+    const recentPitCashList = (pitCashRows || [])
+      .filter(ps => ((Number(ps.dp_paid) || 0) + (Number(ps.manual_cash_paid) || 0)) > 0)
+      .slice(0, 5);
+
+    const branchCashRows = Object.values(cashLedgerByZone)
+      .map(b => {
+        const totalIn = b.topupCashTotal + b.pitstopCashTotal;
+        const dueNow = Math.max(0, totalIn - b.remittedReceived - b.remittedPending);
+        return { ...b, totalIn, dueNow };
+      })
+      .filter(b => b.totalIn > 0 || b.remittedReceived > 0 || b.remittedPending > 0 || zoneObjMap[b.zoneId]?.is_active);
 
     const monthlyClaimCountMap = {};
     (monthApprovedClaims || []).forEach(c => {
@@ -229,9 +332,9 @@ async function renderWalletOrPromoTab() {
     const pendingApprovals = (approvals || []).filter(a => a.status === 'pending');
     const openShops = (allShops || []).filter(s => s.is_open);
     const myCityShops = isSuper ? openShops : openShops.filter(s => s.zone_id === myZoneId);
-    const myRemittances = (!isSuper && myZoneId)
+    const myRemittances = ((!isSuper && myZoneId)
       ? (remittances || []).filter(r => r.zone_id === myZoneId)
-      : (remittances || []);
+      : (remittances || [])).slice(0, 30);
 
     panel.innerHTML = `
       ${renderEmbeddedUserStrip()}
@@ -248,6 +351,70 @@ async function renderWalletOrPromoTab() {
       </div>
 
       ${!isSuper ? `
+        <!-- KARTU REKAP KAS FISIK WAJIB SETOR OTOMATIS (ADMIN KOTA: POSKO + PITSTOP) -->
+        <div class="bg-gradient-to-br from-[#04183B] via-[#0B3E8C] to-[#1264D8] text-white border-2 border-amber-400 rounded-3xl p-4 mb-4 shadow-lg space-y-3 text-xs animate-dopen-card">
+          <div class="flex flex-wrap justify-between items-start gap-2">
+            <div>
+              <span class="px-2 py-0.5 rounded-full bg-amber-400 text-slate-900 font-black text-[9px] uppercase">REKAP OTOMATIS • POSKO + PITSTOP</span>
+              <h3 class="text-base font-black mt-1">Kas Fisik Wajib Setor (${myCashLedger.zoneName})</h3>
+              <div class="text-[10px] text-blue-200">Hanya menghitung uang tunai di tangan (Top-Up Tunai + Servis Tunai/DP Pitstop). Potongan cicilan per trip sudah otomatis masuk Pusat.</div>
+            </div>
+            <div class="text-right bg-white/10 border border-amber-300/60 rounded-2xl px-3.5 py-2 shrink-0">
+              <div class="text-[9px] text-amber-200 font-bold uppercase">Wajib Setor Sekarang</div>
+              <div class="text-xl font-black ${myCashDueNow > 0 ? 'text-amber-300' : 'text-emerald-300'}">${moneyFmt(myCashDueNow)}</div>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-2 md:grid-cols-4 gap-2">
+            <div class="bg-white/10 rounded-2xl p-2.5 border border-white/15">
+              <div class="text-[9px] text-blue-200 font-bold">Top-Up Tunai Posko</div>
+              <div class="text-sm font-black text-white mt-0.5">${moneyFmt(myCashLedger.topupCashTotal)}</div>
+              <div class="text-[9px] text-emerald-300">Hari ini: ${moneyFmt(myCashLedger.topupCashToday)}</div>
+            </div>
+            <div class="bg-white/10 rounded-2xl p-2.5 border border-white/15">
+              <div class="text-[9px] text-blue-200 font-bold">🔧 Kas Tunai/DP Pitstop</div>
+              <div class="text-sm font-black text-amber-300 mt-0.5">${moneyFmt(myCashLedger.pitstopCashTotal)}</div>
+              <div class="text-[9px] text-emerald-300">Hari ini: ${moneyFmt(myCashLedger.pitstopCashToday)}</div>
+            </div>
+            <div class="bg-white/10 rounded-2xl p-2.5 border border-white/15">
+              <div class="text-[9px] text-blue-200 font-bold">Sudah Diterima Pusat</div>
+              <div class="text-sm font-black text-emerald-300 mt-0.5">${moneyFmt(myCashLedger.remittedReceived)}</div>
+              <div class="text-[9px] text-blue-200">Kas masuk hari ini: ${moneyFmt(myCashTodayIn)}</div>
+            </div>
+            <div class="bg-white/10 rounded-2xl p-2.5 border border-white/15">
+              <div class="text-[9px] text-blue-200 font-bold">Menunggu Verifikasi Pusat</div>
+              <div class="text-sm font-black text-sky-200 mt-0.5">${moneyFmt(myCashLedger.remittedPending)}</div>
+              <div class="text-[9px] text-blue-200">Total kas masuk: ${moneyFmt(myCashTotalIn)}</div>
+            </div>
+          </div>
+
+          ${recentPitCashList.length > 0 ? `
+            <div class="bg-slate-950/35 border border-white/15 rounded-2xl p-2.5 space-y-1">
+              <div class="flex justify-between items-center text-[10px] font-black text-amber-300">
+                <span>Uang Tunai Masuk Terbaru dari Kepala Bengkel Pitstop:</span>
+                <button type="button" onclick="adminWalletSubTab='pitstop'; renderWalletOrPromoTab();" class="underline text-blue-200 hover:text-white">Lihat Semua →</button>
+              </div>
+              ${recentPitCashList.map(ps => {
+                const cAmt = (Number(ps.dp_paid) || 0) + (Number(ps.manual_cash_paid) || 0);
+                return `<div class="flex justify-between text-[10px] text-blue-100 border-t border-white/10 pt-1">
+                  <span class="truncate pr-2">${ps.driver?.full_name || 'Driver'} (${ps.driver?.plate_number || '-'}) • ${ps.item_summary}</span>
+                  <strong class="text-amber-300 shrink-0">${moneyFmt(cAmt)}</strong>
+                </div>`;
+              }).join('')}
+            </div>
+          ` : ''}
+
+          ${myCashDueNow > 0 ? `
+            <button type="button" onclick="fillRemittanceFromCalc(${myCashDueNow}, '${escFinAttr(autoRemitNote)}')" class="w-full bg-amber-400 hover:bg-amber-300 text-slate-900 font-black py-2.5 rounded-xl shadow transition">
+              ↓ Isi Otomatis Nominal Wajib Setor (${moneyFmt(myCashDueNow)}) ke Formulir
+            </button>
+          ` : `
+            <div class="text-center py-1.5 rounded-xl bg-emerald-500/20 border border-emerald-400/50 text-emerald-200 font-extrabold text-[11px]">
+              ✓ Kas Fisik Posko & Pitstop Sudah Klop / Tidak Ada Tunggakan Setoran
+            </div>
+          `}
+        </div>
+
         <div class="bg-blue-50/80 border-2 border-amber-400 rounded-2xl p-4 mb-5 space-y-2.5 text-xs animate-dopen-card">
           <div class="font-black text-dopen text-sm">Setoran Kas Posko ke Rekening 1 Pintu Perusahaan</div>
           <div class="text-[11px] text-slate-600">Rekening Tujuan Resmi: <strong>${hqAccountLabel}</strong></div>
@@ -255,7 +422,7 @@ async function renderWalletOrPromoTab() {
             <input id="remitAmount" type="number" placeholder="Nominal setoran tunai (Rp)" class="dopen-input" />
             <input id="remitRef" type="text" placeholder="No. Referensi / Tanggal Setor" class="dopen-input" />
           </div>
-          <input id="remitNotes" type="text" placeholder="Catatan setoran posko (cth: Setoran top-up tunai shift pagi/siang)..." class="dopen-input" />
+          <input id="remitNotes" type="text" placeholder="Catatan setoran posko (cth: Setoran top-up tunai & kas bengkel Pitstop)..." class="dopen-input" />
           <label class="block border-2 border-dashed border-amber-400 bg-white rounded-xl p-2 text-center cursor-pointer font-bold text-slate-700">
             ${DOPEN_ICONS.camera} <span id="remitProofLabel">Foto Bukti Transfer / Setoran 1 Pintu</span>
             <input id="remitProofInput" type="file" accept="image/*" onchange="document.getElementById('remitProofLabel').innerText = this.files[0]?.name || 'Bukti dipilih'" class="hidden" />
@@ -263,6 +430,47 @@ async function renderWalletOrPromoTab() {
           <button onclick="submitHqCashRemittance()" class="w-full bg-dopen text-white font-extrabold py-2.5 rounded-xl border border-amber-400 shadow">Kirim Bukti Setoran Kas ke Pusat</button>
         </div>
       ` : `
+        <!-- MONITORING KAS FISIK CABANG (KHUSUS SUPER ADMIN PUSAT) -->
+        <div class="bg-white border-2 border-amber-400 rounded-3xl p-4 mb-5 shadow-sm text-xs space-y-3 animate-dopen-card">
+          <div class="flex justify-between items-center">
+            <div>
+              <span class="px-2 py-0.5 rounded bg-dopen text-white font-black text-[9px] uppercase">AUDIT KAS 1 PINTU</span>
+              <h3 class="font-black text-sm text-slate-900 mt-1">Pantauan Kas Fisik Wajib Setor per Cabang (Top-Up Tunai + Pitstop)</h3>
+            </div>
+            <span class="px-2.5 py-1 rounded-xl bg-amber-100 text-amber-900 font-black text-[10px]">
+              Total Belum Disetor: ${moneyFmt(branchCashRows.reduce((s, b) => s + b.dueNow, 0))}
+            </span>
+          </div>
+          <div class="overflow-x-auto">
+            <table class="w-full text-left text-[11px]">
+              <thead>
+                <tr class="text-slate-400 border-b border-slate-200">
+                  <th class="pb-2 font-extrabold">Wilayah Cabang</th>
+                  <th class="pb-2 font-extrabold text-right">Top-Up Tunai</th>
+                  <th class="pb-2 font-extrabold text-right">Kas Pitstop</th>
+                  <th class="pb-2 font-extrabold text-right">Diterima Pusat</th>
+                  <th class="pb-2 font-extrabold text-right">Menunggu</th>
+                  <th class="pb-2 font-extrabold text-right">Wajib Setor</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-slate-100">
+                ${branchCashRows.map(b => `
+                  <tr class="hover:bg-slate-50">
+                    <td class="py-2 font-black text-slate-900">${b.zoneName}</td>
+                    <td class="py-2 text-right">${moneyFmt(b.topupCashTotal)}</td>
+                    <td class="py-2 text-right font-bold text-indigo-700">${moneyFmt(b.pitstopCashTotal)}</td>
+                    <td class="py-2 text-right text-emerald-700 font-bold">${moneyFmt(b.remittedReceived)}</td>
+                    <td class="py-2 text-right text-amber-700 font-bold">${moneyFmt(b.remittedPending)}</td>
+                    <td class="py-2 text-right">
+                      <span class="px-2 py-0.5 rounded-lg font-black ${b.dueNow > 0 ? 'bg-red-100 text-red-700' : 'bg-emerald-100 text-emerald-800'}">${moneyFmt(b.dueNow)}</span>
+                    </td>
+                  </tr>
+                `).join('') || '<tr><td colspan="6" class="py-4 text-center text-slate-400">Belum ada pergerakan kas fisik cabang.</td></tr>'}
+              </tbody>
+            </table>
+          </div>
+        </div>
+
         <div class="mb-5 animate-dopen-card">
           <h3 class="font-black text-sm text-dopen mb-2">Setoran Kas 1 Pintu dari Cabang / Kota (${myRemittances.filter(r => r.status === 'pending_hq').length} Menunggu)</h3>
           <div class="grid grid-cols-1 md:grid-cols-2 gap-2.5">
@@ -495,7 +703,12 @@ async function renderAdminPitstopSubTab(panel, isSuper, myZoneId) {
 
   const allPit = pitList || [];
   const activePit = allPit.filter(x => x.status === 'active');
+  const todayStr = new Date().toISOString().slice(0, 10);
   const totalPiutang = activePit.reduce((s, x) => s + Math.max(0, (Number(x.total_price) || 0) - (Number(x.paid_amount) || 0)), 0);
+  const totalKasTunaiPit = allPit.reduce((s, x) => s + (Number(x.dp_paid) || 0) + (Number(x.manual_cash_paid) || 0), 0);
+  const todayKasTunaiPit = allPit
+    .filter(x => (x.created_at || '').startsWith(todayStr))
+    .reduce((s, x) => s + (Number(x.dp_paid) || 0) + (Number(x.manual_cash_paid) || 0), 0);
   const eligibleDrivers = (drivers || []).filter(d => isSuper || !myZoneId || !d.assigned_zone_id || d.assigned_zone_id === myZoneId);
 
   panel.innerHTML = `
@@ -505,7 +718,9 @@ async function renderAdminPitstopSubTab(panel, isSuper, myZoneId) {
       <div>
         <div class="text-[10px] font-black uppercase tracking-widest text-amber-300">Program Loyalitas & Perawatan Armada</div>
         <h3 class="text-lg font-black">🔧 Dopen Pitstop (Servis Ringan & Cicilan)</h3>
-        <div class="text-[11px] text-blue-200 mt-0.5">Ongkos kerja Rp 0 (Gratis Anggota) • Cicilan Aktif: <strong class="text-amber-300">${activePit.length}</strong> • Sisa Piutang Suku Cadang: <strong class="text-white">${moneyFmt(totalPiutang)}</strong></div>
+        <div class="text-[11px] text-blue-200 mt-0.5">
+          Kas Tunai/DP Hari Ini: <strong class="text-emerald-300">${moneyFmt(todayKasTunaiPit)}</strong> • Total Kas Tunai: <strong class="text-amber-300">${moneyFmt(totalKasTunaiPit)}</strong> • Cicilan Aktif: <strong>${activePit.length}</strong> (Piutang: <strong class="text-white">${moneyFmt(totalPiutang)}</strong>)
+        </div>
       </div>
       <div class="flex gap-1.5 bg-white/15 p-1 rounded-2xl border border-white/25">
         <button onclick="adminWalletSubTab='cash'; renderWalletOrPromoTab();" class="px-3.5 py-2 rounded-xl text-xs font-black transition text-white hover:bg-white/10">Kas, Pencairan & Klaim</button>
@@ -567,9 +782,11 @@ async function renderAdminPitstopSubTab(panel, isSuper, myZoneId) {
           ${allPit.map(x => {
             const tot = Number(x.total_price) || 0;
             const paid = Number(x.paid_amount) || 0;
+            const cashReceived = (Number(x.dp_paid) || 0) + (Number(x.manual_cash_paid) || 0);
             const rem = Math.max(0, tot - paid);
             const pct = tot > 0 ? Math.min(100, Math.round((paid / tot) * 100)) : 100;
             const isPaidOff = x.status === 'paid_off' || rem === 0;
+            const proofImg = x.validation_photo_url || x.receipt_url;
 
             return `
               <div class="p-3 rounded-2xl border-2 ${isPaidOff ? 'bg-slate-50 border-slate-200' : 'bg-indigo-50/50 border-indigo-300'} space-y-2">
@@ -577,7 +794,7 @@ async function renderAdminPitstopSubTab(panel, isSuper, myZoneId) {
                   <div>
                     <div class="font-black text-slate-900">${x.driver?.full_name || 'Driver'} <span class="text-[10px] text-dopen">(${x.driver?.plate_number || '-'})</span></div>
                     <div class="text-[11px] font-bold text-slate-700 mt-0.5">${x.item_summary}</div>
-                    <div class="text-[10px] text-slate-500">${x.workshop_name || 'Dopen Pitstop'} • ${x.service_date || (x.created_at || '').slice(0, 10)}</div>
+                    <div class="text-[10px] text-slate-500">${x.workshop_name || 'Dopen Pitstop'} • ${x.service_date || (x.created_at || '').slice(0, 10)} • Kas Fisik: <strong class="text-emerald-700">${moneyFmt(cashReceived)}</strong></div>
                   </div>
                   <span class="px-2 py-0.5 rounded-lg text-[9px] font-black uppercase shrink-0 ${isPaidOff ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-900'}">
                     ${isPaidOff ? 'LUNAS ✓' : 'CICILAN AKTIF'}
@@ -599,7 +816,7 @@ async function renderAdminPitstopSubTab(panel, isSuper, myZoneId) {
                     ${!isPaidOff ? `Potong ${moneyFmt(x.deduct_per_trip || 3000)}/trip • Tempo: <strong>${x.due_date || '-'}</strong>` : 'Selesai dilunasi'}
                   </div>
                   <div class="flex items-center gap-1.5">
-                    ${x.receipt_url ? `<button onclick="showDopenAlert('Nota Dopen Pitstop', '<img src=\\'${x.receipt_url}\\' class=\\'w-full rounded-xl border\\' />')" class="px-2 py-1 rounded-lg bg-blue-50 text-dopen font-bold text-[10px]">Nota</button>` : ''}
+                    ${proofImg ? `<button onclick="showDopenAlert('Foto Validasi / Nota Pitstop', '<img src=\\'${proofImg}\\' class=\\'w-full rounded-xl border\\' />')" class="px-2 py-1 rounded-lg bg-blue-50 text-dopen font-bold text-[10px]">Foto/Nota</button>` : ''}
                     ${!isPaidOff ? `<button onclick="recordPitstopManualPay('${x.id}', ${rem}, '${escFinAttr(x.driver?.full_name || 'Driver')}')" class="px-2.5 py-1 rounded-lg bg-emerald-600 text-white font-black text-[10px]">Bayar / Lunasi</button>` : ''}
                   </div>
                 </div>
@@ -610,6 +827,7 @@ async function renderAdminPitstopSubTab(panel, isSuper, myZoneId) {
       </div>
     </div>
   `;
+
   if (isSuper && typeof renderSuperAdminPitstopInventoryBox === 'function') {
     await renderSuperAdminPitstopInventoryBox('superAdminPitstopInvMount');
   }
@@ -674,6 +892,7 @@ async function createPitstopService() {
       item_summary: itemSummary,
       total_price: totalPrice,
       dp_paid: dpPaid,
+      manual_cash_paid: 0,
       paid_amount: dpPaid,
       deduct_per_trip: isPaidOff ? 0 : deductPerTrip,
       due_date: isPaidOff ? null : dueDate.toISOString().slice(0, 10),
@@ -682,7 +901,7 @@ async function createPitstopService() {
     }]);
 
     if (error) return showDopenAlert('Gagal Mencatat Servis', error.message);
-    await logAdminActivity('PITSTOP_SERVICE', drv.full_name, `${itemSummary} • Total ${moneyFmt(totalPrice)} (DP ${moneyFmt(dpPaid)})`);
+    await logAdminActivity('PITSTOP_SERVICE', drv.full_name, `${itemSummary} • Total ${moneyFmt(totalPrice)} (DP/Tunai ${moneyFmt(dpPaid)})`);
     showDopenToast(`Servis Dopen Pitstop untuk ${drv.full_name} berhasil dicatat!`);
     renderWalletOrPromoTab();
   } finally {
@@ -691,25 +910,29 @@ async function createPitstopService() {
 }
 
 async function recordPitstopManualPay(pitId, remainingAmt, driverName) {
-  const valStr = await showDopenPrompt(`Bayar / Lunasi Cicilan (${driverName})`, `Sisa ${moneyFmt(remainingAmt)} — ketik nominal bayar`);
+  const valStr = await showDopenPrompt(`Bayar Tunai / Lunasi Cicilan (${driverName})`, `Sisa ${moneyFmt(remainingAmt)} — ketik nominal bayar tunai di Posko`);
   if (!valStr) return;
-  const payAmt = Number(String(valStr).replace(/[^\d]/g, '')) || 0;
-  if (payAmt <= 0) return showDopenToast('Nominal pembayaran tidak valid.', 'error');
+  const rawPay = Number(String(valStr).replace(/[^\d]/g, '')) || 0;
+  if (rawPay <= 0) return showDopenToast('Nominal pembayaran tidak valid.', 'error');
 
-  const { data: rec } = await window.sb.from('pitstop_services').select('total_price, paid_amount').eq('id', pitId).single();
+  const { data: rec } = await window.sb.from('pitstop_services').select('total_price, paid_amount, manual_cash_paid').eq('id', pitId).single();
   if (!rec) return;
 
-  const nextPaid = Math.min(Number(rec.total_price), (Number(rec.paid_amount) || 0) + payAmt);
+  const actualRem = Math.max(0, (Number(rec.total_price) || 0) - (Number(rec.paid_amount) || 0));
+  const payAmt = Math.min(actualRem, rawPay);
+  const nextPaid = (Number(rec.paid_amount) || 0) + payAmt;
+  const nextManualCash = (Number(rec.manual_cash_paid) || 0) + payAmt;
   const isLunas = nextPaid >= Number(rec.total_price);
 
   const { error } = await window.sb.from('pitstop_services').update({
     paid_amount: nextPaid,
+    manual_cash_paid: nextManualCash,
     status: isLunas ? 'paid_off' : 'active'
   }).eq('id', pitId);
 
   if (error) return showDopenAlert('Gagal', error.message);
-  await logAdminActivity('PITSTOP_PAY_MANUAL', driverName, `Bayar cicilan Pitstop di posko ${moneyFmt(payAmt)}${isLunas ? ' (LUNAS)' : ''}`);
-  showDopenToast(isLunas ? `Cicilan Dopen Pitstop ${driverName} LUNAS!` : `Pembayaran ${moneyFmt(payAmt)} tercatat.`);
+  await logAdminActivity('PITSTOP_PAY_MANUAL', driverName, `Bayar cicilan Pitstop tunai di posko ${moneyFmt(payAmt)}${isLunas ? ' (LUNAS)' : ''}`);
+  showDopenToast(isLunas ? `Cicilan Dopen Pitstop ${driverName} LUNAS! Kas fisik +${moneyFmt(payAmt)} masuk rekap wajib setor.` : `Pembayaran tunai ${moneyFmt(payAmt)} tercatat ke rekap kas posko.`);
   renderWalletOrPromoTab();
 }
 

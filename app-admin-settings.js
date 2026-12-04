@@ -167,10 +167,11 @@ async function renderAdminSettingsTab() {
         <div class="flex gap-1.5 bg-white/15 p-1 rounded-2xl border border-white/25">
           <button onclick="adminSettingsSubTab='pricing'; renderAdminSettingsTab();" class="px-3.5 py-2 rounded-xl text-xs font-black transition ${adminSettingsSubTab === 'pricing' ? 'bg-amber-400 text-slate-900 shadow' : 'text-white hover:bg-white/10'}">Tarif, Kit & Kebijakan Pusat</button>
           <button onclick="adminSettingsSubTab='ops'; renderAdminSettingsTab();" class="px-3.5 py-2 rounded-xl text-xs font-black transition ${adminSettingsSubTab === 'ops' ? 'bg-amber-400 text-slate-900 shadow' : 'text-white hover:bg-white/10'}">Operasional, Kota & RBAC</button>
+          <button onclick="adminSettingsSubTab='greetings'; renderAdminSettingsTab();" class="px-3.5 py-2 rounded-xl text-xs font-black transition ${adminSettingsSubTab === 'greetings' ? 'bg-amber-400 text-slate-900 shadow' : 'text-white hover:bg-white/10'}">Sapaan & Ekspansi</button>
         </div>
       </div>
 
-      ${adminSettingsSubTab === 'pricing' ? `
+      ${adminSettingsSubTab === 'greetings' ? `<div id="adminRegionalGreetingsContainer"></div>` : adminSettingsSubTab === 'pricing' ? `
         ${pz ? `
           <div class="bg-white border-2 border-amber-400 rounded-3xl p-5 mb-4 shadow-sm space-y-4 text-xs animate-dopen-card">
             <div class="flex flex-wrap justify-between items-center gap-2 pb-3 border-b border-slate-200">
@@ -512,6 +513,9 @@ async function renderAdminSettingsTab() {
         </div>
       `}
     `;
+    if (adminSettingsSubTab === 'greetings' && typeof renderAdminRegionalGreetingsPanel === 'function') {
+      await renderAdminRegionalGreetingsPanel();
+    }
   } finally {
     if (typeof setDopenLoading === 'function') setDopenLoading(false);
   }

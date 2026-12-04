@@ -868,13 +868,26 @@ function getDistanceKmBetween(lat1, lon1, lat2, lon2) {
   return R * (2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a)));
 }
 
-function autoDetectActiveZone(lat, lng) {
-const st = window.DOPEN_STATE;
-if (!st.allZones || st.allZones.length === 0) return;
-if ((isCityAdmin() || isPitstopHead()) && st.profile?.assigned_zone_id) {
-const assigned = st.allZones.find(z => z.id === st.profile.assigned_zone_id);
-if (assigned) { st.activeZone = assigned; isZoneAvailable = true; return; }
-}
+funcfunction autoDetectActiveZone(lat, lng) {
+  const st = window.DOPEN_STATE;
+  if (!st.allZones || st.allZones.length === 0) return;
+  if ((isCityAdmin() || isPitstopHead()) && st.profile?.assigned_zone_id) {
+    const assigned = st.allZones.find(z => z.id === st.profile.assigned_zone_id);
+    if (assigned) { st.activeZone = assigned; isZoneAvailable = true; return; }
+  }
+
+  if (typeof findZoneForCoords === 'function') {
+    const matched = findZoneForCoords(lat, lng, st.allZones);
+    if (matched) {
+      st.activeZone = matched;
+      isZoneAvailable = true;
+      loadTerrainSurcharges(matched.id);
+    } else {
+      isZoneAvailable = false;
+    }
+    return;
+  }
+
   let nearestZone = null, minDistance = Infinity;
   st.allZones.forEach(z => {
     const dist = getDistanceKmBetween(lat, lng, Number(z.center_lat), Number(z.center_lng));

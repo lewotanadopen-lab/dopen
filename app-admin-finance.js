@@ -513,6 +513,8 @@ async function renderAdminPitstopSubTab(panel, isSuper, myZoneId) {
       </div>
     </div>
 
+    ${isSuper ? '<div id="superAdminPitstopInvMount"></div>' : ''}
+
     <div class="grid grid-cols-1 xl:grid-cols-2 gap-4 mb-4 animate-dopen-card">
       <div class="bg-blue-50/70 border-2 border-amber-400 rounded-3xl p-4 space-y-2.5 text-xs shadow-sm">
         <div class="font-black text-sm text-dopen">Catat Servis Ringan Mitra (Ongkos Kerja Gratis)</div>
@@ -608,6 +610,9 @@ async function renderAdminPitstopSubTab(panel, isSuper, myZoneId) {
       </div>
     </div>
   `;
+  if (isSuper && typeof renderSuperAdminPitstopInventoryBox === 'function') {
+    await renderSuperAdminPitstopInventoryBox('superAdminPitstopInvMount');
+  }
 }
 
 async function createPitstopService() {

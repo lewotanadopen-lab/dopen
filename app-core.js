@@ -1096,7 +1096,7 @@ function renderNavigation() {
   ] : isCityAdmin() ? [
     { id: 'home', icon: DOPEN_ICONS.navHome, label: 'Dashboard Kota' },
     { id: 'analytics', icon: DOPEN_ICONS.navAnalytics, label: 'Analisa' },
-    { id: 'finance_book', icon: DOPEN_ICONS.navBook, label: 'Buku Kas' },
+    { id: 'finance_book', icon: DOPEN_ICONS.navBook, label: 'OPEX Posko' },
     { id: 'wallet', icon: DOPEN_ICONS.navWallet, label: 'Kas & Klaim' },
     { id: 'partners', icon: DOPEN_ICONS.navPartners, label: 'Data Mitra' },
     { id: 'history', icon: DOPEN_ICONS.navHistory, label: 'Order & Log' },

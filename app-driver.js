@@ -366,32 +366,41 @@ async function toggleDriverOnline() {
   st.isDriverOnline = !st.isDriverOnline;
 
   const pushLoc = async (lat, lng) => {
-    await window.sb.from('driver_locations').upsert({
-      driver_id: st.user.id,
-      zone_id: zone?.id || null,
-      lat,
-      lng,
-      is_online: st.isDriverOnline,
-      plate_number: p.plate_number || 'Armada Dopen',
-      vehicle_brand: p.vehicle_brand || (p.vehicle_type === 'mobil' ? 'Mobil' : 'Motor'),
-      updated_at: new Date().toISOString()
-    }, { onConflict: 'driver_id' });
-  };
+  await window.sb.from('driver_locations').upsert({
+    driver_id: st.user.id,
+    zone_id: st.activeZone?.id || zone?.id || null,
+    lat,
+    lng,
+    is_online: st.isDriverOnline,
+    plate_number: p.plate_number || 'Armada Dopen',
+    vehicle_brand: p.vehicle_brand || (p.vehicle_type === 'mobil' ? 'Mobil' : 'Motor'),
+    updated_at: new Date().toISOString()
+  }, { onConflict: 'driver_id' });
+};
 
-  if (st.isDriverOnline) {
-    const lat = st.pickupCoords?.lat || Number(zone?.center_lat) || -10.1772;
-    const lng = st.pickupCoords?.lng || Number(zone?.center_lng) || 123.6070;
-    await pushLoc(lat, lng);
+if (st.isDriverOnline) {
+  const lat = st.pickupCoords?.lat || Number(zone?.center_lat) || -10.1772;
+  const lng = st.pickupCoords?.lng || Number(zone?.center_lng) || 123.6070;
+  await pushLoc(lat, lng);
 
-    if (gpsInterval) clearInterval(gpsInterval);
-    gpsInterval = setInterval(() => {
-      if (navigator.geolocation) {
-        navigator.geolocation.getCurrentPosition(pos => {
-          st.pickupCoords = { lat: pos.coords.latitude, lng: pos.coords.longitude };
-          pushLoc(pos.coords.latitude, pos.coords.longitude);
-        });
-      }
-    }, 15000);
+  if (gpsInterval) clearInterval(gpsInterval);
+  gpsInterval = setInterval(() => {
+    if (navigator.geolocation) {
+      navigator.geolocation.getCurrentPosition(pos => {
+        const prevZoneId = st.activeZone?.id;
+        st.pickupCoords = { lat: pos.coords.latitude, lng: pos.coords.longitude };
+        if (typeof autoDetectActiveZone === 'function') {
+          autoDetectActiveZone(pos.coords.latitude, pos.coords.longitude);
+        }
+        pushLoc(pos.coords.latitude, pos.coords.longitude);
+        if (st.activeZone?.id && st.activeZone.id !== prevZoneId) {
+          showDopenToast(`Memasuki area ${st.activeZone.zone_name} — Radar order diperbarui!`);
+          if (st.currentTab === 'home') loadDriverOrders();
+        }
+      });
+    }
+  }, 15000);
+  
     showDopenToast('Radar Driver AKTIF! Menunggu orderan masuk.');
   } else {
     if (gpsInterval) clearInterval(gpsInterval);

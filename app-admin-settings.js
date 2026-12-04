@@ -386,16 +386,17 @@ async function renderAdminSettingsTab() {
       ` : `
         <div class="grid grid-cols-1 xl:grid-cols-2 gap-4 mb-4 animate-dopen-card">
           <div class="bg-white border-2 border-amber-400 rounded-2xl p-4 space-y-2.5 text-xs shadow-sm">
-            <div class="font-black text-sm text-dopen">Manajemen RBAC (Angkat Admin Kota)</div>
+            <div class="font-black text-sm text-dopen">Manajemen RBAC (Admin Kota & Kepala Bengkel)</div>
             <select id="rbacUserSelect" class="dopen-input">
               ${candidates.map(u => `<option value="${u.id}">${u.full_name} (${u.role})</option>`).join('') || '<option value="">Belum ada akun pengguna lain</option>'}
             </select>
             <select id="rbacZoneSelect" class="dopen-input">
               ${allZones.map(z => `<option value="${z.id}">Tugaskan di: ${z.zone_name}</option>`).join('')}
             </select>
-            <div class="grid grid-cols-2 gap-2">
+            <div class="grid grid-cols-3 gap-1.5">
               <button onclick="assignCityAdminRole('customer')" class="bg-slate-200 text-slate-800 font-bold py-2.5 rounded-xl">Cabut Akses</button>
-              <button onclick="assignCityAdminRole('city_admin')" class="bg-dopen text-white font-extrabold py-2.5 rounded-xl border border-amber-400">Angkat City Admin</button>
+              <button onclick="assignCityAdminRole('city_admin')" class="bg-dopen text-white font-extrabold py-2.5 rounded-xl border border-amber-400">City Admin</button>
+              <button onclick="assignCityAdminRole('pitstop_head')" class="bg-emerald-600 text-white font-extrabold py-2.5 rounded-xl border border-amber-300">Kepala Bengkel</button>
             </div>
           </div>
 
@@ -479,6 +480,20 @@ async function renderAdminSettingsTab() {
                         <span>${sf.label}</span>
                       </label>
                     `).join('')}
+                  </div>
+                </div>
+                <div class="p-2.5 bg-indigo-50/80 rounded-xl border border-indigo-300 space-y-2">
+                  <div class="font-extrabold text-indigo-900">🔧 Dopen Pitstop (Bengkel Anggota & Geofencing)</div>
+                  <label class="flex items-center gap-2 font-bold text-slate-800 cursor-pointer">
+                    <input id="pitEn-${z.id}" type="checkbox" ${z.pitstop_enabled ? 'checked' : ''} class="accent-indigo-600" />
+                    <span>Aktifkan Dopen Pitstop di ${z.zone_name} (Odometer + QR Driver)</span>
+                  </label>
+                  <input id="pitName-${z.id}" type="text" value="${escAttr(z.pitstop_name || 'Dopen Pitstop ' + z.zone_name)}" placeholder="Nama Posko Bengkel" class="dopen-input" />
+                  <div class="grid grid-cols-2 gap-1.5">
+                    <div><span class="text-[9px] text-slate-500">Lat Posko Bengkel (opsional)</span><input id="pitLat-${z.id}" type="number" step="any" value="${z.pitstop_lat ?? ''}" placeholder="-10.1772" class="dopen-input" /></div>
+                    <div><span class="text-[9px] text-slate-500">Lng Posko Bengkel (opsional)</span><input id="pitLng-${z.id}" type="number" step="any" value="${z.pitstop_lng ?? ''}" placeholder="123.6070" class="dopen-input" /></div>
+                    <div><span class="text-[9px] text-slate-500">Radius Geofence (Meter)</span><input id="pitGeo-${z.id}" type="number" min="30" value="${z.pitstop_geofence_meters ?? 150}" class="dopen-input" /></div>
+                    <div><span class="text-[9px] text-slate-500">Alarm Ganti Oli (KM)</span><input id="pitOilKm-${z.id}" type="number" min="500" value="${z.pitstop_oil_interval_km ?? 2000}" class="dopen-input" /></div>
                   </div>
                 </div>
 
@@ -605,17 +620,21 @@ async function assignCityAdminRole(targetRole) {
   if (!userSel || !userSel.value) return showDopenToast('Pilih pengguna terlebih dahulu!', 'error');
 
   const userName = userSel.options[userSel.selectedIndex].text;
-  const zoneId = targetRole === 'city_admin' ? zoneSel.value : null;
+  const needZone = targetRole === 'city_admin' || targetRole === 'pitstop_head';
+  const zoneId = needZone ? zoneSel.value : null;
   const zoneName = zoneSel?.options[zoneSel.selectedIndex]?.text || '-';
 
   const { error } = await window.sb.from('profiles').update({ role: targetRole, assigned_zone_id: zoneId }).eq('id', userSel.value);
   if (error) return showDopenAlert('Gagal Ubah RBAC', error.message);
 
-  await logAdminActivity('UPDATE_RBAC', userName, targetRole === 'city_admin' ? `Diangkat menjadi City Admin (${zoneName})` : 'Akses City Admin dicabut', zoneId);
-  showDopenToast(targetRole === 'city_admin' ? 'City Admin berhasil diangkat!' : 'Akses City Admin dicabut.');
+  const roleDesc = targetRole === 'city_admin'
+    ? `Diangkat menjadi City Admin (${zoneName})`
+    : (targetRole === 'pitstop_head' ? `Diangkat menjadi Kepala Bengkel Pitstop (${zoneName})` : 'Akses jabatan dicabut');
+
+  await logAdminActivity('UPDATE_RBAC', userName, roleDesc, zoneId);
+  showDopenToast(roleDesc + '!');
   renderAdminSettingsTab();
 }
-
 async function updateZoneConfig(zoneId, zoneName) {
   const radKm = Math.max(5, Number(document.getElementById(`radKm-${zoneId}`).value) || 35);
   const maxDrv = Math.max(1, Number(document.getElementById(`maxDrv-${zoneId}`).value) || 50);
@@ -655,7 +674,13 @@ async function updateZoneConfig(zoneId, zoneName) {
     curfew_start_hour: curfewS,
     curfew_end_hour: curfewE,
     curfew_notice: curfewMsg || undefined,
-    enabled_services: servicesObj
+    enabled_services: servicesObj,
+    pitstop_enabled: document.getElementById(`pitEn-${zoneId}`)?.checked ?? false,
+    pitstop_name: (document.getElementById(`pitName-${zoneId}`)?.value || `Dopen Pitstop ${zoneName}`).trim(),
+    pitstop_lat: document.getElementById(`pitLat-${zoneId}`)?.value ? Number(document.getElementById(`pitLat-${zoneId}`).value) : null,
+    pitstop_lng: document.getElementById(`pitLng-${zoneId}`)?.value ? Number(document.getElementById(`pitLng-${zoneId}`).value) : null,
+    pitstop_geofence_meters: Math.max(30, Number(document.getElementById(`pitGeo-${zoneId}`)?.value) || 150),
+    pitstop_oil_interval_km: Math.max(500, Number(document.getElementById(`pitOilKm-${zoneId}`)?.value) || 2000)
   }).eq('id', zoneId);
 
   await logAdminActivity('UPDATE_CITY_OPS', zoneName, `Plafon harian ${moneyFmt(dailyCap)}, Selfie ${selfieChk}, Radius ${radKm}km`, zoneId);

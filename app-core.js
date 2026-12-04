@@ -242,6 +242,14 @@ function isAnyAdmin() {
   return isSuperAdmin() || isCityAdmin();
 }
 
+function isAnyAdmin() {
+return isSuperAdmin() || isCityAdmin();
+}
+
+function isPitstopHead() {
+return window.DOPEN_STATE?.profile?.role === 'pitstop_head';
+}
+
 function isDesktopViewport() {
   return window.innerWidth >= 1024;
 }
@@ -867,6 +875,13 @@ function getDistanceKmBetween(lat1, lon1, lat2, lon2) {
 function autoDetectActiveZone(lat, lng) {
   const st = window.DOPEN_STATE;
   if (!st.allZones || st.allZones.length === 0) return;
+  function autoDetectActiveZone(lat, lng) {
+const st = window.DOPEN_STATE;
+if (!st.allZones || st.allZones.length === 0) return;
+if ((isCityAdmin() || isPitstopHead()) && st.profile?.assigned_zone_id) {
+const assigned = st.allZones.find(z => z.id === st.profile.assigned_zone_id);
+if (assigned) { st.activeZone = assigned; isZoneAvailable = true; return; }
+}
   let nearestZone = null, minDistance = Infinity;
   st.allZones.forEach(z => {
     const dist = getDistanceKmBetween(lat, lng, Number(z.center_lat), Number(z.center_lng));
@@ -887,12 +902,14 @@ function renderEmbeddedUserStrip() {
   const p = st.profile;
   if (!p) return '';
   const roleLabel = isSuperAdmin() ? 'SUPER ADMIN'
-    : isCityAdmin() ? 'ADMIN KOTA'
-    : (p.role === 'merchant' ? 'MITRA UMKM' : p.role.toUpperCase());
+: isCityAdmin() ? 'ADMIN KOTA'
+: isPitstopHead() ? 'KEPALA BENGKEL'
+: (p.role === 'merchant' ? 'MITRA UMKM' : p.role.toUpperCase());
 
-  const assignedZone = isCityAdmin() && st.allZones
-    ? st.allZones.find(z => z.id === p.assigned_zone_id)
-    : null;
+const assignedZone = (isCityAdmin() || isPitstopHead()) && st.allZones
+? st.allZones.find(z => z.id === p.assigned_zone_id)
+: null;
+  
   const activeZoneObj = assignedZone || st.activeZone || null;
   const zoneBadge = isSuperAdmin()
     ? 'Pusat (Multi-Kota)'
@@ -922,9 +939,9 @@ function renderEmbeddedUserStrip() {
           </div>
         </button>
         <div class="text-right">
-          <div class="text-[10px] text-amber-200 font-semibold">${isAnyAdmin() ? 'Akses Panel' : 'Saldo Dopen'}</div>
-          <div class="text-sm font-black text-white">${isAnyAdmin() ? (isSuperAdmin() ? 'FULL RBAC' : 'CABANG') : 'Rp ' + Number(p.wallet_balance).toLocaleString('id-ID')}</div>
-        </div>
+<div class="text-[10px] text-amber-200 font-semibold">${isAnyAdmin() ? 'Akses Panel' : (isPitstopHead() ? 'Unit Layanan' : 'Saldo Dopen')}</div>
+<div class="text-sm font-black text-white">${isAnyAdmin() ? (isSuperAdmin() ? 'FULL RBAC' : 'CABANG') : (isPitstopHead() ? 'PITSTOP POSKO' : 'Rp ' + Number(p.wallet_balance).toLocaleString('id-ID'))}</div>
+</div>
       </div>
     </div>
     ${pinnedAnnouncement ? `<div class="bg-amber-50 border-2 border-amber-400 rounded-2xl px-3.5 py-2.5 mb-2.5 flex items-start gap-2 text-xs text-slate-800 shadow-sm"><div class="shrink-0 mt-0.5">${DOPEN_ICONS.pin}</div><div class="font-semibold leading-snug">${pinnedAnnouncement}</div></div>` : ''}
@@ -1082,6 +1099,12 @@ function renderNavigation() {
     { id: 'history', icon: DOPEN_ICONS.navHistory, label: 'Dagangan' },
     { id: 'wallet', icon: DOPEN_ICONS.navWallet, label: 'Lapak' },
     { id: 'profile', icon: DOPEN_ICONS.navProfile, label: 'Identitas' }
+
+    ] : role === 'pitstop_head' ? [
+{ id: 'home', icon: DOPEN_ICONS.scanQr, label: 'Servis & Scan' },
+{ id: 'pitstop_stock', icon: DOPEN_ICONS.navBook, label: 'Stok Bengkel' },
+{ id: 'pitstop_id', icon: DOPEN_ICONS.navProfile, label: 'ID Card & Log' }
+    
   ] : isSuperAdmin() ? [
     { id: 'home', icon: DOPEN_ICONS.navHome, label: 'Analitik' },
     { id: 'analytics', icon: DOPEN_ICONS.navAnalytics, label: 'Analisa' },
@@ -1143,7 +1166,7 @@ function switchTab(tabId) {
     toggleAdminRadarPanel(false, true);
   }
 
-  ['home', 'analytics', 'finance_book', 'history', 'wallet', 'partners', 'admin_chat', 'radar_map', 'settings', 'profile'].forEach(id => {
+  ['home', 'analytics', 'finance_book', 'history', 'wallet', 'partners', 'admin_chat', 'radar_map', 'settings', 'profile', 'pitstop_stock', 'pitstop_id'].forEach(id => {
     const el = document.getElementById(`nav-${id}`);
     if (el) {
       el.classList.toggle('nav-pill-active', id === tabId);
@@ -1175,6 +1198,12 @@ function switchTab(tabId) {
   } else if (tabId === 'admin_chat' && isAnyAdmin()) {
     toggleCustomerMapPicker(false);
     if (typeof renderAdminChatTab === 'function') renderAdminChatTab();
+    } else if (tabId === 'pitstop_stock' && isPitstopHead()) {
+toggleCustomerMapPicker(false);
+if (typeof renderPitstopHeadStockTab === 'function') renderPitstopHeadStockTab();
+} else if (tabId === 'pitstop_id' && isPitstopHead()) {
+toggleCustomerMapPicker(false);
+if (typeof renderPitstopHeadIdCardTab === 'function') renderPitstopHeadIdCardTab();
   } else if (tabId === 'settings' && isAnyAdmin()) {
     toggleCustomerMapPicker(false);
     if (typeof renderAdminSettingsTab === 'function') {
@@ -1218,6 +1247,7 @@ async function renderHomeTab() {
     toggleCustomerMapPicker(false);
     if (st.profile.role === 'driver') renderDriverHome();
     else if (st.profile.role === 'merchant') renderMerchantOrders();
+      else if (isPitstopHead() && typeof renderPitstopHeadHome === 'function') renderPitstopHeadHome();
     else if (isAnyAdmin()) renderAdminHome();
   }
 }
@@ -1292,6 +1322,10 @@ async function checkSession() {
   if (zones && zones.length > 0) {
     st.allZones = zones;
     st.activeZone = zones[0];
+    if (st.profile?.assigned_zone_id) {
+const myAssigned = zones.find(z => z.id === st.profile.assigned_zone_id);
+if (myAssigned) st.activeZone = myAssigned;
+}
     await loadTerrainSurcharges(st.activeZone.id);
   }
 

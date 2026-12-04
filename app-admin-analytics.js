@@ -1,4 +1,4 @@
-// app-admin-analytics.js - Modul Analisa Kepadatan, Pendapatan per Unit Usaha (Bankable) & Buku Kas Investor-Ready (P&L, OPEX, PDF/CSV)
+// app-admin-analytics.js - Modul Analisa (RBAC Need-to-Know: Super Admin Full Finansial | Admin Kota Operasional & OPEX Posko Terkunci)
 let analyticsZoneFilter = 'all';
 let financePeriodFilter = 'this_month'; // 'this_month' | 'last_month' | 'this_year' | 'all'
 let financeZoneFilter = 'all';
@@ -22,7 +22,7 @@ function classifyBusinessUnit(serviceType) {
 }
 
 // =========================================================================
-// 1. MENU ANALISA, PENDAPATAN PER UNIT USAHA & KEPADATAN (KOTA & PUSAT)
+// 1. MENU ANALISA UNIT USAHA & KEPADATAN (KOTA: OPERASIONAL | PUSAT: FINANSIAL)
 // =========================================================================
 async function renderAdminAnalyticsTab() {
   toggleCustomerMapPicker(false);
@@ -33,6 +33,10 @@ async function renderAdminAnalyticsTab() {
 
   if (typeof setDopenLoading === 'function') setDopenLoading(true);
   try {
+    const orderSelectCols = isSuper
+      ? '*'
+      : 'id, created_at, zone_id, status, service_type, pickup_address, dropoff_address, cancel_reason';
+
     const [
       { data: zones },
       { data: orders },
@@ -40,7 +44,7 @@ async function renderAdminAnalyticsTab() {
       { data: merchants }
     ] = await Promise.all([
       window.sb.from('service_zones').select('id, zone_name').order('created_at', { ascending: true }),
-      window.sb.from('orders').select('*').order('created_at', { ascending: false }).limit(1000),
+      window.sb.from('orders').select(orderSelectCols).order('created_at', { ascending: false }).limit(1000),
       window.sb.from('profiles').select('id, role, vehicle_type, assigned_zone_id, driver_verification_status').eq('role', 'driver'),
       window.sb.from('merchants').select('id, zone_id, verification_status, is_open')
     ]);
@@ -58,7 +62,7 @@ async function renderAdminAnalyticsTab() {
     const completed = list.filter(o => o.status === 'completed');
     const cancelled = list.filter(o => o.status === 'cancelled');
 
-    // A. PENDAPATAN & MITRA AKTIF PER UNIT USAHA (MOTOR, MOBIL, UMKM, LAINNYA)
+    // A. UNIT USAHA (MOTOR, MOBIL, UMKM, LAINNYA)
     const verifiedDrivers = (driverProfiles || []).filter(d =>
       d.driver_verification_status === 'verified' && (!activeZoneId || !d.assigned_zone_id || d.assigned_zone_id === activeZoneId)
     );
@@ -78,8 +82,10 @@ async function renderAdminAnalyticsTab() {
     completed.forEach(o => {
       const uKey = classifyBusinessUnit(o.service_type);
       unitSummary[uKey].orders += 1;
-      unitSummary[uKey].gmv += (Number(o.gross_fare) || 0) + (Number(o.food_subtotal) || 0);
-      unitSummary[uKey].revenue += Number(o.platform_fee) || 0;
+      if (isSuper) {
+        unitSummary[uKey].gmv += (Number(o.gross_fare) || 0) + (Number(o.food_subtotal) || 0);
+        unitSummary[uKey].revenue += Number(o.platform_fee) || 0;
+      }
     });
 
     const unitRows = Object.values(unitSummary);
@@ -141,25 +147,29 @@ async function renderAdminAnalyticsTab() {
     const maxSpotCount = Math.max(1, ...(topSpots.map(s => s.count)));
 
     // E. Metrik Kebijakan Khusus Super Admin
-    const totalGross = completed.reduce((s, o) => s + (Number(o.gross_fare) || 0), 0);
-    const aov = completed.length ? Math.round(totalGross / completed.length) : 0;
+    const totalGross = isSuper ? completed.reduce((s, o) => s + (Number(o.gross_fare) || 0), 0) : 0;
+    const aov = isSuper && completed.length ? Math.round(totalGross / completed.length) : 0;
 
     const custCounts = {};
-    list.forEach(o => {
-      if (o.customer_id) custCounts[o.customer_id] = (custCounts[o.customer_id] || 0) + 1;
-    });
+    if (isSuper) {
+      list.forEach(o => {
+        if (o.customer_id) custCounts[o.customer_id] = (custCounts[o.customer_id] || 0) + 1;
+      });
+    }
     const uniqueCust = Object.keys(custCounts).length;
     const repeatCust = Object.values(custCounts).filter(c => c > 1).length;
     const repeatRatePct = uniqueCust ? Math.round((repeatCust / uniqueCust) * 100) : 0;
 
     const svcProfitMap = {};
-    completed.forEach(o => {
-      const k = o.service_type || 'ojek_motor';
-      if (!svcProfitMap[k]) svcProfitMap[k] = { count: 0, fee: 0, gross: 0 };
-      svcProfitMap[k].count += 1;
-      svcProfitMap[k].fee += Number(o.platform_fee) || 0;
-      svcProfitMap[k].gross += Number(o.gross_fare) || 0;
-    });
+    if (isSuper) {
+      completed.forEach(o => {
+        const k = o.service_type || 'ojek_motor';
+        if (!svcProfitMap[k]) svcProfitMap[k] = { count: 0, fee: 0, gross: 0 };
+        svcProfitMap[k].count += 1;
+        svcProfitMap[k].fee += Number(o.platform_fee) || 0;
+        svcProfitMap[k].gross += Number(o.gross_fare) || 0;
+      });
+    }
     const svcProfitList = Object.entries(svcProfitMap)
       .map(([k, v]) => ({ label: SERVICE_LABEL_MAP[k] || k, ...v }))
       .sort((a, b) => b.fee - a.fee);
@@ -183,8 +193,8 @@ async function renderAdminAnalyticsTab() {
 
       <div class="bg-gradient-to-r from-[#051E4A] to-[#1264D8] text-white rounded-3xl p-5 mb-4 border-2 border-amber-400 shadow-lg flex flex-wrap justify-between items-center gap-3 animate-dopen-card">
         <div>
-          <div class="text-[10px] font-black uppercase tracking-widest text-amber-300">Data-Driven Intelligence</div>
-          <h3 class="text-lg font-black">Analisa Unit Usaha & Kepadatan • ${scopeLabel}</h3>
+          <div class="text-[10px] font-black uppercase tracking-widest text-amber-300">${isSuper ? 'Data-Driven Intelligence' : 'Analisa Operasional Wilayah'}</div>
+          <h3 class="text-lg font-black">${isSuper ? 'Analisa Unit Usaha & Kepadatan' : 'Analisa Kepadatan & Aktivitas Mitra'} • ${scopeLabel}</h3>
           <div class="text-[11px] text-blue-200 mt-0.5">Sampel Data: <strong>${list.length} Order</strong> • Jam Tersibuk: <strong class="text-amber-300">${String(peakHour).padStart(2, '0')}:00 (${hourCounts[peakHour]} order)</strong></div>
         </div>
         ${isSuper ? `
@@ -195,14 +205,20 @@ async function renderAdminAnalyticsTab() {
         ` : ''}
       </div>
 
-      <!-- PENDAPATAN & MITRA AKTIF PER UNIT USAHA (BANK & INVESTOR VIEW) -->
+      <!-- UNIT USAHA: SUPER ADMIN (FINANSIAL PENUH) vs ADMIN KOTA (OPERASIONAL MURNI) -->
       <div class="bg-white border-2 border-amber-400 rounded-3xl p-4 mb-4 shadow-sm animate-dopen-card">
         <div class="flex flex-wrap justify-between items-center gap-2 mb-3">
           <div>
-            <div class="text-xs font-black text-dopen">Pendapatan & Mitra Aktif per Unit Usaha (${scopeLabel})</div>
-            <div class="text-[10px] text-slate-500">Rincian kontribusi lini usaha Driver Motor, Mobil, UMKM, dan Layanan Lainnya</div>
+            <div class="text-xs font-black text-dopen">
+              ${isSuper ? `Pendapatan & Mitra Aktif per Unit Usaha (${scopeLabel})` : `Aktivitas & Mitra Aktif per Unit Usaha (${scopeLabel})`}
+            </div>
+            <div class="text-[10px] text-slate-500">
+              ${isSuper ? 'Rincian kontribusi lini usaha Driver Motor, Mobil, UMKM, dan Layanan Lainnya' : 'Jumlah mitra aktif dan distribusi volume order operasional wilayah (data finansial dikunci khusus Pusat)'}
+            </div>
           </div>
-          <span class="px-2.5 py-1 rounded-xl bg-emerald-50 text-emerald-800 border border-emerald-200 font-black text-[10px]">Total Komisi: ${moneyFmt(totalUnitRev)}</span>
+          ${isSuper
+            ? `<span class="px-2.5 py-1 rounded-xl bg-emerald-50 text-emerald-800 border border-emerald-200 font-black text-[10px]">Total Komisi: ${moneyFmt(totalUnitRev)}</span>`
+            : `<span class="px-2.5 py-1 rounded-xl bg-blue-50 text-dopen border border-blue-200 font-black text-[10px]">${completed.length} Order Selesai</span>`}
         </div>
 
         <div class="overflow-x-auto">
@@ -212,21 +228,29 @@ async function renderAdminAnalyticsTab() {
                 <th class="pb-2 font-extrabold">Unit Usaha</th>
                 <th class="pb-2 font-extrabold text-center">Mitra Aktif</th>
                 <th class="pb-2 font-extrabold text-center">Order Selesai</th>
-                <th class="pb-2 font-extrabold text-right">GMV (Perputaran)</th>
-                <th class="pb-2 font-extrabold text-right">Pendapatan (Komisi)</th>
-                <th class="pb-2 font-extrabold text-right">Share (%)</th>
+                ${isSuper ? `
+                  <th class="pb-2 font-extrabold text-right">GMV (Perputaran)</th>
+                  <th class="pb-2 font-extrabold text-right">Pendapatan (Komisi)</th>
+                  <th class="pb-2 font-extrabold text-right">Share (%)</th>
+                ` : `
+                  <th class="pb-2 font-extrabold text-right">Porsi Order (%)</th>
+                `}
               </tr>
             </thead>
             <tbody class="divide-y divide-slate-100">
               ${unitRows.map(u => {
-                const sharePct = totalUnitRev > 0 ? ((u.revenue / totalUnitRev) * 100).toFixed(1) : '0.0';
+                const sharePct = isSuper
+                  ? (totalUnitRev > 0 ? ((u.revenue / totalUnitRev) * 100).toFixed(1) : '0.0')
+                  : (completed.length > 0 ? ((u.orders / completed.length) * 100).toFixed(1) : '0.0');
                 return `
                   <tr class="hover:bg-blue-50/40">
                     <td class="py-2.5 font-black text-slate-800">${u.label}</td>
                     <td class="py-2.5 text-center font-bold text-dopen">${u.activePartners !== null ? `${u.activePartners} Aktif` : '-'}</td>
                     <td class="py-2.5 text-center font-bold text-slate-700">${u.orders}</td>
-                    <td class="py-2.5 text-right font-semibold text-slate-600">${moneyFmt(u.gmv)}</td>
-                    <td class="py-2.5 text-right font-black text-emerald-700">${moneyFmt(u.revenue)}</td>
+                    ${isSuper ? `
+                      <td class="py-2.5 text-right font-semibold text-slate-600">${moneyFmt(u.gmv)}</td>
+                      <td class="py-2.5 text-right font-black text-emerald-700">${moneyFmt(u.revenue)}</td>
+                    ` : ''}
                     <td class="py-2.5 text-right">
                       <span class="px-2 py-0.5 rounded-lg bg-blue-50 text-dopen font-black text-[10px]">${sharePct}%</span>
                     </td>
@@ -234,11 +258,13 @@ async function renderAdminAnalyticsTab() {
                 `;
               }).join('')}
               <tr class="bg-slate-50 font-black text-slate-900 border-t-2 border-slate-200">
-                <td class="py-2.5">TOTAL KONSOLIDASI</td>
+                <td class="py-2.5">${isSuper ? 'TOTAL KONSOLIDASI' : 'TOTAL OPERASIONAL'}</td>
                 <td class="py-2.5 text-center text-dopen">${activeMotorDrivers + activeCarDrivers + activeMerchantsCount} Mitra</td>
                 <td class="py-2.5 text-center">${completed.length}</td>
-                <td class="py-2.5 text-right">${moneyFmt(totalUnitGmv)}</td>
-                <td class="py-2.5 text-right text-emerald-700">${moneyFmt(totalUnitRev)}</td>
+                ${isSuper ? `
+                  <td class="py-2.5 text-right">${moneyFmt(totalUnitGmv)}</td>
+                  <td class="py-2.5 text-right text-emerald-700">${moneyFmt(totalUnitRev)}</td>
+                ` : ''}
                 <td class="py-2.5 text-right">100%</td>
               </tr>
             </tbody>
@@ -425,7 +451,7 @@ async function renderAdminAnalyticsTab() {
 }
 
 // =========================================================================
-// 2. MENU BUKU KAS & LAPORAN KEUANGAN INVESTOR-READY (P&L + OPEX + PDF/CSV)
+// 2. BUKU KAS (PUSAT: FULL P&L INVESTOR-READY | CABANG: KHUSUS OPEX POSKO)
 // =========================================================================
 function isDateInFinancePeriod(dateStr, period) {
   if (!dateStr || period === 'all') return true;
@@ -450,9 +476,149 @@ async function renderAdminFinanceBookTab() {
   const panel = document.getElementById('rolePanel');
   const isSuper = isSuperAdmin();
   const myZoneId = st.profile?.assigned_zone_id;
+  const todayIso = new Date().toISOString().slice(0, 10);
+
+  const periodLabels = {
+    this_month: 'Bulan Ini',
+    last_month: 'Bulan Lalu',
+    this_year: 'Tahun Ini',
+    all: 'Semua Waktu'
+  };
 
   if (typeof setDopenLoading === 'function') setDopenLoading(true);
   try {
+    // ---------------- TAMPILAN KHUSUS ADMIN KOTA (OPEX POSKO SAJA, TANPA P&L / LABA) ----------------
+    if (!isSuper) {
+      const [{ data: myZone }, { data: expenses }] = await Promise.all([
+        myZoneId ? window.sb.from('service_zones').select('id, zone_name').eq('id', myZoneId).single() : { data: null },
+        myZoneId
+          ? window.sb.from('company_expenses').select('*, creator:profiles!created_by(full_name)').eq('zone_id', myZoneId).order('expense_date', { ascending: false }).order('created_at', { ascending: false })
+          : { data: [] }
+      ]);
+
+      const cityName = myZone?.zone_name || 'Wilayah Cabang';
+      const periodExpenses = (expenses || []).filter(e => isDateInFinancePeriod(e.expense_date || e.created_at, financePeriodFilter));
+      const totalOpexCity = periodExpenses.reduce((s, e) => s + (Number(e.amount) || 0), 0);
+
+      const opexByCat = {};
+      periodExpenses.forEach(e => {
+        const cat = e.category || 'Lain-lain';
+        opexByCat[cat] = (opexByCat[cat] || 0) + (Number(e.amount) || 0);
+      });
+
+      panel.innerHTML = `
+        ${renderEmbeddedUserStrip()}
+
+        <div class="bg-gradient-to-br from-[#04183B] via-[#0B3E8C] to-[#1264D8] text-white rounded-3xl p-5 mb-4 border-2 border-amber-400 shadow-xl animate-dopen-card">
+          <div class="flex flex-wrap justify-between items-start gap-3 mb-4">
+            <div>
+              <span class="px-2.5 py-0.5 rounded-full bg-amber-400 text-slate-900 text-[9px] font-black uppercase">PENGELUARAN POSKO CABANG</span>
+              <h3 class="text-xl font-black mt-1.5">Catatan OPEX Posko • ${cityName}</h3>
+              <p class="text-[11px] text-blue-200 mt-0.5">Periode: <strong class="text-amber-300">${periodLabels[financePeriodFilter]}</strong> • Setiap nota wajib difoto & langsung terkunci untuk audit Pusat</p>
+            </div>
+            <select onchange="financePeriodFilter=this.value; renderAdminFinanceBookTab();" class="px-3 py-2 rounded-xl bg-white text-slate-900 font-extrabold text-xs border-2 border-amber-400">
+              <option value="this_month" ${financePeriodFilter === 'this_month' ? 'selected' : ''}>Bulan Ini</option>
+              <option value="last_month" ${financePeriodFilter === 'last_month' ? 'selected' : ''}>Bulan Lalu</option>
+              <option value="this_year" ${financePeriodFilter === 'this_year' ? 'selected' : ''}>Tahun Ini</option>
+              <option value="all" ${financePeriodFilter === 'all' ? 'selected' : ''}>Semua Waktu</option>
+            </select>
+          </div>
+
+          <div class="grid grid-cols-2 gap-3 pt-3.5 border-t border-white/15">
+            <div class="bg-white/10 rounded-2xl p-3">
+              <div class="text-[10px] text-blue-200 font-semibold">Total OPEX Posko (${periodLabels[financePeriodFilter]})</div>
+              <div class="text-lg font-black text-amber-300 mt-0.5">${moneyFmt(totalOpexCity)}</div>
+            </div>
+            <div class="bg-white/10 rounded-2xl p-3">
+              <div class="text-[10px] text-blue-200 font-semibold">Jumlah Nota Tercatat</div>
+              <div class="text-lg font-black mt-0.5">${periodExpenses.length} Nota</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 xl:grid-cols-2 gap-4 mb-4 animate-dopen-card">
+          <div class="bg-blue-50/60 border-2 border-amber-400 rounded-3xl p-4 shadow-sm space-y-2.5 text-xs">
+            <div class="font-black text-sm text-dopen">Input Pengeluaran Operasional Posko (OPEX)</div>
+            <div class="grid grid-cols-2 gap-2">
+              <div>
+                <label class="text-[10px] font-bold text-slate-500 ml-1">Tanggal</label>
+                <input id="opexDateInput" type="date" value="${todayIso}" class="dopen-input mt-0.5" />
+              </div>
+              <div>
+                <label class="text-[10px] font-bold text-slate-500 ml-1">Kategori Biaya</label>
+                <select id="opexCatInput" class="dopen-input mt-0.5">
+                  ${OPEX_CATEGORIES.map(c => `<option value="${c}">${c}</option>`).join('')}
+                </select>
+              </div>
+            </div>
+            <input id="opexTitleInput" type="text" placeholder="Nama Pengeluaran (cth: Bayar Listrik Posko, Wi-Fi, ATK)" class="dopen-input" />
+            <div class="grid grid-cols-2 gap-2">
+              <input id="opexAmountInput" type="number" placeholder="Nominal (Rp)" class="dopen-input" />
+              <select id="opexMethodInput" class="dopen-input">
+                <option value="Kas Tunai Posko">Kas Tunai Posko</option>
+                <option value="Transfer Bank">Transfer Bank</option>
+                <option value="QRIS / E-Wallet">QRIS / E-Wallet</option>
+              </select>
+            </div>
+            <input id="opexNotesInput" type="text" placeholder="Catatan / No. Kwitansi..." class="dopen-input" />
+            <label class="block border-2 border-dashed border-amber-400 bg-white rounded-xl p-2.5 text-center cursor-pointer font-bold text-slate-700">
+              ${DOPEN_ICONS.camera} <span id="opexReceiptLabel">Wajib Upload Foto Nota / Kwitansi *</span>
+              <input id="opexReceiptInput" type="file" accept="image/*" onchange="document.getElementById('opexReceiptLabel').innerText = this.files[0]?.name || 'Nota dipilih'" class="hidden" />
+            </label>
+            <button id="btnSaveOpex" onclick="saveCompanyExpense()" class="w-full bg-dopen hover:bg-blue-700 text-white font-extrabold py-2.5 rounded-xl border border-amber-400 shadow">
+              + Simpan Pengeluaran Posko
+            </button>
+          </div>
+
+          <div class="bg-white border-2 border-slate-200 rounded-3xl p-4 shadow-sm space-y-2.5 text-xs">
+            <div class="font-black text-sm text-dopen border-b border-slate-100 pb-2">Ringkasan OPEX per Kategori (${cityName})</div>
+            ${Object.entries(opexByCat).map(([cat, amt]) => `
+              <div class="flex justify-between py-1.5 border-b border-slate-50">
+                <span class="font-bold text-slate-700">${cat}</span>
+                <strong class="text-slate-900">${moneyFmt(amt)}</strong>
+              </div>
+            `).join('') || '<p class="text-slate-400 text-center py-6">Belum ada pengeluaran posko tercatat pada periode ini.</p>'}
+            <div class="p-3 bg-amber-50 border border-amber-300 rounded-2xl text-[11px] text-amber-900 leading-relaxed mt-2">
+              <strong>Aturan Audit:</strong> Catatan OPEX yang sudah disimpan tidak dapat dihapus oleh cabang. Jika terjadi salah ketik nominal, silakan hubungi <strong>Super Admin Pusat</strong> melalui menu Chat Pusat.
+            </div>
+          </div>
+        </div>
+
+        <div class="bg-white border-2 border-slate-200 rounded-3xl p-4 shadow-sm animate-dopen-card">
+          <div class="text-xs font-black text-slate-800 mb-3">Riwayat Pengeluaran Posko ${cityName} (${periodExpenses.length})</div>
+          <div class="overflow-x-auto">
+            <table class="w-full text-left text-[11px]">
+              <thead>
+                <tr class="text-slate-400 border-b border-slate-200">
+                  <th class="pb-2 font-extrabold">Tanggal</th>
+                  <th class="pb-2 font-extrabold">Kategori</th>
+                  <th class="pb-2 font-extrabold">Keterangan</th>
+                  <th class="pb-2 font-extrabold text-right">Nominal</th>
+                  <th class="pb-2 font-extrabold text-right">Bukti & Status</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-slate-100">
+                ${periodExpenses.map(e => `
+                  <tr class="hover:bg-slate-50">
+                    <td class="py-2.5 font-semibold text-slate-500 whitespace-nowrap">${e.expense_date || (e.created_at || '').slice(0, 10)}</td>
+                    <td class="py-2.5"><span class="px-1.5 py-0.5 rounded text-[9px] font-black bg-amber-100 text-amber-900">${e.category}</span></td>
+                    <td class="py-2.5 font-semibold text-slate-700">${e.title}${e.notes ? ` • ${e.notes}` : ''} <span class="text-[10px] text-slate-400">(${e.payment_method || 'Kas'})</span></td>
+                    <td class="py-2.5 text-right font-black text-red-600 whitespace-nowrap">- ${moneyFmt(e.amount)}</td>
+                    <td class="py-2.5 text-right whitespace-nowrap">
+                      ${e.receipt_url ? `<button onclick="showDopenAlert('Bukti Nota Pengeluaran', '<img src=\\'${e.receipt_url}\\' class=\\'w-full rounded-xl border\\' />')" class="px-2 py-1 rounded bg-blue-50 text-dopen font-bold text-[10px] mr-1">Lihat Nota</button>` : ''}
+                      <span class="px-2 py-0.5 rounded bg-slate-100 text-slate-500 font-bold text-[9px]">Terkunci</span>
+                    </td>
+                  </tr>
+                `).join('') || '<tr><td colspan="5" class="py-6 text-center text-slate-400">Belum ada catatan pengeluaran pada periode ini.</td></tr>'}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      `;
+      return;
+    }
+
+    // ---------------- TAMPILAN FULL INVESTOR-READY KHUSUS SUPER ADMIN (PUSAT) ----------------
     const [
       { data: zones },
       { data: orders },
@@ -467,7 +633,7 @@ async function renderAdminFinanceBookTab() {
 
     const allZones = zones || [];
     const zoneMap = Object.fromEntries(allZones.map(z => [z.id, z.zone_name]));
-    const activeZoneId = isSuper ? (financeZoneFilter === 'all' ? null : financeZoneFilter) : myZoneId;
+    const activeZoneId = financeZoneFilter === 'all' ? null : financeZoneFilter;
     const scopeLabel = activeZoneId ? (zoneMap[activeZoneId] || 'Wilayah Cabang') : 'Konsolidasi Nasional (Pusat & Cabang)';
 
     const scopedOrders = activeZoneId ? (orders || []).filter(o => o.zone_id === activeZoneId) : (orders || []);
@@ -486,7 +652,7 @@ async function renderAdminFinanceBookTab() {
       .filter(o => o.incident_status === 'approved')
       .reduce((s, o) => s + (Number(o.incident_comp_amount) || 0), 0);
     const cancelCompTotal = periodOrders.reduce((s, o) => s + (Number(o.cancel_compensation) || 0), 0);
-    const rewardTotal = isSuper ? periodRewards.reduce((s, r) => s + (Number(r.amount) || 0), 0) : 0;
+    const rewardTotal = periodRewards.reduce((s, r) => s + (Number(r.amount) || 0), 0);
     const totalDirectSubsidy = incidentCompTotal + cancelCompTotal + rewardTotal;
 
     const grossProfit = netRevenue - totalDirectSubsidy;
@@ -544,7 +710,7 @@ async function renderAdminFinanceBookTab() {
         date: e.expense_date || (e.created_at || '').slice(0, 10),
         ref: `OPEX-${e.id.slice(0, 5).toUpperCase()}`,
         category: e.category,
-        desc: `${e.title}${e.notes ? ` • ${e.notes}` : ''} (${e.payment_method || 'Kas'})`,
+        desc: `${e.title}${e.notes ? ` • ${e.notes}` : ''} (${e.payment_method || 'Kas'}) • ${zoneMap[e.zone_id] || 'Pusat'}`,
         type: 'OUT',
         amount: Number(e.amount) || 0,
         id: e.id,
@@ -552,13 +718,6 @@ async function renderAdminFinanceBookTab() {
       });
     });
     ledgerRows.sort((a, b) => (b.date || '').localeCompare(a.date || ''));
-
-    const periodLabels = {
-      this_month: 'Bulan Ini',
-      last_month: 'Bulan Lalu',
-      this_year: 'Tahun Ini',
-      all: 'Semua Waktu'
-    };
 
     cachedFinanceSnapshot = {
       scopeLabel,
@@ -576,15 +735,13 @@ async function renderAdminFinanceBookTab() {
       ledgerRows
     };
 
-    const todayIso = new Date().toISOString().slice(0, 10);
-
     panel.innerHTML = `
       ${renderEmbeddedUserStrip()}
 
       <div class="bg-gradient-to-br from-[#04183B] via-[#0B3E8C] to-[#1264D8] text-white rounded-3xl p-5 mb-4 border-2 border-amber-400 shadow-xl animate-dopen-card">
         <div class="flex flex-wrap justify-between items-start gap-3 mb-4">
           <div>
-            <span class="px-2.5 py-0.5 rounded-full bg-amber-400 text-slate-900 text-[9px] font-black uppercase">INVESTOR & BANK-READY LEDGER</span>
+            <span class="px-2.5 py-0.5 rounded-full bg-amber-400 text-slate-900 text-[9px] font-black uppercase">INVESTOR & BANK-READY LEDGER • KHUSUS PUSAT</span>
             <h3 class="text-xl font-black mt-1.5">Buku Kas & Laporan Laba Rugi (P&L)</h3>
             <p class="text-[11px] text-blue-200 mt-0.5">${scopeLabel} • Periode: <strong class="text-amber-300">${periodLabels[financePeriodFilter]}</strong></p>
           </div>
@@ -595,12 +752,10 @@ async function renderAdminFinanceBookTab() {
               <option value="this_year" ${financePeriodFilter === 'this_year' ? 'selected' : ''}>Tahun Ini</option>
               <option value="all" ${financePeriodFilter === 'all' ? 'selected' : ''}>Semua Waktu</option>
             </select>
-            ${isSuper ? `
-              <select onchange="financeZoneFilter=this.value; renderAdminFinanceBookTab();" class="px-3 py-2 rounded-xl bg-white text-slate-900 font-extrabold text-xs border-2 border-amber-400">
-                <option value="all" ${financeZoneFilter === 'all' ? 'selected' : ''}>Konsolidasi Nasional</option>
-                ${allZones.map(z => `<option value="${z.id}" ${financeZoneFilter === z.id ? 'selected' : ''}>${z.zone_name}</option>`).join('')}
-              </select>
-            ` : ''}
+            <select onchange="financeZoneFilter=this.value; renderAdminFinanceBookTab();" class="px-3 py-2 rounded-xl bg-white text-slate-900 font-extrabold text-xs border-2 border-amber-400">
+              <option value="all" ${financeZoneFilter === 'all' ? 'selected' : ''}>Konsolidasi Nasional</option>
+              ${allZones.map(z => `<option value="${z.id}" ${financeZoneFilter === z.id ? 'selected' : ''}>${z.zone_name}</option>`).join('')}
+            </select>
             <button onclick="printExecutiveFinancialReport()" class="px-3.5 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-900 font-black text-xs shadow">Cetak PDF</button>
             <button onclick="exportFinanceBookCSV()" class="px-3.5 py-2 rounded-xl bg-white/15 hover:bg-white/25 text-white border border-white/30 font-extrabold text-xs">Ekspor CSV</button>
           </div>
@@ -728,6 +883,7 @@ async function renderAdminFinanceBookTab() {
 
 async function saveCompanyExpense() {
   const st = window.DOPEN_STATE;
+  const isSuper = isSuperAdmin();
   const expenseDate = document.getElementById('opexDateInput')?.value || new Date().toISOString().slice(0, 10);
   const category = document.getElementById('opexCatInput')?.value || 'Lain-lain';
   const title = document.getElementById('opexTitleInput')?.value.trim();
@@ -740,6 +896,9 @@ async function saveCompanyExpense() {
   if (!title || amount <= 0) {
     return showDopenToast('Isi nama pengeluaran dan nominal yang valid!', 'error');
   }
+  if (!isSuper && (!fileEl || !fileEl.files[0])) {
+    return showDopenToast('Admin Kota wajib melampirkan foto nota / kwitansi!', 'error');
+  }
 
   btn.disabled = true; btn.innerText = 'Menyimpan...';
   try {
@@ -748,7 +907,7 @@ async function saveCompanyExpense() {
       receiptUrl = await compressProductImage(fileEl.files[0], 560);
     }
 
-    const targetZoneId = isSuperAdmin()
+    const targetZoneId = isSuper
       ? (financeZoneFilter !== 'all' ? financeZoneFilter : null)
       : (st.profile?.assigned_zone_id || null);
 
@@ -766,14 +925,17 @@ async function saveCompanyExpense() {
 
     if (error) return showDopenAlert('Gagal Menyimpan Pengeluaran', error.message);
     await logAdminActivity('ADD_OPEX_EXPENSE', title, `${category} • ${moneyFmt(amount)} (${paymentMethod})`, targetZoneId);
-    showDopenToast('Pengeluaran operasional berhasil dicatat ke Buku Kas!');
+    showDopenToast('Pengeluaran operasional berhasil dicatat!');
     renderAdminFinanceBookTab();
   } finally {
-    if (btn) { btn.disabled = false; btn.innerText = '+ Simpan Pengeluaran ke Buku Kas'; }
+    if (btn) { btn.disabled = false; btn.innerText = isSuper ? '+ Simpan Pengeluaran ke Buku Kas' : '+ Simpan Pengeluaran Posko'; }
   }
 }
 
 async function deleteCompanyExpense(expId, refCode) {
+  if (!isSuperAdmin()) {
+    return showDopenToast('Hanya Super Admin Pusat yang dapat menghapus catatan pengeluaran.', 'error');
+  }
   const ok = await showDopenConfirm('Hapus Catatan Pengeluaran?', `Pengeluaran ${refCode} akan dihapus dari Buku Kas. Lanjutkan?`, 'Ya, Hapus', 'Batal');
   if (!ok) return;
   await window.sb.from('company_expenses').delete().eq('id', expId);
@@ -783,6 +945,7 @@ async function deleteCompanyExpense(expId, refCode) {
 }
 
 function exportFinanceBookCSV() {
+  if (!isSuperAdmin()) return showDopenToast('Ekspor Buku Kas khusus Super Admin Pusat.', 'error');
   if (!cachedFinanceSnapshot || !cachedFinanceSnapshot.ledgerRows.length) {
     return showDopenToast('Belum ada data mutasi keuangan untuk diekspor.', 'error');
   }
@@ -804,6 +967,7 @@ function exportFinanceBookCSV() {
 }
 
 function printExecutiveFinancialReport() {
+  if (!isSuperAdmin()) return showDopenToast('Cetak Laporan Keuangan khusus Super Admin Pusat.', 'error');
   const snap = cachedFinanceSnapshot;
   if (!snap) return showDopenToast('Data laporan belum siap.', 'error');
 

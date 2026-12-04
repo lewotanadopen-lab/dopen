@@ -3,7 +3,9 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-<meta name="theme-color" content="#1264D8" />
+<meta name="theme-color" content="#0B3E8C" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
 <link rel="manifest" href="manifest.json?v=2" />
 <title>Dopen - Delivering Beyond Destinations</title>
 <link rel="icon" type="image/png" href="icon-dopen.png?v=2" />
@@ -37,12 +39,6 @@ body { font-family: 'Montserrat', sans-serif; }
 .bg-dopen-hero { background: linear-gradient(155deg, #051E4A 0%, #1264D8 55%, #1E78F5 100%); }
 .text-dopen { color: #1264D8; }
 .border-dopen { border-color: #1264D8; }
-
-@keyframes digiFloat {
-  0%, 100% { transform: translateY(0px) scale(1); filter: drop-shadow(0 0 14px rgba(56, 189, 248, 0.75)) drop-shadow(0 12px 24px rgba(3, 15, 40, 0.8)); }
-  50% { transform: translateY(-5px) scale(1.02); filter: drop-shadow(0 0 22px rgba(251, 191, 36, 0.85)) drop-shadow(0 16px 28px rgba(3, 15, 40, 0.9)); }
-}
-.logo-digitek { animation: digiFloat 3.6s ease-in-out infinite; }
 
 @keyframes dopenSlideUp {
   from { opacity: 0; transform: translateY(14px) scale(0.98); }
@@ -101,26 +97,64 @@ body { font-family: 'Montserrat', sans-serif; }
   pointer-events: none;
 }
 
-.glass-login-card {
-  background: rgba(8, 34, 84, 0.45);
-  backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
-  border: 1.5px solid rgba(251, 191, 36, 0.55);
-  box-shadow: 0 22px 50px rgba(3, 14, 38, 0.65), inset 0 1px 1px rgba(255, 255, 255, 0.35);
+/* === DOPEN ROYAL CYBER-GLASS LOGIN === */
+.dopen-login-bg {
+  background: radial-gradient(circle at 18% 15%, rgba(56, 189, 248, 0.28), transparent 42%),
+              radial-gradient(circle at 85% 82%, rgba(245, 158, 11, 0.22), transparent 40%),
+              linear-gradient(145deg, #020C24 0%, #062154 48%, #0F4EC2 100%);
 }
-.glass-input {
-  background: rgba(255, 255, 255, 0.14);
-  border: 1.5px solid rgba(255, 255, 255, 0.3);
+.dopen-tech-grid {
+  background-image:
+    linear-gradient(rgba(147, 197, 253, 0.07) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(147, 197, 253, 0.07) 1px, transparent 1px);
+  background-size: 34px 34px;
+}
+.dopen-glass-card {
+  background: linear-gradient(155deg, rgba(255, 255, 255, 0.14) 0%, rgba(10, 35, 86, 0.44) 100%);
+  backdrop-filter: blur(22px);
+  -webkit-backdrop-filter: blur(22px);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  box-shadow: 0 25px 60px rgba(2, 12, 36, 0.65), inset 0 1px 0 rgba(255, 255, 255, 0.28);
+}
+.dopen-glass-input {
+  width: 100%;
+  padding: 0.72rem 0.95rem;
+  border-radius: 0.9rem;
+  background: rgba(3, 15, 42, 0.52);
+  border: 1px solid rgba(147, 197, 253, 0.28);
   color: #FFFFFF;
-  backdrop-filter: blur(8px);
+  font-size: 0.8rem;
+  font-weight: 600;
+  transition: all 0.2s ease;
 }
-.glass-input::placeholder { color: rgba(226, 232, 240, 0.8); }
-.glass-input:focus {
-  background: rgba(255, 255, 255, 0.22);
-  border-color: #FBBF24;
+.dopen-glass-input::placeholder {
+  color: rgba(191, 219, 254, 0.62);
+}
+.dopen-glass-input:focus {
   outline: none;
+  border-color: #FBBF24;
+  background: rgba(3, 15, 42, 0.72);
+  box-shadow: 0 0 0 3px rgba(251, 191, 36, 0.22);
 }
-.glass-input option { background-color: #0B3E8C; color: #FFFFFF; }
+.dopen-glass-input option {
+  background-color: #062154;
+  color: #FFFFFF;
+}
+.dopen-chrome-logo {
+  filter: drop-shadow(0 10px 26px rgba(56, 189, 248, 0.5)) drop-shadow(0 3px 8px rgba(0, 0, 0, 0.5));
+  animation: dopenFloat 4.5s ease-in-out infinite;
+}
+@keyframes dopenFloat {
+  0%, 100% { transform: translateY(0px); }
+  50% { transform: translateY(-5px); }
+}
+@keyframes dopenOrbPulse {
+  0%, 100% { opacity: 0.55; transform: scale(1); }
+  50% { opacity: 0.85; transform: scale(1.08); }
+}
+.dopen-orb-anim {
+  animation: dopenOrbPulse 6s ease-in-out infinite;
+}
 
 .menu-emboss {
   background: linear-gradient(145deg, #ffffff, #f1f5f9);
@@ -204,94 +238,130 @@ body { font-family: 'Montserrat', sans-serif; }
   box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.18);
 }
 </style>
-<link rel="manifest" href="manifest.json?v=1" />
-<meta name="theme-color" content="#0B3E8C" />
-<meta name="apple-mobile-web-app-capable" content="yes" />
-<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-<link rel="apple-touch-icon" href="icon-dopen.png?v=2" />
-  
 </head>
 <body class="bg-slate-100 text-slate-800 pb-28 lg:pb-0">
 <div id="dopenGlobalLoader" class="hidden dopen-top-loader"></div>
 
-<!-- Sumber Logo Dopen untuk Halaman Login -->
-<img id="rawLogoSource" src="logo-dopen.png?v=2" alt="Logo Dopen" crossorigin="anonymous" onload="if(typeof renderTransparentDigitekLogo==='function') renderTransparentDigitekLogo();" class="fixed -left-[9999px] -top-[9999px] opacity-0 pointer-events-none" />
+<!-- HALAMAN LOGIN ROYAL CYBER-GLASS -->
+<main id="authSection" class="min-h-screen w-full relative overflow-hidden flex items-center justify-center px-5 py-8 bg-cover bg-center bg-dopen-hero dopen-login-bg">
+  <!-- Lapisan Grid Teknologi & Cahaya Ambient -->
+  <div class="absolute inset-0 dopen-tech-grid pointer-events-none"></div>
+  <div id="loginBgOverlay" class="absolute inset-0 bg-[#03122E]/45 pointer-events-none"></div>
+  <div class="absolute -top-24 -left-20 w-72 h-72 rounded-full bg-sky-400/25 blur-3xl dopen-orb-anim pointer-events-none"></div>
+  <div class="absolute -bottom-24 -right-20 w-80 h-80 rounded-full bg-amber-400/20 blur-3xl dopen-orb-anim pointer-events-none"></div>
 
-<!-- HALAMAN LOGIN -->
-<main id="authSection" class="min-h-screen bg-dopen-hero bg-cover bg-center relative flex flex-col justify-center items-center px-5 py-8">
-  <div id="loginBgOverlay" class="absolute inset-0 bg-gradient-to-b from-[#051E4A]/75 via-[#1264D8]/60 to-[#051E4A]/85 pointer-events-none"></div>
+  <!-- Kartu Kaca Transparan -->
+  <div class="relative z-10 w-full max-w-[395px] dopen-glass-card rounded-[28px] p-6 sm:p-7 text-white animate-dopen-card">
+    <!-- Aksen Siku HUD Emas -->
+    <span class="absolute top-3 left-3 w-4 h-4 border-t-2 border-l-2 border-amber-400/80 rounded-tl-md pointer-events-none"></span>
+    <span class="absolute top-3 right-3 w-4 h-4 border-t-2 border-r-2 border-amber-400/80 rounded-tr-md pointer-events-none"></span>
+    <span class="absolute bottom-3 left-3 w-4 h-4 border-b-2 border-l-2 border-amber-400/80 rounded-bl-md pointer-events-none"></span>
+    <span class="absolute bottom-3 right-3 w-4 h-4 border-b-2 border-r-2 border-amber-400/80 rounded-br-md pointer-events-none"></span>
 
-  <div class="w-full max-w-md relative z-10">
-    <div class="text-center mb-6">
-      <canvas id="cleanLogoCanvas" class="h-24 md:h-28 w-auto mx-auto logo-digitek mb-2"></canvas>
-      <p class="text-[11px] font-extrabold text-amber-300 tracking-[0.22em] uppercase drop-shadow">Delivering Beyond Destinations</p>
+    <!-- Badge Status & Panggung Logo Chrome -->
+    <div class="text-center mb-5">
+      <div class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/10 border border-white/20 text-[9px] font-black tracking-[0.18em] text-amber-300 uppercase mb-3">
+        <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
+        <span>Delivering Beyond Destinations</span>
+      </div>
+
+      <div class="flex justify-center items-center my-1">
+        <img src="logo-dopen-chrome.png?v=1" alt="Logo Dopen Chrome" class="h-24 sm:h-28 w-auto object-contain dopen-chrome-logo select-none" />
+      </div>
+
+      <h2 id="authTitle" class="text-lg font-black tracking-wide text-white mt-2">Masuk Akun</h2>
+      <p class="text-[11px] text-blue-200/85 font-medium mt-0.5">Akses terpadu Pelanggan, Driver, UMKM &amp; Posko</p>
     </div>
 
-    <div class="glass-login-card rounded-3xl p-6">
-      <h2 id="authTitle" class="text-xl font-extrabold text-white text-center mb-5 tracking-wide drop-shadow">Masuk Akun</h2>
-
-      <div id="registerFields" class="hidden space-y-3.5 mb-3.5">
-        <input id="regName" type="text" placeholder="Nama Lengkap" class="w-full px-4 py-3.5 rounded-2xl text-sm font-semibold glass-input transition" />
-        <input id="regPhone" type="tel" placeholder="Nomor WhatsApp (08...)" class="w-full px-4 py-3.5 rounded-2xl text-sm font-semibold glass-input transition" />
-        <select id="regRole" class="w-full px-4 py-3.5 rounded-2xl text-sm font-bold glass-input transition">
-          <option value="customer">Penumpang / Pembeli</option>
-          <option value="driver">Mitra Pengantar (Driver)</option>
-          <option value="merchant">Mitra Pasar / UMKM</option>
-        </select>
+    <!-- Form Input Transparan -->
+    <div class="space-y-3">
+      <div id="registerFields" class="hidden space-y-2.5">
+        <div>
+          <label class="block text-[10px] font-extrabold text-blue-200 uppercase tracking-wider mb-1 ml-1">Nama Lengkap</label>
+          <input id="regName" type="text" placeholder="Nama sesuai KTP..." class="dopen-glass-input" />
+        </div>
+        <div>
+          <label class="block text-[10px] font-extrabold text-blue-200 uppercase tracking-wider mb-1 ml-1">Nomor WhatsApp</label>
+          <input id="regPhone" type="tel" placeholder="0812xxxxxxxx" class="dopen-glass-input" />
+        </div>
+        <div>
+          <label class="block text-[10px] font-extrabold text-blue-200 uppercase tracking-wider mb-1 ml-1">Daftar Sebagai</label>
+          <select id="regRole" class="dopen-glass-input cursor-pointer">
+            <option value="customer">Penumpang / Pembeli</option>
+            <option value="driver">Mitra Pengantar (Driver)</option>
+            <option value="merchant">Mitra Pasar / UMKM</option>
+          </select>
+        </div>
       </div>
 
-      <div class="space-y-3.5">
-        <input id="emailInput" type="email" placeholder="Email" class="w-full px-4 py-3.5 rounded-2xl text-sm font-semibold glass-input transition" />
-        <input id="passwordInput" type="password" placeholder="Password" class="w-full px-4 py-3.5 rounded-2xl text-sm font-semibold glass-input transition" />
+      <div>
+        <label class="block text-[10px] font-extrabold text-blue-200 uppercase tracking-wider mb-1 ml-1">Email Akun</label>
+        <input id="emailInput" type="email" onkeydown="if(event.key==='Enter') handleAuth()" placeholder="nama@email.com" class="dopen-glass-input" />
       </div>
 
-      <p id="authMessage" class="text-xs font-bold text-amber-200 bg-slate-900/60 border border-amber-400/60 rounded-xl px-3 py-2 mt-3 hidden"></p>
+      <div>
+        <label class="block text-[10px] font-extrabold text-blue-200 uppercase tracking-wider mb-1 ml-1">Kata Sandi</label>
+        <div class="relative">
+          <input id="passwordInput" type="password" onkeydown="if(event.key==='Enter') handleAuth()" placeholder="Masukkan kata sandi..." class="dopen-glass-input pr-16" />
+          <button type="button" onclick="const p=document.getElementById('passwordInput'); p.type=p.type==='password'?'text':'password'; this.innerText=p.type==='password'?'Lihat':'Tutup';" class="absolute right-2 top-1/2 -translate-y-1/2 px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-[10px] font-extrabold text-amber-300 transition">
+            Lihat
+          </button>
+        </div>
+      </div>
 
-      <button id="btnSubmitAuth" onclick="handleAuth()" class="w-full bg-gradient-to-r from-[#1264D8] to-[#1D75F2] hover:from-blue-700 hover:to-blue-600 text-white font-extrabold py-4 rounded-2xl mt-5 text-base border-2 border-amber-400 shadow-[0_10px_25px_rgba(245,158,11,0.35)] transition active:scale-[0.98]">
+      <p id="authMessage" class="hidden text-[11px] font-bold text-amber-300 bg-red-950/60 border border-red-400/50 rounded-xl px-3 py-2 text-center"></p>
+
+      <button id="btnSubmitAuth" type="button" onclick="handleAuth()" class="w-full mt-1 py-3.5 rounded-2xl bg-gradient-to-r from-[#1264D8] via-[#2563EB] to-[#0EA5E9] hover:brightness-110 text-white font-black text-xs sm:text-sm tracking-wide border-2 border-amber-400 shadow-[0_10px_25px_rgba(18,100,216,0.5)] transition active:scale-[0.98]">
         Masuk
       </button>
+    </div>
 
-      <div class="text-center mt-5 pt-4 border-t border-white/20">
-        <span id="toggleText" class="text-xs text-blue-100 font-medium">Belum punya akun?</span>
-        <button onclick="toggleAuthMode()" id="toggleBtn" class="text-sm text-amber-300 font-extrabold ml-1.5 underline decoration-amber-400 decoration-2">Daftar Baru</button>
-      </div>
+    <div class="mt-5 pt-4 border-t border-white/15 text-center text-xs text-blue-100/90">
+      <span id="toggleText">Belum punya akun?</span>
+      <button type="button" onclick="toggleAuthMode()" id="toggleBtn" class="ml-1 font-black text-amber-300 hover:text-amber-200 underline underline-offset-2">
+        Daftar Baru
+      </button>
+    </div>
+
+    <div class="mt-4 text-center text-[9px] text-blue-200/60 font-semibold tracking-wider uppercase">
+      Dopen Indonesia • Sistem Terenkripsi &amp; Terverifikasi
     </div>
   </div>
 </main>
 
 <!-- HALAMAN UTAMA APLIKASI -->
 <section id="appSection" class="hidden">
-  <div class="lg:flex lg:h-screen lg:overflow-hidden">
-    <aside id="desktopSidebar" class="hidden lg:flex lg:flex-col lg:w-64 bg-dopen text-white p-4 justify-between shrink-0 border-r-2 border-amber-400 transition-all">
-      <div>
-        <div class="relative flex items-center justify-center px-1 mb-6 min-h-[48px]">
-          <img src="logo-dopen-chrome.png" alt="Logo Dopen Chrome" class="h-11 w-auto max-w-[160px] object-contain mx-auto drop-shadow-[0_4px_12px_rgba(255,255,255,0.28)]" />
-          <button onclick="toggleDesktopSidebar()" title="Sembunyikan Menu" class="absolute right-0 w-8 h-8 rounded-lg bg-white/15 hover:bg-white/25 text-white font-bold text-sm shrink-0">✕</button>
-        </div>
-        <div id="desktopNavItems" class="space-y-2"></div>
-      </div>
-      <div class="text-[11px] text-amber-200/90 px-2 pt-3 border-t border-blue-400/40 font-semibold">Dopen • v2.9 Modular UI</div>
-    </aside>
+<div class="lg:flex lg:h-screen lg:overflow-hidden">
+<aside id="desktopSidebar" class="hidden lg:flex lg:flex-col lg:w-64 bg-dopen text-white p-4 justify-between shrink-0 border-r-2 border-amber-400 transition-all">
+<div>
+<div class="relative flex items-center justify-center px-1 mb-6 min-h-[48px]">
+<img src="logo-dopen-chrome.png?v=1" alt="Logo Dopen Chrome" class="h-11 w-auto max-w-[160px] object-contain mx-auto drop-shadow-[0_4px_12px_rgba(255,255,255,0.28)]" />
+<button onclick="toggleDesktopSidebar()" title="Sembunyikan Menu" class="absolute right-0 w-8 h-8 rounded-lg bg-white/15 hover:bg-white/25 text-white font-bold text-sm shrink-0">✕</button>
+</div>
+<div id="desktopNavItems" class="space-y-2"></div>
+</div>
+<div class="text-[11px] text-amber-200/90 px-2 pt-3 border-t border-blue-400/40 font-semibold">Dopen • v3.0 Modular UI</div>
+</aside>
 
-    <!-- Tombol Melayang Munculkan Sidebar -->
-    <button id="btnShowDesktopSidebar" onclick="toggleDesktopSidebar()" class="hidden fixed top-4 left-4 z-50 px-3.5 py-2.5 rounded-2xl bg-[#0B3E8C] hover:bg-blue-700 text-white border-2 border-amber-400 shadow-xl items-center gap-2 text-xs font-black transition active:scale-95">
-      <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
-      <span>Menu</span>
-    </button>
+<!-- Tombol Melayang Munculkan Sidebar -->
+<button id="btnShowDesktopSidebar" onclick="toggleDesktopSidebar()" class="hidden fixed top-4 left-4 z-50 px-3.5 py-2.5 rounded-2xl bg-[#0B3E8C] hover:bg-blue-700 text-white border-2 border-amber-400 shadow-xl items-center gap-2 text-xs font-black transition active:scale-95">
+<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
+<span>Menu</span>
+</button>
 
-    <!-- Tombol Melayang Munculkan Panel Radar (Saat Mode Full Peta Aktif) -->
-    <button id="btnShowRadarPanel" onclick="toggleAdminRadarPanel(false)" class="hidden fixed top-4 right-4 z-[55] px-4 py-2.5 rounded-2xl bg-[#0B3E8C] hover:bg-blue-700 text-white border-2 border-amber-400 shadow-xl items-center gap-2 text-xs font-black transition active:scale-95">
-      <span>☰ Tampilkan Panel Radar</span>
-    </button>
+<!-- Tombol Melayang Munculkan Panel Radar (Saat Mode Full Peta Aktif) -->
+<button id="btnShowRadarPanel" onclick="toggleAdminRadarPanel(false)" class="hidden fixed top-4 right-4 z-[55] px-4 py-2.5 rounded-2xl bg-[#0B3E8C] hover:bg-blue-700 text-white border-2 border-amber-400 shadow-xl items-center gap-2 text-xs font-black transition active:scale-95">
+<span>☰ Tampilkan Panel Radar</span>
+</button>
 
-    <!-- Panel Utama -->
-    <div id="rolePanel" class="order-2 lg:order-1 w-full lg:w-[460px] lg:shrink-0 p-4 relative z-20 bg-white min-h-screen lg:h-full lg:overflow-y-auto"></div>
+<!-- Panel Utama -->
+<div id="rolePanel" class="order-2 lg:order-1 w-full lg:w-[460px] lg:shrink-0 p-4 relative z-20 bg-white min-h-screen lg:h-full lg:overflow-y-auto"></div>
 
-    <!-- Area Peta Full Layar 100vh -->
-    <div id="mapWrapper" class="hidden order-1 lg:order-2 fixed inset-0 lg:static lg:flex-1 z-0">
-      <div id="map"></div>
-    </div>
-  </div>
+<!-- Area Peta Full Layar 100vh -->
+<div id="mapWrapper" class="hidden order-1 lg:order-2 fixed inset-0 lg:static lg:flex-1 z-0">
+<div id="map"></div>
+</div>
+</div>
 </section>
 
 <!-- FLOATING DOCK NAVIGATION BIRU SOFT TRANSPARAN 90% -->
@@ -299,22 +369,22 @@ body { font-family: 'Montserrat', sans-serif; }
 
 <!-- MODAL KAMERA SCANNER QR (DRIVER) -->
 <div id="qrScannerModal" class="hidden fixed inset-0 bg-slate-950/90 backdrop-blur-md z-[60] flex flex-col justify-center items-center p-5">
-  <div class="w-full max-w-sm bg-white rounded-3xl p-5 border-2 border-amber-400 shadow-2xl text-center">
-    <div class="font-extrabold text-base text-dopen mb-1">Scan QR Dopen Pay</div>
-    <p class="text-xs text-slate-500 mb-3">Arahkan kamera ke kode QR di layar HP Pelanggan</p>
-    <div id="qrReaderBox" class="w-full rounded-2xl overflow-hidden border-2 border-dopen bg-black"></div>
-    <button onclick="stopDopenQrScanner()" class="mt-4 w-full bg-slate-800 text-white font-extrabold py-3 rounded-2xl text-sm">Tutup Kamera</button>
-  </div>
+<div class="w-full max-w-sm bg-white rounded-3xl p-5 border-2 border-amber-400 shadow-2xl text-center">
+<div class="font-extrabold text-base text-dopen mb-1">Scan QR Dopen Pay</div>
+<p class="text-xs text-slate-500 mb-3">Arahkan kamera ke kode QR di layar HP Pelanggan</p>
+<div id="qrReaderBox" class="w-full rounded-2xl overflow-hidden border-2 border-dopen bg-black"></div>
+<button onclick="stopDopenQrScanner()" class="mt-4 w-full bg-slate-800 text-white font-extrabold py-3 rounded-2xl text-sm">Tutup Kamera</button>
+</div>
 </div>
 
 <!-- MODAL BAYAR QR (CUSTOMER) -->
 <div id="customerQrModal" class="hidden fixed inset-0 bg-slate-950/85 backdrop-blur-md z-[60] flex flex-col justify-center items-center p-5">
-  <div id="customerQrModalContent" class="w-full max-w-sm bg-white rounded-3xl p-5 border-2 border-amber-400 shadow-2xl text-center"></div>
+<div id="customerQrModalContent" class="w-full max-w-sm bg-white rounded-3xl p-5 border-2 border-amber-400 shadow-2xl text-center"></div>
 </div>
 
 <!-- MODAL MODERN PENGGANTI ALERT / CONFIRM / PROMPT -->
 <div id="dopenCustomDialog" class="hidden fixed inset-0 bg-slate-950/75 backdrop-blur-md z-[70] flex flex-col justify-center items-center p-5">
-  <div id="dopenCustomDialogBox" class="w-full max-w-sm bg-white/95 backdrop-blur-xl rounded-3xl p-5 border-2 border-amber-400 shadow-2xl text-center"></div>
+<div id="dopenCustomDialogBox" class="w-full max-w-sm bg-white/95 backdrop-blur-xl rounded-3xl p-5 border-2 border-amber-400 shadow-2xl text-center"></div>
 </div>
 
 <!-- TOAST NOTIFIKASI MENGAMBANG -->
@@ -322,7 +392,7 @@ body { font-family: 'Montserrat', sans-serif; }
 
 <!-- Modal Detail Mitra (Data Lengkap, Berkas, Sanksi & Reward) -->
 <div id="partnerDetailModal" class="hidden fixed inset-0 z-[90] bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
-  <div id="partnerDetailModalContent" class="bg-white border-2 border-amber-400 rounded-3xl max-w-2xl w-full max-h-[88vh] overflow-y-auto p-5 shadow-2xl animate-dopen-card"></div>
+<div id="partnerDetailModalContent" class="bg-white border-2 border-amber-400 rounded-3xl max-w-2xl w-full max-h-[88vh] overflow-y-auto p-5 shadow-2xl animate-dopen-card"></div>
 </div>
 
 <script src="config.js"></script>
@@ -337,7 +407,7 @@ body { font-family: 'Montserrat', sans-serif; }
 <script src="app-admin-partners.js?v=2"></script>
 <script src="app-admin-finance.js?v=5"></script>
 <script src="app-admin-analytics.js?v=2"></script>
-<script src="app-admin-settings.js?v=6"></script>
+<script src="app-admin-settings.js?v=7"></script>
 <script src="app-admin-audit.js?v=3"></script>
 <script src="app-admin.js?v=8"></script>
 <script src="app-pwa.js?v=1"></script>

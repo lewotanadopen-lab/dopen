@@ -624,8 +624,14 @@ async function assignCityAdminRole(targetRole) {
   const zoneId = needZone ? zoneSel.value : null;
   const zoneName = zoneSel?.options[zoneSel.selectedIndex]?.text || '-';
 
-  const { error } = await window.sb.from('profiles').update({ role: targetRole, assigned_zone_id: zoneId }).eq('id', userSel.value);
-  if (error) return showDopenAlert('Gagal Ubah RBAC', error.message);
+  const { data, error } = await window.sb.rpc('admin_assign_user_role', {
+    p_target_user_id: userSel.value,
+    p_new_role: targetRole,
+    p_zone_id: zoneId
+  });
+  if (error || !data?.ok) {
+    return showDopenAlert('Gagal Ubah RBAC', error?.message || data?.error || 'Perubahan jabatan ditolak oleh server.');
+  }
 
   const roleDesc = targetRole === 'city_admin'
     ? `Diangkat menjadi City Admin (${zoneName})`
@@ -635,6 +641,7 @@ async function assignCityAdminRole(targetRole) {
   showDopenToast(roleDesc + '!');
   renderAdminSettingsTab();
 }
+
 async function updateZoneConfig(zoneId, zoneName) {
   const radKm = Math.max(5, Number(document.getElementById(`radKm-${zoneId}`).value) || 35);
   const maxDrv = Math.max(1, Number(document.getElementById(`maxDrv-${zoneId}`).value) || 50);

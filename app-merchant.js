@@ -1,9 +1,28 @@
-// app-merchant.js - Dashboard Mitra UMKM (Verifikasi KTP & Lapak, Antrean Pesanan, Katalog Stok 1-Klik, & Analitik Lapak)
+// app-merchant.js - Dashboard Mitra UMKM (Verifikasi NIK & Lapak, Antrean Pesanan, Katalog Stok 1-Klik, Rekening Pencairan Terverifikasi & Analitik Lapak)
 let currentMerchantProfile = null;
 let editingProductId = null;
 
 function fmtRpMerchant(val) {
   return 'Rp ' + (Number(val) || 0).toLocaleString('id-ID');
+}
+
+function escMerchAttr(val) {
+  return String(val ?? '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+}
+
+function validateMerchantNikLocal(rawNik) {
+  const nik = String(rawNik || '').replace(/\s+/g, '');
+  if (!/^\d{16}$/.test(nik)) {
+    return { valid: false, error: 'NIK Pemilik KTP wajib tepat 16 digit angka.' };
+  }
+  const prov = parseInt(nik.slice(0, 2), 10);
+  let dd = parseInt(nik.slice(6, 8), 10);
+  const mm = parseInt(nik.slice(8, 10), 10);
+  if (dd > 40) dd -= 40;
+  if (prov < 11 || prov > 99 || dd < 1 || dd > 31 || mm < 1 || mm > 12) {
+    return { valid: false, error: 'Format NIK 16 digit tidak valid. Periksa kembali angka pada KTP Anda.' };
+  }
+  return { valid: true, nik };
 }
 
 // =========================================================================
@@ -25,7 +44,6 @@ async function loadOrInitMerchantProfile() {
     return existing;
   }
 
-  // Jika belum ada baris lapak, buat draf awal otomatis
   const defaultZoneId = st.activeZone?.id || st.allZones?.[0]?.id || null;
   const { data: created } = await window.sb
     .from('merchants')
@@ -47,6 +65,7 @@ async function loadOrInitMerchantProfile() {
 }
 
 function renderMerchantVerificationGate(shop) {
+  const p = window.DOPEN_STATE?.profile || {};
   const isPending = shop.verification_status === 'pending';
   const isRejected = shop.verification_status === 'rejected';
 
@@ -56,7 +75,7 @@ function renderMerchantVerificationGate(shop) {
         <div class="w-14 h-14 rounded-2xl bg-amber-400 text-slate-900 font-black text-2xl flex items-center justify-center mx-auto shadow">⏳</div>
         <div class="font-black text-base text-slate-900">Berkas Sedang Diverifikasi Admin</div>
         <p class="text-xs text-slate-600 leading-relaxed">
-          Terima kasih! Berkas KTP & Foto Depan Lapak <strong>${shop.shop_name}</strong> sudah kami terima dan sedang diperiksa oleh Admin Kota. Begitu disetujui, tombol <strong>Buka Toko</strong> akan otomatis aktif.
+          Terima kasih! Berkas NIK, KTP & Foto Depan Lapak <strong>${shop.shop_name}</strong> sudah kami terima dan sedang diperiksa oleh Admin Kota. Begitu disetujui, tombol <strong>Buka Toko</strong> akan otomatis aktif.
         </p>
         <div class="grid grid-cols-2 gap-2 pt-2">
           ${shop.ktp_url ? `<img src="${shop.ktp_url}" class="w-full h-24 object-cover rounded-xl border border-amber-300" alt="KTP" />` : ''}
@@ -73,20 +92,24 @@ function renderMerchantVerificationGate(shop) {
     <div class="bg-white border-2 border-amber-400 rounded-3xl p-4 space-y-3.5 shadow-md animate-dopen-card">
       <div class="bg-gradient-to-r from-[#051E4A] to-[#1264D8] text-white rounded-2xl p-4 border border-amber-400">
         <span class="px-2 py-0.5 rounded-full bg-amber-400 text-slate-900 text-[9px] font-black uppercase">LANGKAH WAJIB MITRA UMKM</span>
-        <h3 class="text-base font-black mt-1">Lengkapi Berkas Verifikasi Lapak</h3>
-        <p class="text-[11px] text-blue-100 mt-0.5">Upload KTP Pemilik dan Foto Depan Lapak agar toko Anda bisa mulai menerima pesanan di Dopen.</p>
+        <h3 class="text-base font-black mt-1">Lengkapi NIK & Berkas Verifikasi Lapak</h3>
+        <p class="text-[11px] text-blue-100 mt-0.5">Isi NIK Pemilik 16 digit, upload KTP Pemilik dan Foto Depan Lapak agar toko Anda bisa mulai menerima pesanan di Dopen.</p>
       </div>
 
       ${isRejected ? `
         <div class="bg-red-50 border border-red-300 text-red-700 rounded-xl p-3 text-xs font-bold">
-          Pengajuan sebelumnya ditolak. Pastikan foto KTP & foto lapak terlihat jelas, lalu kirim ulang.
+          Pengajuan sebelumnya ditolak. Pastikan NIK, foto KTP & foto lapak terlihat jelas, lalu kirim ulang.
         </div>
       ` : ''}
 
       <div class="space-y-2.5 text-xs">
         <div>
+          <label class="text-[10px] font-extrabold text-slate-500 uppercase ml-1">Nomor NIK KTP Pemilik (16 Digit)</label>
+          <input id="verifMerchantNik" type="text" inputmode="numeric" maxlength="16" value="${escMerchAttr(p.nik_number || '')}" placeholder="16 digit angka sesuai KTP pemilik..." class="dopen-input mt-0.5 font-mono font-bold tracking-wider" />
+        </div>
+        <div>
           <label class="text-[10px] font-extrabold text-slate-500 uppercase ml-1">Nama Toko / Warung</label>
-          <input id="verifShopName" type="text" value="${(shop.shop_name || '').replace(/"/g, '&quot;')}" placeholder="cth: Warung Se'i Babi Oebobo" class="dopen-input mt-0.5" />
+          <input id="verifShopName" type="text" value="${escMerchAttr(shop.shop_name || '')}" placeholder="cth: Warung Se'i Oebobo" class="dopen-input mt-0.5" />
         </div>
         <div class="grid grid-cols-2 gap-2">
           <div>
@@ -99,24 +122,24 @@ function renderMerchantVerificationGate(shop) {
           </div>
           <div>
             <label class="text-[10px] font-extrabold text-slate-500 uppercase ml-1">Jam Operasional</label>
-            <input id="verifShopHours" type="text" value="${(shop.open_hours || '08:00 - 21:00').replace(/"/g, '&quot;')}" placeholder="08:00 - 21:00" class="dopen-input mt-0.5" />
+            <input id="verifShopHours" type="text" value="${escMerchAttr(shop.open_hours || '08:00 - 21:00')}" placeholder="08:00 - 21:00" class="dopen-input mt-0.5" />
           </div>
         </div>
         <div>
           <label class="text-[10px] font-extrabold text-slate-500 uppercase ml-1">Alamat Lengkap Lapak</label>
-          <input id="verifShopAddr" type="text" value="${(shop.address || '').replace(/"/g, '&quot;')}" placeholder="Jl. ..., Kelurahan, Kecamatan" class="dopen-input mt-0.5" />
+          <input id="verifShopAddr" type="text" value="${escMerchAttr(shop.address || '')}" placeholder="Jl. ..., Kelurahan, Kecamatan" class="dopen-input mt-0.5" />
         </div>
 
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
           <label class="block border-2 border-dashed border-amber-400 bg-blue-50/50 hover:bg-blue-50 rounded-2xl p-3 text-center cursor-pointer transition">
             <div class="font-black text-dopen mb-0.5">${DOPEN_ICONS.camera} Foto KTP Pemilik</div>
-            <div id="verifKtpLabel" class="text-[10px] text-slate-500 font-semibold">Wajib jelas & tidak buram</div>
+            <div id="verifKtpLabel" class="text-[10px] text-slate-500 font-semibold">${shop.ktp_url ? 'Sudah ada (klik ganti)' : 'Wajib jelas & tidak buram'}</div>
             <input id="verifKtpInput" type="file" accept="image/*" onchange="document.getElementById('verifKtpLabel').innerText = this.files[0]?.name || 'KTP dipilih'" class="hidden" />
           </label>
 
           <label class="block border-2 border-dashed border-amber-400 bg-blue-50/50 hover:bg-blue-50 rounded-2xl p-3 text-center cursor-pointer transition">
             <div class="font-black text-dopen mb-0.5">${DOPEN_ICONS.camera} Foto Depan Lapak</div>
-            <div id="verifShopPhotoLabel" class="text-[10px] text-slate-500 font-semibold">Tampak depan warung/toko</div>
+            <div id="verifShopPhotoLabel" class="text-[10px] text-slate-500 font-semibold">${shop.shop_photo_url ? 'Sudah ada (klik ganti)' : 'Tampak depan warung/toko'}</div>
             <input id="verifShopPhotoInput" type="file" accept="image/*" onchange="document.getElementById('verifShopPhotoLabel').innerText = this.files[0]?.name || 'Foto lapak dipilih'" class="hidden" />
           </label>
         </div>
@@ -131,6 +154,8 @@ function renderMerchantVerificationGate(shop) {
 
 async function submitMerchantVerification() {
   if (!currentMerchantProfile) return;
+  const st = window.DOPEN_STATE;
+  const rawNik = document.getElementById('verifMerchantNik')?.value.trim() || '';
   const shopName = document.getElementById('verifShopName')?.value.trim();
   const category = document.getElementById('verifShopCat')?.value;
   const openHours = document.getElementById('verifShopHours')?.value.trim() || '08:00 - 21:00';
@@ -139,12 +164,25 @@ async function submitMerchantVerification() {
   const shopFile = document.getElementById('verifShopPhotoInput')?.files?.[0];
   const btn = document.getElementById('btnSubmitMerchantVerif');
 
+  const nikCheck = validateMerchantNikLocal(rawNik);
+  if (!nikCheck.valid) return showDopenAlert('NIK Pemilik Tidak Valid', nikCheck.error);
   if (!shopName || !address) return showDopenToast('Nama toko dan alamat wajib diisi!', 'error');
   if (!ktpFile && !currentMerchantProfile.ktp_url) return showDopenToast('Upload Foto KTP Pemilik terlebih dahulu!', 'error');
   if (!shopFile && !currentMerchantProfile.shop_photo_url) return showDopenToast('Upload Foto Depan Lapak terlebih dahulu!', 'error');
 
   btn.disabled = true; btn.innerText = 'Mengunggah berkas...';
   try {
+    const { error: nikErr } = await window.sb.from('profiles').update({
+      nik_number: nikCheck.nik
+    }).eq('id', st.user.id);
+
+    if (nikErr) {
+      if (nikErr.code === '23505' || (nikErr.message || '').includes('idx_profiles_unique_nik')) {
+        return showDopenAlert('NIK Sudah Terdaftar', 'Nomor NIK ini sudah digunakan pada akun lain di sistem Dopen.');
+      }
+      return showDopenAlert('Gagal Simpan NIK', nikErr.message);
+    }
+
     const ktpUrl = ktpFile ? await compressProductImage(ktpFile, 640) : currentMerchantProfile.ktp_url;
     const shopPhotoUrl = shopFile ? await compressProductImage(shopFile, 640) : currentMerchantProfile.shop_photo_url;
 
@@ -159,7 +197,8 @@ async function submitMerchantVerification() {
     }).eq('id', currentMerchantProfile.id);
 
     if (error) return showDopenAlert('Gagal Mengirim Berkas', error.message);
-    showDopenToast('Berkas berhasil dikirim! Menunggu persetujuan Admin.');
+    await refreshProfile();
+    showDopenToast('Berkas & NIK berhasil dikirim! Menunggu persetujuan Admin.');
     renderMerchantOrders();
   } finally {
     if (btn) { btn.disabled = false; btn.innerText = 'Kirim Berkas Verifikasi ke Admin'; }
@@ -191,6 +230,7 @@ async function updateMerchantOrderStatus(orderId, nextStatus, labelMsg) {
 
 async function renderMerchantOrders() {
   toggleCustomerMapPicker(false);
+  const st = window.DOPEN_STATE;
   const panel = document.getElementById('rolePanel');
   if (!panel) return;
   if (typeof setDopenLoading === 'function') setDopenLoading(true);
@@ -202,7 +242,6 @@ async function renderMerchantOrders() {
       return;
     }
 
-    // Jika belum diverifikasi, tampilkan gerbang upload berkas
     if (shop.verification_status !== 'verified') {
       panel.innerHTML = `${renderEmbeddedUserStrip()}${renderMerchantVerificationGate(shop)}`;
       return;
@@ -220,15 +259,29 @@ async function renderMerchantOrders() {
     const todayCompleted = allFoodOrders.filter(o => o.status === 'completed' && (o.created_at || '').startsWith(todayStr));
     const todayOmzet = todayCompleted.reduce((s, o) => s + (Number(o.food_subtotal) || Number(o.final_fare) || 0), 0);
     const activeOrders = allFoodOrders.filter(o => ['searching', 'accepted', 'arrived_pickup', 'preparing', 'ready_for_pickup', 'on_trip'].includes(o.status));
+    const merchCommPct = Number(st.activeZone?.merchant_commission_pct ?? 10);
+    const bankOk = st.profile?.bank_verification_status === 'verified';
 
     panel.innerHTML = `
       ${renderEmbeddedUserStrip()}
 
-      <!-- HEADER STATUS LAPAK 1-KLIK -->
+      ${!bankOk ? `
+        <button onclick="switchTab('wallet')" class="w-full bg-amber-50 hover:bg-amber-100 border-2 border-amber-400 rounded-2xl p-3 mb-3 flex justify-between items-center text-left text-xs shadow-sm animate-dopen-card">
+          <div>
+            <div class="font-black text-amber-900">Lengkapi Rekening Pencairan Dana UMKM</div>
+            <div class="text-[10px] text-amber-800">Upload foto buku tabungan / screenshot m-Banking di menu Lapak agar pencairan lancar</div>
+          </div>
+          <span class="px-2.5 py-1 rounded-xl bg-dopen text-white font-black text-[10px] shrink-0">Isi →</span>
+        </button>
+      ` : ''}
+
       <div class="bg-gradient-to-br from-[#04183B] via-[#0B3E8C] to-[#1264D8] text-white rounded-3xl p-4 mb-4 border-2 border-amber-400 shadow-lg animate-dopen-card">
         <div class="flex justify-between items-center gap-2 mb-3">
           <div>
-            <span class="px-2 py-0.5 rounded-full bg-emerald-400 text-slate-900 text-[9px] font-black uppercase">✓ MITRA TERVERIFIKASI</span>
+            <div class="flex flex-wrap items-center gap-1.5">
+              <span class="px-2 py-0.5 rounded-full bg-emerald-400 text-slate-900 text-[9px] font-black uppercase">✓ MITRA TERVERIFIKASI</span>
+              <span class="px-2 py-0.5 rounded-full bg-white/15 text-blue-100 text-[9px] font-bold">Komisi ${merchCommPct}%</span>
+            </div>
             <h3 class="text-base font-black mt-1 leading-tight">${shop.shop_name}</h3>
             <div class="text-[10px] text-blue-200">${shop.category || 'UMKM'} • ${shop.open_hours || '08:00 - 21:00'}</div>
           </div>
@@ -436,10 +489,13 @@ async function deleteMerchantProduct(prodId, prodName) {
 }
 
 // =========================================================================
-// 3. MENU LAPAK (PERFORMA OMZET & PENGATURAN PROFIL TOKO)
+// 3. MENU LAPAK (PERFORMA OMZET, REKENING PENCAIRAN BANK & PROFIL TOKO)
 // =========================================================================
 async function renderMerchantLapakTab() {
   toggleCustomerMapPicker(false);
+  const st = window.DOPEN_STATE;
+  const p = st.profile || {};
+  const zone = st.activeZone || {};
   const panel = document.getElementById('rolePanel');
   if (!panel) return;
   if (typeof setDopenLoading === 'function') setDopenLoading(true);
@@ -463,6 +519,12 @@ async function renderMerchantLapakTab() {
     const omzetToday = list.filter(o => (o.created_at || '').startsWith(todayStr)).reduce((s, o) => s + (Number(o.food_subtotal) || Number(o.final_fare) || 0), 0);
     const omzetMonth = list.filter(o => (o.created_at || '').startsWith(monthPrefix)).reduce((s, o) => s + (Number(o.food_subtotal) || Number(o.final_fare) || 0), 0);
 
+    const primaryBank = zone.primary_payout_bank || 'BRI';
+    const otherFee = Number(zone.other_bank_admin_fee ?? 2500);
+    const minWd = Number(zone.min_withdraw_amount ?? 50000);
+    const schedule = zone.payout_schedule_note || 'Diproses 2x sehari pukul 11.00 & 16.00 WITA';
+    const bStatus = p.bank_verification_status || 'unverified';
+
     panel.innerHTML = `
       ${renderEmbeddedUserStrip()}
 
@@ -484,6 +546,46 @@ async function renderMerchantLapakTab() {
         </div>
       </div>
 
+      <!-- REKENING PENCAIRAN DANA UMKM -->
+      <div class="bg-white border-2 ${bStatus === 'verified' ? 'border-emerald-300' : 'border-amber-400'} rounded-3xl p-4 mb-4 space-y-2.5 text-xs shadow-sm animate-dopen-card">
+        <div class="flex justify-between items-center">
+          <div class="font-black text-sm text-dopen">Rekening Pencairan Dana UMKM</div>
+          <span class="px-2 py-0.5 rounded-lg text-[9px] font-black uppercase ${bStatus === 'verified' ? 'bg-emerald-100 text-emerald-800' : (bStatus === 'pending' ? 'bg-amber-100 text-amber-900' : 'bg-slate-200 text-slate-600')}">
+            ${bStatus === 'verified' ? '✓ TERVERIFIKASI' : (bStatus === 'pending' ? '⏳ MENUNGGU ADMIN' : bStatus)}
+          </span>
+        </div>
+
+        <div class="p-2.5 bg-blue-50/70 rounded-xl border border-blue-200 text-[10px] text-slate-700 leading-relaxed">
+          Pencairan ke <strong>${primaryBank} = GRATIS (Rp 0)</strong>. Bank lain dipotong biaya BI-FAST <strong>${fmtRpMerchant(otherFee)}</strong>. Min. tarik <strong>${fmtRpMerchant(minWd)}</strong> (${schedule}). <strong>Nama rekening wajib sama dengan KTP pemilik.</strong>
+        </div>
+
+        <div class="grid grid-cols-2 gap-2">
+          <div>
+            <label class="text-[10px] font-bold text-slate-500 ml-1">Nama Bank</label>
+            <select id="merchBankName" class="dopen-input mt-0.5">
+              ${['BRI', 'Bank NTT', 'Mandiri', 'BNI', 'BTN', 'BCA', 'BSI', 'SeaBank', 'Bank Jago', 'Lainnya'].map(b => `<option value="${b}" ${(p.bank_name || primaryBank) === b ? 'selected' : ''}>${b}${b === primaryBank ? ' (GRATIS Rp 0)' : ''}</option>`).join('')}
+            </select>
+          </div>
+          <div>
+            <label class="text-[10px] font-bold text-slate-500 ml-1">Nomor Rekening</label>
+            <input id="merchBankAcc" type="text" inputmode="numeric" value="${escMerchAttr(p.bank_account_number || '')}" placeholder="No. Rekening..." class="dopen-input mt-0.5 font-mono font-bold" />
+          </div>
+        </div>
+        <div>
+          <label class="text-[10px] font-bold text-slate-500 ml-1">Nama Pemilik Rekening (Sesuai KTP)</label>
+          <input id="merchBankHolder" type="text" value="${escMerchAttr(p.bank_account_holder || p.full_name || '')}" class="dopen-input mt-0.5" />
+        </div>
+        ${p.bank_book_photo_url ? `<img src="${p.bank_book_photo_url}" class="w-full max-h-32 object-cover rounded-xl border border-amber-300" alt="Bukti Rekening" />` : ''}
+        <label class="block border-2 border-dashed border-amber-400 bg-blue-50/40 rounded-xl p-2.5 text-center cursor-pointer font-bold text-slate-700">
+          ${DOPEN_ICONS.camera} <span id="merchBankPhotoLbl">${p.bank_book_photo_url ? 'Ganti Foto Buku Tabungan / m-Banking' : 'Upload Foto Buku Tabungan / Screenshot m-Banking *'}</span>
+          <input id="merchBankPhotoFile" type="file" accept="image/*" onchange="document.getElementById('merchBankPhotoLbl').innerText = this.files[0]?.name || 'Foto dipilih'" class="hidden" />
+        </label>
+        <button id="btnSaveMerchBank" onclick="saveMerchantBankProfile()" class="w-full bg-dopen hover:bg-blue-700 text-white font-extrabold py-2.5 rounded-xl border border-amber-400 shadow">
+          Simpan Rekening (Verifikasi Admin)
+        </button>
+      </div>
+
+      <!-- PENGATURAN PROFIL LAPAK -->
       <div class="bg-white border-2 border-slate-200 rounded-3xl p-4 space-y-3 text-xs shadow-sm animate-dopen-card">
         <div class="flex justify-between items-center">
           <div class="font-black text-sm text-dopen">Pengaturan Profil Lapak</div>
@@ -492,21 +594,21 @@ async function renderMerchantLapakTab() {
 
         <div>
           <label class="text-[10px] font-extrabold text-slate-500 uppercase ml-1">Nama Lapak</label>
-          <input id="editShopName" type="text" value="${(shop.shop_name || '').replace(/"/g, '&quot;')}" class="dopen-input mt-0.5" />
+          <input id="editShopName" type="text" value="${escMerchAttr(shop.shop_name || '')}" class="dopen-input mt-0.5" />
         </div>
         <div class="grid grid-cols-2 gap-2">
           <div>
             <label class="text-[10px] font-extrabold text-slate-500 uppercase ml-1">Kategori</label>
-            <input id="editShopCat" type="text" value="${(shop.category || '').replace(/"/g, '&quot;')}" class="dopen-input mt-0.5" />
+            <input id="editShopCat" type="text" value="${escMerchAttr(shop.category || '')}" class="dopen-input mt-0.5" />
           </div>
           <div>
             <label class="text-[10px] font-extrabold text-slate-500 uppercase ml-1">Jam Buka</label>
-            <input id="editShopHours" type="text" value="${(shop.open_hours || '08:00 - 21:00').replace(/"/g, '&quot;')}" class="dopen-input mt-0.5" />
+            <input id="editShopHours" type="text" value="${escMerchAttr(shop.open_hours || '08:00 - 21:00')}" class="dopen-input mt-0.5" />
           </div>
         </div>
         <div>
           <label class="text-[10px] font-extrabold text-slate-500 uppercase ml-1">Alamat Lapak</label>
-          <input id="editShopAddr" type="text" value="${(shop.address || '').replace(/"/g, '&quot;')}" class="dopen-input mt-0.5" />
+          <input id="editShopAddr" type="text" value="${escMerchAttr(shop.address || '')}" class="dopen-input mt-0.5" />
         </div>
         <button onclick="saveMerchantLapakProfile()" class="w-full bg-dopen hover:bg-blue-700 text-white font-extrabold py-2.5 rounded-xl border border-amber-400 shadow">
           Simpan Profil Lapak
@@ -515,6 +617,42 @@ async function renderMerchantLapakTab() {
     `;
   } finally {
     if (typeof setDopenLoading === 'function') setDopenLoading(false);
+  }
+}
+
+async function saveMerchantBankProfile() {
+  const st = window.DOPEN_STATE;
+  const p = st.profile || {};
+  const bankName = document.getElementById('merchBankName')?.value || '';
+  const accNum = (document.getElementById('merchBankAcc')?.value || '').replace(/\s+/g, '');
+  const holder = (document.getElementById('merchBankHolder')?.value || '').trim();
+  const file = document.getElementById('merchBankPhotoFile')?.files?.[0];
+  const btn = document.getElementById('btnSaveMerchBank');
+
+  if (!bankName || accNum.length < 6 || !holder) {
+    return showDopenToast('Lengkapi Nama Bank, Nomor Rekening, dan Nama Pemilik!', 'error');
+  }
+  if (!file && !p.bank_book_photo_url) {
+    return showDopenToast('Wajib upload foto buku tabungan atau screenshot halaman rekening m-Banking!', 'error');
+  }
+
+  if (btn) { btn.disabled = true; btn.innerText = 'Menyimpan...'; }
+  try {
+    const photoUrl = file ? await compressProductImage(file, 600) : p.bank_book_photo_url;
+    const { error } = await window.sb.from('profiles').update({
+      bank_name: bankName,
+      bank_account_number: accNum,
+      bank_account_holder: holder,
+      bank_book_photo_url: photoUrl,
+      bank_verification_status: 'pending'
+    }).eq('id', st.user.id);
+
+    if (error) return showDopenAlert('Gagal Simpan Rekening', error.message);
+    await refreshProfile();
+    showDopenToast('Rekening UMKM tersimpan & menunggu verifikasi keamanan Admin!');
+    renderMerchantLapakTab();
+  } finally {
+    if (btn) { btn.disabled = false; btn.innerText = 'Simpan Rekening (Verifikasi Admin)'; }
   }
 }
 

@@ -1,4 +1,4 @@
-// app-core.js - Inti Dopen (RBAC, MFA 2FA, Auto-Logout, Chat, Rekening Kerja & QR Validasi Publik, Sidebar, Analisa, Buku Kas & Pengaturan)
+// app-core.js - Inti Dopen (RBAC, Pitstop Head, Polygon Geofence, MFA 2FA, Auto-Logout, Chat, Rekening Kerja & QR Validasi Publik)
 let isRegisterMode = false;
 let gpsInterval = null;
 let wakeLock = null;
@@ -128,29 +128,29 @@ async function printWorkStatementDocument(reqId) {
     <!DOCTYPE html>
     <html lang="id">
     <head>
-      <meta charset="UTF-8" />
-      <title>Rekening Kerja Dopen - ${doc.document_code}</title>
-      <style>
-        body { font-family: Arial, Helvetica, sans-serif; color: #0f172a; margin: 0; padding: 32px; background: #fff; }
-        .header { display: flex; justify-content: space-between; align-items: center; border-bottom: 3px solid #0B3E8C; padding-bottom: 14px; margin-bottom: 22px; }
-        .brand { font-size: 24px; font-weight: 900; color: #0B3E8C; letter-spacing: 1px; }
-        .subbrand { font-size: 11px; color: #475569; margin-top: 2px; }
-        .doc-title { text-align: center; margin: 18px 0; }
-        .doc-title h2 { margin: 0; font-size: 18px; text-transform: uppercase; color: #0B3E8C; }
-        .doc-title div { font-size: 12px; font-weight: 700; color: #64748b; margin-top: 4px; }
-        table { width: 100%; border-collapse: collapse; margin-bottom: 18px; font-size: 13px; }
-        td, th { padding: 9px 12px; border: 1px solid #cbd5e1; text-align: left; }
-        th { background: #eff6ff; color: #0B3E8C; font-weight: 700; }
-        .summary-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-bottom: 20px; }
-        .card { border: 1.5px solid #f59e0b; background: #f8fafc; border-radius: 10px; padding: 12px; text-align: center; }
-        .card .lbl { font-size: 11px; color: #64748b; font-weight: 700; }
-        .card .val { font-size: 18px; font-weight: 900; color: #0B3E8C; margin-top: 4px; }
-        .footer { display: flex; justify-content: space-between; align-items: center; margin-top: 26px; border-top: 1px dashed #cbd5e1; padding-top: 16px; }
-        .qr-box { text-align: center; }
-        .qr-box img { width: 125px; height: 125px; border: 1px solid #cbd5e1; padding: 4px; border-radius: 8px; }
-        .disclaimer { font-size: 10px; color: #475569; background: #f1f5f9; padding: 10px 12px; border-radius: 8px; margin-top: 18px; line-height: 1.5; }
-        @media print { .no-print { display: none; } body { padding: 14px; } }
-      </style>
+    <meta charset="UTF-8" />
+    <title>Rekening Kerja Dopen - ${doc.document_code}</title>
+    <style>
+      body { font-family: Arial, Helvetica, sans-serif; color: #0f172a; margin: 0; padding: 32px; background: #fff; }
+      .header { display: flex; justify-content: space-between; align-items: center; border-bottom: 3px solid #0B3E8C; padding-bottom: 14px; margin-bottom: 22px; }
+      .brand { font-size: 24px; font-weight: 900; color: #0B3E8C; letter-spacing: 1px; }
+      .subbrand { font-size: 11px; color: #475569; margin-top: 2px; }
+      .doc-title { text-align: center; margin: 18px 0; }
+      .doc-title h2 { margin: 0; font-size: 18px; text-transform: uppercase; color: #0B3E8C; }
+      .doc-title div { font-size: 12px; font-weight: 700; color: #64748b; margin-top: 4px; }
+      table { width: 100%; border-collapse: collapse; margin-bottom: 18px; font-size: 13px; }
+      td, th { padding: 9px 12px; border: 1px solid #cbd5e1; text-align: left; }
+      th { background: #eff6ff; color: #0B3E8C; font-weight: 700; }
+      .summary-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-bottom: 20px; }
+      .card { border: 1.5px solid #f59e0b; background: #f8fafc; border-radius: 10px; padding: 12px; text-align: center; }
+      .card .lbl { font-size: 11px; color: #64748b; font-weight: 700; }
+      .card .val { font-size: 18px; font-weight: 900; color: #0B3E8C; margin-top: 4px; }
+      .footer { display: flex; justify-content: space-between; align-items: center; margin-top: 26px; border-top: 1px dashed #cbd5e1; padding-top: 16px; }
+      .qr-box { text-align: center; }
+      .qr-box img { width: 125px; height: 125px; border: 1px solid #cbd5e1; padding: 4px; border-radius: 8px; }
+      .disclaimer { font-size: 10px; color: #475569; background: #f1f5f9; padding: 10px 12px; border-radius: 8px; margin-top: 18px; line-height: 1.5; }
+      @media print { .no-print { display: none; } body { padding: 14px; } }
+    </style>
     </head>
     <body>
       <div class="no-print" style="margin-bottom:16px; text-align:right;">
@@ -243,7 +243,7 @@ function isAnyAdmin() {
 }
 
 function isPitstopHead() {
-return window.DOPEN_STATE?.profile?.role === 'pitstop_head';
+  return window.DOPEN_STATE?.profile?.role === 'pitstop_head';
 }
 
 function isDesktopViewport() {
@@ -531,7 +531,7 @@ function showDopenAlert(title, message, btnText = 'Mengerti') {
     box.innerHTML = `
       <div class="w-12 h-12 rounded-2xl bg-blue-50 text-dopen border-2 border-amber-400 flex items-center justify-center mx-auto mb-3 font-black text-lg">i</div>
       <div class="font-extrabold text-base text-slate-900 mb-1">${title}</div>
-      <p class="text-xs text-slate-600 leading-relaxed mb-4">${message}</p>
+      <div class="text-xs text-slate-600 leading-relaxed mb-4">${message}</div>
       <button id="btnDopenDialogOk" class="w-full bg-dopen text-white font-extrabold py-3 rounded-2xl border-2 border-amber-400 shadow text-xs">
         ${btnText}
       </button>
@@ -868,9 +868,10 @@ function getDistanceKmBetween(lat1, lon1, lat2, lon2) {
   return R * (2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a)));
 }
 
-funcfunction autoDetectActiveZone(lat, lng) {
+function autoDetectActiveZone(lat, lng) {
   const st = window.DOPEN_STATE;
   if (!st.allZones || st.allZones.length === 0) return;
+
   if ((isCityAdmin() || isPitstopHead()) && st.profile?.assigned_zone_id) {
     const assigned = st.allZones.find(z => z.id === st.profile.assigned_zone_id);
     if (assigned) { st.activeZone = assigned; isZoneAvailable = true; return; }
@@ -908,14 +909,14 @@ function renderEmbeddedUserStrip() {
   const p = st.profile;
   if (!p) return '';
   const roleLabel = isSuperAdmin() ? 'SUPER ADMIN'
-: isCityAdmin() ? 'ADMIN KOTA'
-: isPitstopHead() ? 'KEPALA BENGKEL'
-: (p.role === 'merchant' ? 'MITRA UMKM' : p.role.toUpperCase());
+    : isCityAdmin() ? 'ADMIN KOTA'
+    : isPitstopHead() ? 'KEPALA BENGKEL'
+    : (p.role === 'merchant' ? 'MITRA UMKM' : p.role.toUpperCase());
 
-const assignedZone = (isCityAdmin() || isPitstopHead()) && st.allZones
-? st.allZones.find(z => z.id === p.assigned_zone_id)
-: null;
-  
+  const assignedZone = (isCityAdmin() || isPitstopHead()) && st.allZones
+    ? st.allZones.find(z => z.id === p.assigned_zone_id)
+    : null;
+
   const activeZoneObj = assignedZone || st.activeZone || null;
   const zoneBadge = isSuperAdmin()
     ? 'Pusat (Multi-Kota)'
@@ -945,9 +946,9 @@ const assignedZone = (isCityAdmin() || isPitstopHead()) && st.allZones
           </div>
         </button>
         <div class="text-right">
-<div class="text-[10px] text-amber-200 font-semibold">${isAnyAdmin() ? 'Akses Panel' : (isPitstopHead() ? 'Unit Layanan' : 'Saldo Dopen')}</div>
-<div class="text-sm font-black text-white">${isAnyAdmin() ? (isSuperAdmin() ? 'FULL RBAC' : 'CABANG') : (isPitstopHead() ? 'PITSTOP POSKO' : 'Rp ' + Number(p.wallet_balance).toLocaleString('id-ID'))}</div>
-</div>
+          <div class="text-[10px] text-amber-200 font-semibold">${isAnyAdmin() ? 'Akses Panel' : (isPitstopHead() ? 'Unit Layanan' : 'Saldo Dopen')}</div>
+          <div class="text-sm font-black text-white">${isAnyAdmin() ? (isSuperAdmin() ? 'FULL RBAC' : 'CABANG') : (isPitstopHead() ? 'PITSTOP POSKO' : 'Rp ' + Number(p.wallet_balance).toLocaleString('id-ID'))}</div>
+        </div>
       </div>
     </div>
     ${pinnedAnnouncement ? `<div class="bg-amber-50 border-2 border-amber-400 rounded-2xl px-3.5 py-2.5 mb-2.5 flex items-start gap-2 text-xs text-slate-800 shadow-sm"><div class="shrink-0 mt-0.5">${DOPEN_ICONS.pin}</div><div class="font-semibold leading-snug">${pinnedAnnouncement}</div></div>` : ''}
@@ -1105,12 +1106,10 @@ function renderNavigation() {
     { id: 'history', icon: DOPEN_ICONS.navHistory, label: 'Dagangan' },
     { id: 'wallet', icon: DOPEN_ICONS.navWallet, label: 'Lapak' },
     { id: 'profile', icon: DOPEN_ICONS.navProfile, label: 'Identitas' }
-
-    ] : role === 'pitstop_head' ? [
-{ id: 'home', icon: DOPEN_ICONS.scanQr, label: 'Servis & Scan' },
-{ id: 'pitstop_stock', icon: DOPEN_ICONS.navBook, label: 'Stok Bengkel' },
-{ id: 'pitstop_id', icon: DOPEN_ICONS.navProfile, label: 'ID Card & Log' }
-    
+  ] : role === 'pitstop_head' ? [
+    { id: 'home', icon: DOPEN_ICONS.scanQr, label: 'Servis & Scan' },
+    { id: 'pitstop_stock', icon: DOPEN_ICONS.navBook, label: 'Stok Bengkel' },
+    { id: 'pitstop_id', icon: DOPEN_ICONS.navProfile, label: 'ID Card & Log' }
   ] : isSuperAdmin() ? [
     { id: 'home', icon: DOPEN_ICONS.navHome, label: 'Analitik' },
     { id: 'analytics', icon: DOPEN_ICONS.navAnalytics, label: 'Analisa' },
@@ -1204,12 +1203,12 @@ function switchTab(tabId) {
   } else if (tabId === 'admin_chat' && isAnyAdmin()) {
     toggleCustomerMapPicker(false);
     if (typeof renderAdminChatTab === 'function') renderAdminChatTab();
-    } else if (tabId === 'pitstop_stock' && isPitstopHead()) {
-toggleCustomerMapPicker(false);
-if (typeof renderPitstopHeadStockTab === 'function') renderPitstopHeadStockTab();
-} else if (tabId === 'pitstop_id' && isPitstopHead()) {
-toggleCustomerMapPicker(false);
-if (typeof renderPitstopHeadIdCardTab === 'function') renderPitstopHeadIdCardTab();
+  } else if (tabId === 'pitstop_stock' && isPitstopHead()) {
+    toggleCustomerMapPicker(false);
+    if (typeof renderPitstopHeadStockTab === 'function') renderPitstopHeadStockTab();
+  } else if (tabId === 'pitstop_id' && isPitstopHead()) {
+    toggleCustomerMapPicker(false);
+    if (typeof renderPitstopHeadIdCardTab === 'function') renderPitstopHeadIdCardTab();
   } else if (tabId === 'settings' && isAnyAdmin()) {
     toggleCustomerMapPicker(false);
     if (typeof renderAdminSettingsTab === 'function') {
@@ -1253,7 +1252,7 @@ async function renderHomeTab() {
     toggleCustomerMapPicker(false);
     if (st.profile.role === 'driver') renderDriverHome();
     else if (st.profile.role === 'merchant') renderMerchantOrders();
-      else if (isPitstopHead() && typeof renderPitstopHeadHome === 'function') renderPitstopHeadHome();
+    else if (isPitstopHead() && typeof renderPitstopHeadHome === 'function') renderPitstopHeadHome();
     else if (isAnyAdmin()) renderAdminHome();
   }
 }
@@ -1329,9 +1328,9 @@ async function checkSession() {
     st.allZones = zones;
     st.activeZone = zones[0];
     if (st.profile?.assigned_zone_id) {
-const myAssigned = zones.find(z => z.id === st.profile.assigned_zone_id);
-if (myAssigned) st.activeZone = myAssigned;
-}
+      const myAssigned = zones.find(z => z.id === st.profile.assigned_zone_id);
+      if (myAssigned) st.activeZone = myAssigned;
+    }
     await loadTerrainSurcharges(st.activeZone.id);
   }
 

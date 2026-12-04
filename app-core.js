@@ -1139,6 +1139,10 @@ function switchTab(tabId) {
     return;
   }
 
+  if (tabId !== 'radar_map' && typeof toggleAdminRadarPanel === 'function') {
+    toggleAdminRadarPanel(false, true);
+  }
+
   ['home', 'analytics', 'finance_book', 'history', 'wallet', 'partners', 'admin_chat', 'radar_map', 'settings', 'profile'].forEach(id => {
     const el = document.getElementById(`nav-${id}`);
     if (el) {
@@ -1173,7 +1177,17 @@ function switchTab(tabId) {
     if (typeof renderAdminChatTab === 'function') renderAdminChatTab();
   } else if (tabId === 'settings' && isAnyAdmin()) {
     toggleCustomerMapPicker(false);
-    if (typeof renderAdminSettingsTab === 'function') renderAdminSettingsTab();
+    if (typeof renderAdminSettingsTab === 'function') {
+      renderAdminSettingsTab();
+    } else {
+      document.getElementById('rolePanel').innerHTML = `
+        ${renderEmbeddedUserStrip()}
+        <div class="bg-red-50 border-2 border-red-400 rounded-3xl p-6 text-center text-xs text-red-800 space-y-2">
+          <div class="font-black text-sm">Modul Pengaturan (app-admin-settings.js) Belum Terbaca</div>
+          <p>Pastikan file <strong>app-admin-settings.js</strong> ada di GitHub dengan ejaan persis (pakai huruf "s") dan tekan F12 (Console) jika masih muncul pesan ini.</p>
+        </div>
+      `;
+    }
   } else {
     toggleCustomerMapPicker(false);
     if (tabId === 'history') renderHistoryTab();

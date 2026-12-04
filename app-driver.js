@@ -516,6 +516,7 @@ async function renderDriverHome() {
       </div>
     ` : ''}
 
+    <div id="driverPitstopOdometerSlot"></div>
     ${renderDriverBankCardHtml(p, zone)}
 
     <div id="driverOrdersArea" class="space-y-3">
@@ -524,6 +525,7 @@ async function renderDriverHome() {
   `;
 
   loadDriverOrders();
+  if (typeof loadDriverOdometerWidget === 'function') loadDriverOdometerWidget();
 }
 
 async function loadDriverOrders() {

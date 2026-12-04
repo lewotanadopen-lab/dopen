@@ -1,4 +1,4 @@
-// app-driver.js - Dashboard Mitra Driver (Verifikasi NIK/KTP/SIM/STNK/Kendaraan, Rekening Bank, Progres Dopen Kit, Status Branding Mobil, Rem Saldo Tunai, Potong Komisi & Cicilan Otomatis)
+// app-driver.js - Dashboard Mitra Driver (Verifikasi NIK/KTP/SIM/STNK, Rekening Bank, Kit, Branding, WA Pelanggan, Foto Bukti Serah-Terima, Klaim Insiden & Potong Cicilan Otomatis)
 let showDriverBankForm = false;
 
 function fmtRpDriver(val) {
@@ -7,6 +7,13 @@ function fmtRpDriver(val) {
 
 function escDrvAttr(val) {
   return String(val ?? '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+}
+
+function formatDrvWaPhone(rawPhone) {
+  let clean = String(rawPhone || '').replace(/[^\d]/g, '');
+  if (!clean) return '';
+  if (clean.startsWith('0')) clean = '62' + clean.slice(1);
+  return clean;
 }
 
 function validateDriverNikLocal(rawNik) {
@@ -293,7 +300,6 @@ async function saveDriverBankProfile() {
   if (btn) { btn.disabled = true; btn.innerText = 'Menyimpan...'; }
   try {
     const photoUrl = file ? await compressProductImage(file, 600) : p.bank_book_photo_url;
-    // Kunci keamanan: setiap ubah rekening wajib pending verifikasi ulang oleh Admin
     const { error } = await window.sb.from('profiles').update({
       bank_name: bankName,
       bank_account_number: accNum,
@@ -404,7 +410,6 @@ async function renderDriverHome() {
   const panel = document.getElementById('rolePanel');
   if (!panel) return;
 
-  // Gerbang 1: Verifikasi Berkas NIK/KTP/SIM/STNK/Kendaraan
   if (p.driver_verification_status !== 'verified') {
     panel.innerHTML = `${renderEmbeddedUserStrip()}${renderDriverVerificationGate(p)}`;
     return;
@@ -417,21 +422,18 @@ async function renderDriverHome() {
   const currentBal = Number(p.wallet_balance || 0);
   const isLowBalance = currentBal < minCashBal;
 
-  // Komisi efektif driver saat ini
   const commRate = isCar
     ? (p.is_car_branded ? Number(zone?.car_commission_branding_pct ?? 12) : Number(zone?.car_commission_standard_pct ?? 18))
     : Number(zone?.commission_pct ?? 15);
   const brandMinTrips = Number(zone?.car_branding_min_trips ?? 15);
   const brandRate = Number(zone?.car_commission_branding_pct ?? 12);
 
-  // Status Cicilan Dopen Kit
   const kitTotal = Number(p.kit_total_price) || 0;
   const kitPaid = Number(p.kit_paid_amount) || 0;
   const kitRemain = Math.max(0, kitTotal - kitPaid);
   const kitPct = kitTotal > 0 ? Math.min(100, Math.round((kitPaid / kitTotal) * 100)) : 0;
   const kitDeduct = Number(zone?.kit_deduct_per_trip ?? 2000);
 
-  // Alarm SIM / STNK
   const simDays = getDriverDaysUntil(p.sim_expiry_date);
   const stnkDays = getDriverDaysUntil(p.stnk_expiry_date);
   const docAlerts = [];
@@ -476,7 +478,6 @@ async function renderDriverHome() {
       </div>
     ` : ''}
 
-    <!-- KARTU KENDALI RADAR DRIVER -->
     <div class="bg-gradient-to-br from-[#04183B] via-[#0B3E8C] to-[#1264D8] text-white rounded-3xl p-4 mb-3 border-2 border-amber-400 shadow-lg animate-dopen-card">
       <div class="flex justify-between items-center gap-2">
         <div>
@@ -499,7 +500,6 @@ async function renderDriverHome() {
       ` : ''}
     </div>
 
-    <!-- PROGRES CICILAN DOPEN KIT (JIKA MASIH ADA SISA) -->
     ${p.dopen_kit_issued && kitRemain > 0 ? `
       <div class="bg-amber-50/90 border-2 border-amber-400 rounded-2xl p-3.5 mb-3 text-xs space-y-1.5 shadow-sm animate-dopen-card">
         <div class="flex justify-between items-center font-black text-amber-900">
@@ -516,7 +516,6 @@ async function renderDriverHome() {
       </div>
     ` : ''}
 
-    <!-- KARTU REKENING PENCAIRAN DANA DRIVER -->
     ${renderDriverBankCardHtml(p, zone)}
 
     <div id="driverOrdersArea" class="space-y-3">
@@ -536,12 +535,23 @@ async function loadDriverOrders() {
     .from('orders')
     .select('*')
     .eq('driver_id', st.user.id)
-    .in('status', ['accepted', 'arrived_pickup', 'on_trip'])
+    .in('status', ['accepted', 'preparing', 'ready_for_pickup', 'arrived_pickup', 'on_trip'])
     .order('created_at', { ascending: false })
     .limit(1);
 
   if (myActive && myActive.length > 0) {
     const o = myActive[0];
+    let custInfo = null;
+    if (o.customer_id) {
+      const { data: cRow } = await window.sb.from('profiles').select('full_name, phone').eq('id', o.customer_id).single();
+      custInfo = cRow;
+    }
+
+    const custWa = formatDrvWaPhone(custInfo?.phone);
+    const recWa = formatDrvWaPhone(o.recipient_phone);
+    const waIntro = encodeURIComponent(`Halo Kak, saya mitra Driver Dopen (${st.profile?.full_name || ''}, ${st.profile?.plate_number || ''}) untuk order ${o.order_code}.`);
+    const needDeliveryProof = ['kurir_barang', 'dopen_food', 'titip_belanja', 'isi_galon'].includes(o.service_type);
+
     area.innerHTML = `
       <div class="bg-white border-2 border-amber-400 rounded-3xl p-4 space-y-3 text-xs shadow-md animate-dopen-card">
         <div class="flex justify-between items-center">
@@ -550,10 +560,20 @@ async function loadDriverOrders() {
         </div>
 
         <div class="space-y-1.5 bg-slate-50 p-3 rounded-2xl border border-slate-200">
+          ${custInfo ? `<div class="text-[11px] font-black text-slate-900">Pelanggan: ${custInfo.full_name}</div>` : ''}
           <div><span class="text-[10px] font-bold text-slate-400 uppercase">Jemput:</span><div class="font-extrabold text-slate-800">${o.pickup_address}</div></div>
           <div class="pt-1 border-t border-slate-200"><span class="text-[10px] font-bold text-slate-400 uppercase">Tujuan:</span><div class="font-extrabold text-dopen">${o.dropoff_address}</div></div>
-          ${o.stops_info ? `<div class="pt-1 border-t border-slate-200 text-amber-800 font-bold">Catatan: ${o.stops_info}</div>` : ''}
+          ${o.stops_info ? `<div class="pt-1 border-t border-slate-200 text-amber-800 font-bold">Catatan/Item: ${o.stops_info}</div>` : (o.item_description ? `<div class="pt-1 border-t border-slate-200 text-amber-800 font-bold">Item: ${o.item_description}</div>` : '')}
+          ${o.recipient_name ? `<div class="pt-1 border-t border-slate-200 text-dopen font-bold">Penerima/Tamu: ${o.recipient_name} (${o.recipient_phone || '-'})</div>` : ''}
         </div>
+
+        ${(custWa || recWa) ? `
+          <div class="grid grid-cols-2 gap-2">
+            ${custWa ? `<a href="https://wa.me/${custWa}?text=${waIntro}" target="_blank" class="text-center py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-[11px]">💬 WA Pelanggan</a>` : ''}
+            ${custInfo?.phone ? `<a href="tel:${custInfo.phone}" class="text-center py-2 rounded-xl bg-blue-50 hover:bg-blue-100 text-dopen border border-blue-200 font-extrabold text-[11px]">📞 Telepon</a>` : ''}
+            ${recWa && recWa !== custWa ? `<a href="https://wa.me/${recWa}?text=${waIntro}" target="_blank" class="col-span-2 text-center py-2 rounded-xl bg-amber-100 text-amber-900 border border-amber-300 font-extrabold text-[11px]">💬 WA Penerima / Tamu (${o.recipient_name || ''})</a>` : ''}
+          </div>
+        ` : ''}
 
         <div class="flex justify-between items-center bg-blue-50/70 p-3 rounded-2xl border border-blue-200">
           <div>
@@ -565,13 +585,24 @@ async function loadDriverOrders() {
           </span>
         </div>
 
+        ${o.status === 'on_trip' && needDeliveryProof ? `
+          <div class="p-3 bg-amber-50/80 border-2 border-amber-400 rounded-2xl space-y-1.5">
+            <div class="font-black text-amber-900 text-[11px]">${DOPEN_ICONS.camera} Wajib Foto Bukti Serah-Terima</div>
+            <p class="text-[10px] text-slate-600">Foto paket / makanan saat diserahkan ke penerima agar garansi aman dan otomatis tampil di HP Pelanggan.</p>
+            <label class="block border-2 border-dashed border-amber-500 bg-white rounded-xl p-2.5 text-center cursor-pointer font-bold text-dopen">
+              <span id="drvProofLbl">Ambil Foto Bukti Serah-Terima *</span>
+              <input id="drvProofPhotoInput" type="file" accept="image/*" capture="environment" onchange="document.getElementById('drvProofLbl').innerText = this.files[0]?.name || 'Foto bukti siap diunggah ✓'" class="hidden" />
+            </label>
+          </div>
+        ` : ''}
+
         <div class="grid grid-cols-1 gap-2">
-          ${o.status === 'accepted' ? `
+          ${(o.status === 'accepted' || o.status === 'preparing' || o.status === 'ready_for_pickup') ? `
             <button onclick="updateDriverOrderStep('${o.id}', 'arrived_pickup', 'Status: Tiba di titik jemput!')" class="w-full bg-dopen text-white font-extrabold py-3 rounded-2xl border border-amber-400 shadow">Sudah Tiba di Titik Jemput</button>
           ` : o.status === 'arrived_pickup' ? `
             <button onclick="updateDriverOrderStep('${o.id}', 'on_trip', 'Perjalanan dimulai! Hati-hati di jalan.')" class="w-full bg-dopen text-white font-extrabold py-3 rounded-2xl border border-amber-400 shadow">Mulai Pengantaran (On Trip)</button>
           ` : `
-            <button onclick="completeDriverOrder('${o.id}')" class="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold py-3 rounded-2xl shadow">✓ Selesaikan Orderan</button>
+            <button id="btnCompleteOrder" onclick="completeDriverOrder('${o.id}')" class="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold py-3 rounded-2xl shadow">✓ Selesaikan Orderan</button>
           `}
         </div>
 
@@ -594,7 +625,7 @@ async function loadDriverOrders() {
     return;
   }
 
-  let q = window.sb.from('orders').select('*').eq('status', 'searching').order('created_at', { ascending: false }).limit(15);
+  let q = window.sb.from('orders').select('*').in('status', ['searching', 'ready_for_pickup']).is('driver_id', null).order('created_at', { ascending: false }).limit(15);
   if (st.activeZone?.id) q = q.eq('zone_id', st.activeZone.id);
   const { data: openOrders } = await q;
 
@@ -646,7 +677,7 @@ async function acceptDriverOrder(orderId) {
   const { error } = await window.sb.from('orders').update({
     driver_id: st.user.id,
     status: 'accepted'
-  }).eq('id', orderId).eq('status', 'searching');
+  }).eq('id', orderId).is('driver_id', null);
 
   if (error) return showDopenToast('Orderan sudah diambil driver lain.', 'error');
   showDopenToast('Orderan berhasil diambil! Segera menuju titik jemput.');
@@ -661,6 +692,7 @@ async function updateDriverOrderStep(orderId, nextStatus, msg) {
 
 async function completeDriverOrder(orderId) {
   const st = window.DOPEN_STATE;
+  const btn = document.getElementById('btnCompleteOrder');
   await refreshProfile();
   const p = st.profile;
   const zone = st.activeZone || {};
@@ -668,84 +700,99 @@ async function completeDriverOrder(orderId) {
   const { data: ord } = await window.sb.from('orders').select('*').eq('id', orderId).single();
   if (!ord) return;
 
-  const fare = Number(ord.gross_fare) || Number(ord.final_fare) || 0;
-  const isCarOrder = p.vehicle_type === 'mobil' || ord.service_type === 'mobil';
-  const commPct = isCarOrder
-    ? (p.is_car_branded ? Number(zone.car_commission_branding_pct ?? 12) : Number(zone.car_commission_standard_pct ?? 18))
-    : Number(zone.commission_pct ?? 15);
-  const platformFee = Math.round((fare * commPct) / 100);
-  const wasUnpaidCash = ord.payment_status !== 'paid';
-
-  // Hitung potongan cicilan Dopen Kit otomatis per trip jika masih ada sisa
-  const kitTotal = Number(p.kit_total_price) || 0;
-  const kitPaid = Number(p.kit_paid_amount) || 0;
-  const kitRemain = p.dopen_kit_issued ? Math.max(0, kitTotal - kitPaid) : 0;
-  const kitDeduct = kitRemain > 0 ? Math.min(kitRemain, Number(zone.kit_deduct_per_trip ?? 2000)) : 0;
-
-  await window.sb.from('orders').update({
-    status: 'completed',
-    payment_status: 'paid',
-    platform_fee: platformFee
-  }).eq('id', orderId);
-
-  const curBal = Number(p.wallet_balance || 0);
-  const cashCommDeduct = wasUnpaidCash ? platformFee : 0;
-  const nextBal = curBal - cashCommDeduct - kitDeduct;
-  const nextKitPaid = kitPaid + kitDeduct;
-
-  const profUpdates = {
-    total_trips: (Number(p.total_trips) || 0) + 1,
-    wallet_balance: nextBal
-  };
-  if (kitDeduct > 0) {
-    profUpdates.kit_paid_amount = nextKitPaid;
-    if (nextKitPaid >= kitTotal) profUpdates.kit_due_date = null;
+  const needDeliveryProof = ['kurir_barang', 'dopen_food', 'titip_belanja', 'isi_galon'].includes(ord.service_type);
+  const proofFile = document.getElementById('drvProofPhotoInput')?.files?.[0];
+  if (needDeliveryProof && !proofFile && !ord.proof_photo_url) {
+    return showDopenAlert('Wajib Foto Bukti Serah-Terima', 'Ambil foto bukti penyerahan paket / pesanan terlebih dahulu sebelum menyelesaikan orderan ini.');
   }
-  await window.sb.from('profiles').update(profUpdates).eq('id', st.user.id);
 
+  if (btn) { btn.disabled = true; btn.innerText = 'Menyelesaikan...'; }
   try {
-    const txLogs = [];
-    if (cashCommDeduct > 0) {
-      txLogs.push({
-        user_id: st.user.id,
-        order_id: orderId,
-        type: 'commission',
-        amount: -cashCommDeduct,
-        balance_after: curBal - cashCommDeduct,
-        notes: `Komisi ${commPct}% order tunai ${ord.order_code}`
-      });
+    let proofPhotoUrl = ord.proof_photo_url || null;
+    if (proofFile) {
+      proofPhotoUrl = await compressProductImage(proofFile, 640);
     }
+
+    const fare = Number(ord.gross_fare) || Number(ord.final_fare) || 0;
+    const isCarOrder = p.vehicle_type === 'mobil' || ord.service_type === 'mobil';
+    const commPct = isCarOrder
+      ? (p.is_car_branded ? Number(zone.car_commission_branding_pct ?? 12) : Number(zone.car_commission_standard_pct ?? 18))
+      : Number(zone.commission_pct ?? 15);
+    const platformFee = Math.round((fare * commPct) / 100);
+    const wasUnpaidCash = ord.payment_status !== 'paid';
+
+    const kitTotal = Number(p.kit_total_price) || 0;
+    const kitPaid = Number(p.kit_paid_amount) || 0;
+    const kitRemain = p.dopen_kit_issued ? Math.max(0, kitTotal - kitPaid) : 0;
+    const kitDeduct = kitRemain > 0 ? Math.min(kitRemain, Number(zone.kit_deduct_per_trip ?? 2000)) : 0;
+
+    await window.sb.from('orders').update({
+      status: 'completed',
+      payment_status: 'paid',
+      platform_fee: platformFee,
+      proof_photo_url: proofPhotoUrl
+    }).eq('id', orderId);
+
+    const curBal = Number(p.wallet_balance || 0);
+    const cashCommDeduct = wasUnpaidCash ? platformFee : 0;
+    const nextBal = curBal - cashCommDeduct - kitDeduct;
+    const nextKitPaid = kitPaid + kitDeduct;
+
+    const profUpdates = {
+      total_trips: (Number(p.total_trips) || 0) + 1,
+      wallet_balance: nextBal
+    };
     if (kitDeduct > 0) {
-      txLogs.push({
-        user_id: st.user.id,
-        order_id: orderId,
-        type: 'kit_installment',
-        amount: -kitDeduct,
-        balance_after: nextBal,
-        notes: `Cicilan otomatis Dopen Kit (${ord.order_code})`
-      });
+      profUpdates.kit_paid_amount = nextKitPaid;
+      if (nextKitPaid >= kitTotal) profUpdates.kit_due_date = null;
     }
-    if (txLogs.length > 0) {
-      await window.sb.from('wallet_transactions').insert(txLogs);
-    }
-  } catch (e) {}
+    await window.sb.from('profiles').update(profUpdates).eq('id', st.user.id);
 
-  // Potong cicilan Dopen Pitstop otomatis via fungsi aman Supabase (jika ada cicilan aktif)
-  let pitDeducted = 0;
-  try {
-    const { data: pitRes } = await window.sb.rpc('deduct_driver_pitstop_on_trip', { p_order_id: orderId });
-    pitDeducted = Number(pitRes?.deducted || 0);
-  } catch (e) {}
+    try {
+      const txLogs = [];
+      if (cashCommDeduct > 0) {
+        txLogs.push({
+          user_id: st.user.id,
+          order_id: orderId,
+          type: 'commission',
+          amount: -cashCommDeduct,
+          balance_after: curBal - cashCommDeduct,
+          notes: `Komisi ${commPct}% order tunai ${ord.order_code}`
+        });
+      }
+      if (kitDeduct > 0) {
+        txLogs.push({
+          user_id: st.user.id,
+          order_id: orderId,
+          type: 'kit_installment',
+          amount: -kitDeduct,
+          balance_after: nextBal,
+          notes: `Cicilan otomatis Dopen Kit (${ord.order_code})`
+        });
+      }
+      if (txLogs.length > 0) {
+        await window.sb.from('wallet_transactions').insert(txLogs);
+      }
+    } catch (e) {}
 
-  await refreshProfile();
-  const extras = [];
-  if (kitDeduct > 0) extras.push(`Kit ${fmtRpDriver(kitDeduct)}`);
-  if (pitDeducted > 0) extras.push(`Pitstop ${fmtRpDriver(pitDeducted)}`);
-  const detailMsg = extras.length > 0
-    ? `Order selesai! Komisi ${commPct}% (${fmtRpDriver(platformFee)}) + Cicilan ${extras.join(' & ')} diproses.`
-    : `Order selesai! Komisi ${commPct}% (${fmtRpDriver(platformFee)}) tercatat.`;
-  showDopenToast(detailMsg);
-  renderDriverHome();
+    let pitDeducted = 0;
+    try {
+      const { data: pitRes } = await window.sb.rpc('deduct_driver_pitstop_on_trip', { p_order_id: orderId });
+      pitDeducted = Number(pitRes?.deducted || 0);
+    } catch (e) {}
+
+    await refreshProfile();
+    const extras = [];
+    if (kitDeduct > 0) extras.push(`Kit ${fmtRpDriver(kitDeduct)}`);
+    if (pitDeducted > 0) extras.push(`Pitstop ${fmtRpDriver(pitDeducted)}`);
+    const detailMsg = extras.length > 0
+      ? `Order selesai! Komisi ${commPct}% (${fmtRpDriver(platformFee)}) + Cicilan ${extras.join(' & ')} diproses.`
+      : `Order selesai! Komisi ${commPct}% (${fmtRpDriver(platformFee)}) tercatat.`;
+    showDopenToast(detailMsg);
+    renderDriverHome();
+  } finally {
+    if (btn) { btn.disabled = false; btn.innerText = '✓ Selesaikan Orderan'; }
+  }
 }
 
 async function triggerDriverSos(orderId, orderCode) {
@@ -763,13 +810,62 @@ async function triggerDriverSos(orderId, orderCode) {
   showDopenAlert('Sinyal SOS Terkirim!', `Posko Admin telah menerima sinyal darurat Anda untuk order ${orderCode}.`);
 }
 
-async function reportDriverIncident(orderId, orderCode) {
-  const note = await showDopenPrompt(`Lapor Insiden (${orderCode})`, 'cth: Order fiktif / Ban bocor di jalan...');
-  if (!note) return;
-  await window.sb.from('orders').update({
-    incident_type: 'driver_claim',
-    incident_status: 'pending_review',
-    incident_note: note
-  }).eq('id', orderId);
-  showDopenToast('Laporan insiden dikirim ke Admin Kota untuk validasi bantuan.');
+function reportDriverIncident(orderId, orderCode) {
+  const modal = document.getElementById('dopenCustomDialog');
+  const box = document.getElementById('dopenCustomDialogBox');
+  if (!modal || !box) return;
+
+  box.innerHTML = `
+    <div class="text-left space-y-2.5 text-xs">
+      <div class="font-black text-sm text-dopen">Lapor Insiden & Klaim Bantuan (${orderCode})</div>
+      <div>
+        <label class="text-[10px] font-bold text-slate-500">Jenis Kejadian</label>
+        <select id="drvIncType" class="dopen-input mt-0.5">
+          <option value="fictitious_order">Order Fiktif / Pemesan Tidak Bisa Dihubungi</option>
+          <option value="tire_repair">Ban Bocor / Kendala Darurat Saat Antar</option>
+        </select>
+      </div>
+      <input id="drvIncNote" type="text" placeholder="Jelaskan kronologi kejadian..." class="dopen-input" />
+      <label class="block border-2 border-dashed border-amber-400 bg-blue-50/40 rounded-xl p-2.5 text-center cursor-pointer font-bold text-slate-700">
+        ${DOPEN_ICONS.camera} <span id="drvIncPhotoLbl">Foto Bukti (Nota / Ban Bocor / Chat)</span>
+        <input id="drvIncPhotoFile" type="file" accept="image/*" onchange="document.getElementById('drvIncPhotoLbl').innerText = this.files[0]?.name || 'Foto dipilih'" class="hidden" />
+      </label>
+      <div class="grid grid-cols-2 gap-2 pt-1">
+        <button onclick="document.getElementById('dopenCustomDialog').classList.add('hidden')" class="bg-slate-100 text-slate-700 font-bold py-2.5 rounded-xl">Batal</button>
+        <button id="btnSendDrvInc" onclick="submitDriverIncidentClaim('${orderId}')" class="bg-dopen text-white font-extrabold py-2.5 rounded-xl border border-amber-400 shadow">Kirim Laporan</button>
+      </div>
+    </div>
+  `;
+  modal.classList.remove('hidden');
+}
+
+async function submitDriverIncidentClaim(orderId) {
+  const st = window.DOPEN_STATE;
+  const incType = document.getElementById('drvIncType')?.value || 'fictitious_order';
+  const note = document.getElementById('drvIncNote')?.value.trim();
+  const file = document.getElementById('drvIncPhotoFile')?.files?.[0];
+  const btn = document.getElementById('btnSendDrvInc');
+
+  if (!note) return showDopenToast('Tulis kronologi kejadian terlebih dahulu!', 'error');
+
+  if (btn) { btn.disabled = true; btn.innerText = 'Mengirim...'; }
+  try {
+    let photoUrl = null;
+    if (file) photoUrl = await compressProductImage(file, 600);
+
+    const { error } = await window.sb.from('orders').update({
+      incident_type: incType,
+      incident_status: 'pending_review',
+      incident_note: note,
+      incident_photo_url: photoUrl,
+      incident_lat: st.pickupCoords?.lat || null,
+      incident_lng: st.pickupCoords?.lng || null
+    }).eq('id', orderId);
+
+    if (error) return showDopenAlert('Gagal Kirim Laporan', error.message);
+    document.getElementById('dopenCustomDialog')?.classList.add('hidden');
+    showDopenToast('Laporan insiden & bukti dikirim ke Admin Kota untuk validasi bantuan.');
+  } finally {
+    if (btn) { btn.disabled = false; btn.innerText = 'Kirim Laporan'; }
+  }
 }

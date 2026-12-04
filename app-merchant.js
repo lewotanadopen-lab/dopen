@@ -1,4 +1,4 @@
-// app-merchant.js - Dashboard Mitra UMKM (Verifikasi NIK & Lapak, Antrean Pesanan, Katalog Stok 1-Klik, Rekening Pencairan Terverifikasi & Analitik Lapak)
+// app-merchant.js - Dashboard Mitra UMKM (Verifikasi NIK & Lapak, Antrean Pesanan + WA + Klaim Batal, Katalog Stok, Rekening & Tarik Saldo BI-FAST)
 let currentMerchantProfile = null;
 let editingProductId = null;
 
@@ -8,6 +8,13 @@ function fmtRpMerchant(val) {
 
 function escMerchAttr(val) {
   return String(val ?? '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+}
+
+function formatMerchWaPhone(rawPhone) {
+  let clean = String(rawPhone || '').replace(/[^\d]/g, '');
+  if (!clean) return '';
+  if (clean.startsWith('0')) clean = '62' + clean.slice(1);
+  return clean;
 }
 
 function validateMerchantNikLocal(rawNik) {
@@ -206,7 +213,7 @@ async function submitMerchantVerification() {
 }
 
 // =========================================================================
-// 1. MENU PESANAN (HOME TAB UMKM)
+// 1. MENU PESANAN (HOME TAB UMKM + WA + KLAIM BATAL/FIKTIF)
 // =========================================================================
 async function toggleMerchantOpenStatus() {
   if (!currentMerchantProfile) return;
@@ -226,6 +233,63 @@ async function updateMerchantOrderStatus(orderId, nextStatus, labelMsg) {
   if (error) return showDopenToast('Gagal update pesanan: ' + error.message, 'error');
   showDopenToast(labelMsg);
   renderMerchantOrders();
+}
+
+function openMerchantCancelClaimModal(orderId, orderCode, foodSubtotal) {
+  const modal = document.getElementById('dopenCustomDialog');
+  const box = document.getElementById('dopenCustomDialogBox');
+  if (!modal || !box) return;
+
+  const zone = window.DOPEN_STATE?.activeZone || {};
+  const pct = Number(zone.merchant_cancel_comp_pct ?? 65);
+  const maxCap = Number(zone.merchant_cancel_max_comp ?? 60000);
+  const estModal = Math.min(maxCap, Math.round((Number(foodSubtotal) * pct) / 100));
+
+  box.innerHTML = `
+    <div class="text-left space-y-2.5 text-xs">
+      <div class="font-black text-sm text-red-700">Lapor Order Batal / Fiktif (${orderCode})</div>
+      <p class="text-[11px] text-slate-600 leading-relaxed">
+        Khusus pesanan yang sudah telanjur dimasak/disiapkan namun dibatalkan atau pemesan fiktif. Estimasi ganti modal bahan: <strong class="text-dopen">${fmtRpMerchant(estModal)}</strong> (${pct}%, maks ${fmtRpMerchant(maxCap)}, komisi 0%).
+      </p>
+      <input id="merchClaimNote" type="text" placeholder="Kronologi (cth: Makanan sudah dimasak, pembeli batal/tidak aktif)..." class="dopen-input" />
+      <label class="block border-2 border-dashed border-amber-400 bg-blue-50/40 rounded-xl p-2.5 text-center cursor-pointer font-bold text-slate-700">
+        ${DOPEN_ICONS.camera} <span id="merchClaimPhotoLbl">Wajib Foto Makanan / Pesanan Siap Saji *</span>
+        <input id="merchClaimPhotoFile" type="file" accept="image/*" onchange="document.getElementById('merchClaimPhotoLbl').innerText = this.files[0]?.name || 'Foto dipilih'" class="hidden" />
+      </label>
+      <div class="grid grid-cols-2 gap-2 pt-1">
+        <button onclick="document.getElementById('dopenCustomDialog').classList.add('hidden')" class="bg-slate-100 text-slate-700 font-bold py-2.5 rounded-xl">Batal</button>
+        <button id="btnSubmitMerchClaim" onclick="submitMerchantCancelClaim('${orderId}', '${orderCode}')" class="bg-red-600 hover:bg-red-700 text-white font-extrabold py-2.5 rounded-xl shadow">Kirim Klaim</button>
+      </div>
+    </div>
+  `;
+  modal.classList.remove('hidden');
+}
+
+async function submitMerchantCancelClaim(orderId, orderCode) {
+  const note = document.getElementById('merchClaimNote')?.value.trim();
+  const file = document.getElementById('merchClaimPhotoFile')?.files?.[0];
+  const btn = document.getElementById('btnSubmitMerchClaim');
+
+  if (!note) return showDopenToast('Tulis kronologi pembatalan / order fiktif!', 'error');
+  if (!file) return showDopenToast('Wajib lampirkan foto makanan/pesanan sebagai bukti klaim!', 'error');
+
+  if (btn) { btn.disabled = true; btn.innerText = 'Mengirim...'; }
+  try {
+    const photoUrl = await compressProductImage(file, 600);
+    const { error } = await window.sb.from('orders').update({
+      incident_type: 'merchant_cancel_claim',
+      incident_status: 'pending_review',
+      incident_note: `[KLAIM UMKM - ${currentMerchantProfile?.shop_name || 'Lapak'}] ${note}`,
+      incident_photo_url: photoUrl
+    }).eq('id', orderId);
+
+    if (error) return showDopenAlert('Gagal Kirim Klaim', error.message);
+    document.getElementById('dopenCustomDialog')?.classList.add('hidden');
+    showDopenAlert('Klaim Terkirim!', `Laporan order ${orderCode} diteruskan ke Admin untuk validasi ganti modal bahan ke saldo UMKM Anda.`);
+    renderMerchantOrders();
+  } finally {
+    if (btn) { btn.disabled = false; btn.innerText = 'Kirim Klaim'; }
+  }
 }
 
 async function renderMerchantOrders() {
@@ -252,13 +316,22 @@ async function renderMerchantOrders() {
       .select('*')
       .eq('service_type', 'dopen_food')
       .order('created_at', { ascending: false })
-      .limit(40);
+      .limit(50);
 
-    const allFoodOrders = orders || [];
+    const shopOrders = (orders || []).filter(o => !o.merchant_id || o.merchant_id === shop.id);
     const todayStr = new Date().toISOString().slice(0, 10);
-    const todayCompleted = allFoodOrders.filter(o => o.status === 'completed' && (o.created_at || '').startsWith(todayStr));
+    const todayCompleted = shopOrders.filter(o => o.status === 'completed' && (o.created_at || '').startsWith(todayStr));
     const todayOmzet = todayCompleted.reduce((s, o) => s + (Number(o.food_subtotal) || Number(o.final_fare) || 0), 0);
-    const activeOrders = allFoodOrders.filter(o => ['searching', 'accepted', 'arrived_pickup', 'preparing', 'ready_for_pickup', 'on_trip'].includes(o.status));
+    const activeOrders = shopOrders.filter(o => ['searching', 'accepted', 'arrived_pickup', 'preparing', 'ready_for_pickup', 'on_trip'].includes(o.status));
+
+    // Ambil kontak Pembeli & Driver untuk tombol komunikasi cepat
+    const contactIds = [...new Set(activeOrders.flatMap(o => [o.customer_id, o.driver_id]).filter(Boolean))];
+    let contactMap = {};
+    if (contactIds.length > 0) {
+      const { data: contactRows } = await window.sb.from('profiles').select('id, full_name, phone').in('id', contactIds);
+      contactMap = Object.fromEntries((contactRows || []).map(c => [c.id, c]));
+    }
+
     const merchCommPct = Number(st.activeZone?.merchant_commission_pct ?? 10);
     const bankOk = st.profile?.bank_verification_status === 'verified';
 
@@ -312,25 +385,38 @@ async function renderMerchantOrders() {
           const subtotal = Number(o.food_subtotal) || Number(o.final_fare) || 0;
           const isNew = o.status === 'searching' || o.status === 'accepted';
           const isPrep = o.status === 'preparing' || o.status === 'arrived_pickup';
+          const canClaimCancel = (o.status === 'preparing' || o.status === 'ready_for_pickup') && o.incident_status !== 'pending_review';
+          const cust = contactMap[o.customer_id];
+          const drv = contactMap[o.driver_id];
+          const custWa = formatMerchWaPhone(cust?.phone);
+          const drvWa = formatMerchWaPhone(drv?.phone);
+
           return `
             <div class="p-4 bg-white border-2 ${isNew ? 'border-amber-400' : 'border-blue-200'} rounded-2xl text-xs shadow-sm space-y-2.5">
               <div class="flex justify-between items-start gap-2">
                 <div>
                   <span class="font-black text-dopen text-sm">${o.order_code}</span>
-                  <div class="text-[10px] text-slate-400 font-semibold">${new Date(o.created_at).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })} WITA</div>
+                  <div class="text-[10px] text-slate-400 font-semibold">${new Date(o.created_at).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })} WITA • ${o.payment_status === 'paid' ? 'NON-TUNAI LUNAS' : 'TUNAI / QR'}</div>
                 </div>
                 <span class="px-2.5 py-1 rounded-xl font-black text-[10px] uppercase ${isNew ? 'bg-amber-100 text-amber-900' : 'bg-blue-100 text-dopen'}">${o.status.replace('_', ' ')}</span>
               </div>
 
               <div class="bg-slate-50 border border-slate-200 rounded-xl p-2.5 text-slate-700 leading-relaxed">
-                <div class="text-[10px] font-extrabold text-slate-400 uppercase mb-0.5">Catatan / Pesanan Pembeli:</div>
-                <div class="font-bold">${o.stops_info || o.dropoff_address || 'Pesanan UMKM Dopen'}</div>
+                <div class="text-[10px] font-extrabold text-slate-400 uppercase mb-0.5">Rincian Pesanan Pembeli (${cust?.full_name || 'Pelanggan'}):</div>
+                <div class="font-bold">${o.stops_info || o.item_description || o.dropoff_address || 'Pesanan UMKM Dopen'}</div>
               </div>
 
               <div class="flex justify-between items-center pt-1">
-                <span class="text-slate-500 font-semibold">Nilai Pesanan</span>
+                <span class="text-slate-500 font-semibold">Nilai Pesanan Menu</span>
                 <span class="text-sm font-black text-emerald-700">${fmtRpMerchant(subtotal)}</span>
               </div>
+
+              ${(custWa || drvWa) ? `
+                <div class="flex flex-wrap gap-1.5">
+                  ${custWa ? `<a href="https://wa.me/${custWa}?text=${encodeURIComponent(`Halo Kak, kami dari ${shop.shop_name} (Dopen) konfirmasi pesanan ${o.order_code}.`)}" target="_blank" class="flex-1 text-center py-1.5 px-2 rounded-lg bg-emerald-50 text-emerald-800 border border-emerald-200 font-extrabold text-[10px]">💬 WA Pembeli</a>` : ''}
+                  ${drvWa ? `<a href="https://wa.me/${drvWa}?text=${encodeURIComponent(`Halo Kak Driver, ini dari ${shop.shop_name} untuk pesanan ${o.order_code}.`)}" target="_blank" class="flex-1 text-center py-1.5 px-2 rounded-lg bg-blue-50 text-dopen border border-blue-200 font-extrabold text-[10px]">💬 WA Driver (${drv?.full_name || ''})</a>` : ''}
+                </div>
+              ` : ''}
 
               <div class="grid grid-cols-2 gap-2 pt-1">
                 ${isNew ? `
@@ -347,6 +433,14 @@ async function renderMerchantOrders() {
                   </div>
                 `}
               </div>
+
+              ${canClaimCancel ? `
+                <button onclick="openMerchantCancelClaimModal('${o.id}', '${o.order_code}', ${subtotal})" class="w-full py-2 rounded-xl bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 font-extrabold text-[10px]">
+                  ⚠ Lapor Pesanan Batal / Fiktif (Klaim Modal Bahan)
+                </button>
+              ` : o.incident_status === 'pending_review' ? `
+                <div class="text-center py-1.5 rounded-xl bg-amber-50 border border-amber-300 text-amber-900 font-bold text-[10px]">⏳ Klaim batal/fiktif sedang diverifikasi Admin</div>
+              ` : ''}
             </div>
           `;
         }).join('') || `
@@ -489,29 +583,105 @@ async function deleteMerchantProduct(prodId, prodName) {
 }
 
 // =========================================================================
-// 3. MENU LAPAK (PERFORMA OMZET, REKENING PENCAIRAN BANK & PROFIL TOKO)
+// 3. MENU LAPAK (OMZET, TARIK SALDO BI-FAST, REKENING BANK & PROFIL TOKO)
 // =========================================================================
-async function renderMerchantLapakTab() {
-  toggleCustomerMapPicker(false);
+function updateMerchantWithdrawPreview() {
+  const box = document.getElementById('merchWdCalcPreview');
+  if (!box) return;
   const st = window.DOPEN_STATE;
   const p = st.profile || {};
   const zone = st.activeZone || {};
+  const amt = Number(document.getElementById('merchWdAmount')?.value) || 0;
+  const primaryBank = zone.primary_payout_bank || 'BRI';
+  const otherFee = Number(zone.other_bank_admin_fee ?? 2500);
+  const isPrimary = (p.bank_name || '').toLowerCase() === primaryBank.toLowerCase();
+  const fee = amt > 0 ? (isPrimary ? 0 : otherFee) : 0;
+  const net = Math.max(0, amt - fee);
+
+  box.innerHTML = `
+    <div class="flex justify-between"><span>Nominal Penarikan</span><strong>${fmtRpMerchant(amt)}</strong></div>
+    <div class="flex justify-between"><span>Biaya Admin (${isPrimary ? `${primaryBank} Gratis` : 'BI-FAST Bank Lain'})</span><strong class="${fee === 0 ? 'text-emerald-700' : 'text-amber-800'}">${fee === 0 ? 'Rp 0 (GRATIS)' : '- ' + fmtRpMerchant(fee)}</strong></div>
+    <div class="flex justify-between pt-1.5 border-t border-slate-200 text-xs"><span class="font-black text-slate-800">Dana Bersih Diterima</span><strong class="text-dopen font-black">${fmtRpMerchant(net)}</strong></div>
+  `;
+}
+
+async function requestMerchantWithdraw() {
+  const st = window.DOPEN_STATE;
+  await refreshProfile();
+  const p = st.profile || {};
+  const zone = st.activeZone || {};
+  const amount = Number(document.getElementById('merchWdAmount')?.value) || 0;
+  const minWd = Number(zone.min_withdraw_amount ?? 50000);
+  const primaryBank = zone.primary_payout_bank || 'BRI';
+  const otherFee = Number(zone.other_bank_admin_fee ?? 2500);
+  const btn = document.getElementById('btnReqMerchWithdraw');
+
+  if (p.bank_verification_status !== 'verified' || !p.bank_account_number) {
+    return showDopenAlert('Rekening Belum Terverifikasi', 'Lengkapi rekening bank UMKM Anda di bawah dan tunggu verifikasi Admin sebelum menarik dana.');
+  }
+  if (amount < minWd) {
+    return showDopenToast(`Minimal penarikan saldo adalah ${fmtRpMerchant(minWd)}!`, 'error');
+  }
+  if (amount > Number(p.wallet_balance || 0)) {
+    return showDopenToast('Saldo dompet UMKM Anda tidak mencukupi!', 'error');
+  }
+
+  const isPrimary = (p.bank_name || '').toLowerCase() === primaryBank.toLowerCase();
+  const adminFee = isPrimary ? 0 : otherFee;
+  const netAmount = Math.max(0, amount - adminFee);
+
+  const ok = await showDopenConfirm(
+    'Konfirmasi Penarikan Saldo UMKM',
+    `Tarik ${fmtRpMerchant(amount)} ke ${p.bank_name} (${p.bank_account_number} a.n. ${p.bank_account_holder || p.full_name})? Biaya admin: ${fmtRpMerchant(adminFee)} • Dana bersih diterima: ${fmtRpMerchant(netAmount)}.`,
+    'Ya, Ajukan Tarik',
+    'Batal'
+  );
+  if (!ok) return;
+
+  if (btn) { btn.disabled = true; btn.innerText = 'Mengajukan...'; }
+  try {
+    const { error } = await window.sb.from('withdrawals').insert([{
+      driver_id: st.user.id,
+      request_type: 'withdraw',
+      amount,
+      bank_name: p.bank_name,
+      bank_account_number: p.bank_account_number,
+      bank_account_holder: p.bank_account_holder || p.full_name,
+      admin_fee: adminFee,
+      net_amount: netAmount,
+      bank_info: `[UMKM] ${p.bank_name} - ${p.bank_account_number} a.n. ${p.bank_account_holder || p.full_name} (Admin ${fmtRpMerchant(adminFee)}, Bersih ${fmtRpMerchant(netAmount)})`,
+      status: 'pending'
+    }]);
+
+    if (error) return showDopenAlert('Gagal Ajukan Penarikan', error.message);
+    showDopenToast(`Pengajuan pencairan dana ${fmtRpMerchant(amount)} terkirim ke Admin!`);
+    renderMerchantLapakTab();
+  } finally {
+    if (btn) { btn.disabled = false; btn.innerText = `Ajukan Penarikan ke ${p.bank_name}`; }
+  }
+}
+
+async function renderMerchantLapakTab() {
+  toggleCustomerMapPicker(false);
+  const st = window.DOPEN_STATE;
   const panel = document.getElementById('rolePanel');
   if (!panel) return;
   if (typeof setDopenLoading === 'function') setDopenLoading(true);
 
   try {
+    await refreshProfile();
+    const p = st.profile || {};
+    const zone = st.activeZone || {};
     const shop = await loadOrInitMerchantProfile();
     if (!shop) return;
 
-    const { data: orders } = await window.sb
-      .from('orders')
-      .select('created_at, status, food_subtotal, final_fare')
-      .eq('service_type', 'dopen_food')
-      .eq('status', 'completed')
-      .limit(200);
+    const [{ data: orders }, { data: pendingWds }, { data: walletTxs }] = await Promise.all([
+      window.sb.from('orders').select('created_at, status, food_subtotal, final_fare, merchant_id').eq('service_type', 'dopen_food').eq('status', 'completed').limit(200),
+      window.sb.from('withdrawals').select('*').eq('driver_id', st.user.id).eq('status', 'pending').order('created_at', { ascending: false }),
+      window.sb.from('wallet_transactions').select('*').eq('user_id', st.user.id).order('created_at', { ascending: false }).limit(12)
+    ]);
 
-    const list = orders || [];
+    const list = (orders || []).filter(o => !o.merchant_id || o.merchant_id === shop.id);
     const now = new Date();
     const todayStr = now.toISOString().slice(0, 10);
     const monthPrefix = now.toISOString().slice(0, 7);
@@ -524,6 +694,8 @@ async function renderMerchantLapakTab() {
     const minWd = Number(zone.min_withdraw_amount ?? 50000);
     const schedule = zone.payout_schedule_note || 'Diproses 2x sehari pukul 11.00 & 16.00 WITA';
     const bStatus = p.bank_verification_status || 'unverified';
+    const bankVerified = bStatus === 'verified' && Boolean(p.bank_account_number);
+    const isPrimary = (p.bank_name || '').toLowerCase() === primaryBank.toLowerCase();
 
     panel.innerHTML = `
       ${renderEmbeddedUserStrip()}
@@ -546,8 +718,41 @@ async function renderMerchantLapakTab() {
         </div>
       </div>
 
+      <!-- TARIK SALDO UMKM (BANK UTAMA GRATIS VS BI-FAST) -->
+      <div class="bg-white border-2 ${bankVerified ? 'border-emerald-300' : 'border-amber-400'} rounded-3xl p-4 mb-4 space-y-2.5 text-xs shadow-sm animate-dopen-card">
+        <div class="flex justify-between items-center">
+          <div class="font-black text-sm text-dopen">Tarik Saldo Pendapatan UMKM</div>
+          <span class="font-black text-emerald-700">${fmtRpMerchant(p.wallet_balance)}</span>
+        </div>
+
+        ${(pendingWds && pendingWds.length > 0) ? `
+          <div class="p-2.5 bg-amber-50 border border-amber-300 rounded-xl text-[11px] text-amber-900 space-y-0.5">
+            <div class="font-black">Menunggu Proses Transfer Admin (${pendingWds.length}):</div>
+            ${pendingWds.map(w => `<div>• ${fmtRpMerchant(w.amount)} (Bersih: <strong>${fmtRpMerchant(w.net_amount || w.amount)}</strong>)</div>`).join('')}
+          </div>
+        ` : ''}
+
+        ${bankVerified ? `
+          <div class="p-2.5 rounded-xl border ${isPrimary ? 'bg-emerald-50/80 border-emerald-300' : 'bg-blue-50/60 border-blue-200'}">
+            <div class="font-black text-slate-900">${p.bank_name} • ${p.bank_account_number}</div>
+            <div class="text-[10px] text-slate-600">a.n. <strong>${p.bank_account_holder || p.full_name}</strong> • ${isPrimary ? 'Gratis Admin Rp 0' : `BI-FAST ${fmtRpMerchant(otherFee)}`}</div>
+          </div>
+          <input id="merchWdAmount" type="number" oninput="updateMerchantWithdrawPreview()" placeholder="Nominal tarik (min. ${fmtRpMerchant(minWd)})" class="dopen-input" />
+          <div id="merchWdCalcPreview" class="p-2.5 bg-slate-50 border border-slate-200 rounded-xl space-y-1 text-[11px] text-slate-600">
+            <div class="text-slate-400">Ketik nominal penarikan (min. ${fmtRpMerchant(minWd)}) • Jadwal: ${schedule}</div>
+          </div>
+          <button id="btnReqMerchWithdraw" onclick="requestMerchantWithdraw()" class="w-full bg-slate-900 hover:bg-dopen text-white font-extrabold py-2.5 rounded-xl border border-amber-400 shadow transition">
+            Ajukan Penarikan ke ${p.bank_name}
+          </button>
+        ` : `
+          <div class="p-2.5 bg-amber-50 border border-amber-300 rounded-xl text-[11px] text-amber-900 leading-relaxed">
+            Lengkapi rekening bank UMKM di bawah dan tunggu verifikasi Admin terlebih dahulu agar tombol penarikan dana aktif.
+          </div>
+        `}
+      </div>
+
       <!-- REKENING PENCAIRAN DANA UMKM -->
-      <div class="bg-white border-2 ${bStatus === 'verified' ? 'border-emerald-300' : 'border-amber-400'} rounded-3xl p-4 mb-4 space-y-2.5 text-xs shadow-sm animate-dopen-card">
+      <div class="bg-white border-2 border-slate-200 rounded-3xl p-4 mb-4 space-y-2.5 text-xs shadow-sm animate-dopen-card">
         <div class="flex justify-between items-center">
           <div class="font-black text-sm text-dopen">Rekening Pencairan Dana UMKM</div>
           <span class="px-2 py-0.5 rounded-lg text-[9px] font-black uppercase ${bStatus === 'verified' ? 'bg-emerald-100 text-emerald-800' : (bStatus === 'pending' ? 'bg-amber-100 text-amber-900' : 'bg-slate-200 text-slate-600')}">
@@ -556,7 +761,7 @@ async function renderMerchantLapakTab() {
         </div>
 
         <div class="p-2.5 bg-blue-50/70 rounded-xl border border-blue-200 text-[10px] text-slate-700 leading-relaxed">
-          Pencairan ke <strong>${primaryBank} = GRATIS (Rp 0)</strong>. Bank lain dipotong biaya BI-FAST <strong>${fmtRpMerchant(otherFee)}</strong>. Min. tarik <strong>${fmtRpMerchant(minWd)}</strong> (${schedule}). <strong>Nama rekening wajib sama dengan KTP pemilik.</strong>
+          Pencairan ke <strong>${primaryBank} = GRATIS (Rp 0)</strong>. Bank lain dipotong biaya BI-FAST <strong>${fmtRpMerchant(otherFee)}</strong>. <strong>Nama rekening wajib sama dengan KTP pemilik.</strong>
         </div>
 
         <div class="grid grid-cols-2 gap-2">
@@ -586,7 +791,7 @@ async function renderMerchantLapakTab() {
       </div>
 
       <!-- PENGATURAN PROFIL LAPAK -->
-      <div class="bg-white border-2 border-slate-200 rounded-3xl p-4 space-y-3 text-xs shadow-sm animate-dopen-card">
+      <div class="bg-white border-2 border-slate-200 rounded-3xl p-4 mb-4 space-y-3 text-xs shadow-sm animate-dopen-card">
         <div class="flex justify-between items-center">
           <div class="font-black text-sm text-dopen">Pengaturan Profil Lapak</div>
           <span class="px-2 py-0.5 rounded-lg text-[9px] font-black uppercase ${shop.verification_status === 'verified' ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-900'}">${shop.verification_status || 'unverified'}</span>
@@ -614,6 +819,21 @@ async function renderMerchantLapakTab() {
           Simpan Profil Lapak
         </button>
       </div>
+
+      ${(walletTxs && walletTxs.length > 0) ? `
+        <div class="bg-white border border-slate-200 rounded-3xl p-4 space-y-2 text-xs shadow-sm animate-dopen-card">
+          <div class="font-black text-slate-800">Riwayat Mutasi Saldo UMKM</div>
+          ${walletTxs.map(t => `
+            <div class="p-2.5 bg-slate-50 rounded-xl flex justify-between items-center gap-2">
+              <div class="min-w-0">
+                <div class="font-bold text-slate-700 truncate">${t.notes || t.type}</div>
+                <div class="text-[10px] text-slate-400">${new Date(t.created_at).toLocaleString('id-ID')}</div>
+              </div>
+              <strong class="shrink-0 ${Number(t.amount) >= 0 ? 'text-emerald-700' : 'text-red-600'}">${Number(t.amount) >= 0 ? '+' : ''}${fmtRpMerchant(t.amount)}</strong>
+            </div>
+          `).join('')}
+        </div>
+      ` : ''}
     `;
   } finally {
     if (typeof setDopenLoading === 'function') setDopenLoading(false);
@@ -676,7 +896,6 @@ async function saveMerchantLapakProfile() {
   renderMerchantLapakTab();
 }
 
-// Pastikan tab 'wallet' (Lapak) untuk role merchant otomatis diarahkan ke renderMerchantLapakTab
 if (typeof renderWalletOrPromoTab === 'function' && !window._dopenMerchantWalletPatched) {
   window._dopenMerchantWalletPatched = true;
   const origWalletTab = renderWalletOrPromoTab;

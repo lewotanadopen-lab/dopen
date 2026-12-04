@@ -283,27 +283,57 @@ async function renderAdminSettingsTab() {
               </div>
             </div>
 
-            <!-- 7. PROTEKSI & KOMPENSASI -->
-            <div class="p-4 bg-slate-50 border border-slate-200 rounded-2xl space-y-2.5">
-              <div class="font-black text-sm text-slate-800">7. Proteksi & Plafon Kompensasi Driver (${pz.zone_name})</div>
+            <!-- 7. PROTEKSI, PLAFON KOMPENSASI (MOTOR, MOBIL, UMKM) & REM ANTI-FRAUD -->
+            <div class="p-4 bg-slate-50 border border-slate-200 rounded-2xl space-y-3">
+              <div class="font-black text-sm text-slate-800">7. Proteksi, Plafon Kompensasi & Rem Anti-Fraud (${pz.zone_name})</div>
               <div class="grid grid-cols-1 md:grid-cols-3 gap-2.5">
                 <div>
-                  <label class="text-[10px] font-bold text-slate-500">Kompensasi Batal Sepihak (%)</label>
+                  <label class="text-[10px] font-bold text-slate-500">Kompensasi Batal Motor (%)</label>
                   <input id="pzCancelComp" type="number" min="0" max="80" value="${pz.cancel_compensation_pct ?? 40}" class="dopen-input mt-0.5" />
                 </div>
                 <div>
                   <label class="flex items-center gap-1.5 text-[10px] font-bold text-slate-700 cursor-pointer">
                     <input id="pzFictEn" type="checkbox" ${pz.fictitious_order_comp_enabled !== false ? 'checked' : ''} class="accent-blue-600" />
-                    <span>Maks Order Fiktif (Rp)</span>
+                    <span>Maks Order Fiktif Motor (Rp)</span>
                   </label>
                   <input id="pzFictMax" type="number" value="${pz.fictitious_order_max_comp ?? 50000}" class="dopen-input mt-0.5" />
                 </div>
                 <div>
                   <label class="flex items-center gap-1.5 text-[10px] font-bold text-slate-700 cursor-pointer">
                     <input id="pzTireEn" type="checkbox" ${pz.tire_repair_aid_enabled !== false ? 'checked' : ''} class="accent-blue-600" />
-                    <span>Maks Ban Bocor / Rusak (Rp)</span>
+                    <span>Maks Tambal Ban Motor (Rp)</span>
                   </label>
                   <input id="pzTireMax" type="number" value="${pz.tire_repair_max_aid ?? 15000}" class="dopen-input mt-0.5" />
+                </div>
+              </div>
+
+              <div class="grid grid-cols-1 md:grid-cols-3 gap-2.5 pt-2 border-t border-slate-200">
+                <div>
+                  <label class="text-[10px] font-bold text-indigo-800">Maks Batal/Fiktif Mobil (Rp)</label>
+                  <input id="pzCarCancelMax" type="number" value="${pz.car_cancel_max_comp ?? 15000}" class="dopen-input mt-0.5" />
+                </div>
+                <div>
+                  <label class="text-[10px] font-bold text-indigo-800">Maks Tambal Ban Mobil (Rp)</label>
+                  <input id="pzCarTireMax" type="number" value="${pz.car_tire_max_aid ?? 25000}" class="dopen-input mt-0.5" />
+                </div>
+                <div>
+                  <label class="text-[10px] font-bold text-red-700">Maks Kuota Klaim / Mitra / Bln</label>
+                  <input id="pzMaxClaimsMo" type="number" min="1" max="10" value="${pz.max_claims_per_month ?? 2}" class="dopen-input mt-0.5" />
+                </div>
+              </div>
+
+              <div class="grid grid-cols-1 md:grid-cols-3 gap-2.5 pt-2 border-t border-slate-200">
+                <div>
+                  <label class="text-[10px] font-bold text-amber-900">Ganti Modal Batal UMKM (%)</label>
+                  <input id="pzMerchCompPct" type="number" min="0" max="100" value="${pz.merchant_cancel_comp_pct ?? 65}" class="dopen-input mt-0.5" />
+                </div>
+                <div>
+                  <label class="text-[10px] font-bold text-amber-900">Maks Ganti Batal UMKM (Rp)</label>
+                  <input id="pzMerchCompMax" type="number" value="${pz.merchant_cancel_max_comp ?? 60000}" class="dopen-input mt-0.5" />
+                </div>
+                <div>
+                  <label class="text-[10px] font-bold text-emerald-800">Batas Wajib Non-Tunai UMKM (Rp)</label>
+                  <input id="pzMerchCodMax" type="number" value="${pz.merchant_cod_max_amount ?? 75000}" class="dopen-input mt-0.5" />
                 </div>
               </div>
             </div>
@@ -519,7 +549,13 @@ async function saveZonePricingConfig(zoneId, zoneName) {
     fictitious_order_comp_enabled: document.getElementById('pzFictEn')?.checked ?? true,
     fictitious_order_max_comp: Math.max(0, Number(document.getElementById('pzFictMax')?.value) || 50000),
     tire_repair_aid_enabled: document.getElementById('pzTireEn')?.checked ?? true,
-    tire_repair_max_aid: Math.max(0, Number(document.getElementById('pzTireMax')?.value) || 15000)
+    tire_repair_max_aid: Math.max(0, Number(document.getElementById('pzTireMax')?.value) || 15000),
+    car_cancel_max_comp: Math.max(0, Number(document.getElementById('pzCarCancelMax')?.value) || 15000),
+    car_tire_max_aid: Math.max(0, Number(document.getElementById('pzCarTireMax')?.value) || 25000),
+    max_claims_per_month: Math.max(1, Number(document.getElementById('pzMaxClaimsMo')?.value) || 2),
+    merchant_cancel_comp_pct: Math.min(100, Math.max(0, Number(document.getElementById('pzMerchCompPct')?.value) || 65)),
+    merchant_cancel_max_comp: Math.max(0, Number(document.getElementById('pzMerchCompMax')?.value) || 60000),
+    merchant_cod_max_amount: Math.max(0, Number(document.getElementById('pzMerchCodMax')?.value) || 75000)
   };
 
   const { error } = await window.sb.from('service_zones').update(payload).eq('id', zoneId);

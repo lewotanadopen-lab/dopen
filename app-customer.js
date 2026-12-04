@@ -168,7 +168,11 @@ async function renderCustomerForm() {
   const panel = document.getElementById('rolePanel');
 
   if (!isZoneAvailable || !st.activeZone) {
-    panel.innerHTML = `${renderEmbeddedUserStrip()}<div class="bg-blue-50 border-2 border-amber-400 rounded-2xl p-5 text-center space-y-2"><div class="text-base font-black text-dopen">Wilayah Belum Aktif</div><p class="text-sm text-slate-600">Layanan Dopen belum dibuka di lokasi Anda saat ini.</p></div>`;
+    if (typeof renderInactiveRegionGreetingCard === 'function') {
+      await renderInactiveRegionGreetingCard(panel);
+    } else {
+      panel.innerHTML = `${renderEmbeddedUserStrip()}<div class="bg-blue-50 border-2 border-amber-400 rounded-2xl p-5 text-center space-y-2"><div class="text-base font-black text-dopen">Wilayah Belum Aktif</div><p class="text-sm text-slate-600">Layanan Dopen belum dibuka di lokasi Anda saat ini.</p></div>`;
+    }
     return;
   }
 

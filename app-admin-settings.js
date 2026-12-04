@@ -1,4 +1,4 @@
-// app-admin-settings.js - Modul Pengaturan (Tarif & Komisi Khusus Pusat, Operasional Kota, RBAC, Zona Medan, Pin Global & Background Login)
+// app-admin-settings.js - Modul Pengaturan (Tarif, Komisi, Standar Dopen Kit, Branding Mobil, Kebijakan Penarikan Bank Utama, Operasional Kota & RBAC)
 let adminSettingsSubTab = 'pricing'; // 'pricing' | 'ops'
 let selectedPricingZoneId = null;
 
@@ -14,6 +14,10 @@ const ALL_SERVICE_FLAGS = [
   { key: 'laundry', label: 'Laundry' },
   { key: 'gunting_rambut', label: 'Gunting Rambut' }
 ];
+
+function escAttr(val) {
+  return String(val ?? '').replace(/"/g, '&quot;');
+}
 
 function parseZoneServices(raw) {
   const defaults = {
@@ -62,10 +66,10 @@ async function renderAdminSettingsTab() {
         <div class="bg-gradient-to-r from-[#051E4A] to-[#1264D8] text-white rounded-3xl p-4 mb-4 border-2 border-amber-400 shadow-md animate-dopen-card">
           <div class="text-[10px] font-black uppercase tracking-widest text-amber-300">Pusat Kendali Wilayah</div>
           <h3 class="text-lg font-black">Pengaturan Operasional • ${cityName}</h3>
-          <div class="text-[11px] text-blue-200 mt-0.5">Atur mode distribusi order, pembatasan jam rawan, dan pengumuman lokal kota. (Tarif & Komisi dikendalikan Pusat)</div>
+          <div class="text-[11px] text-blue-200 mt-0.5">Atur mode distribusi order, pembatasan jam rawan, dan pengumuman lokal kota. (Tarif, Kit, Branding & Pencairan dikendalikan Pusat)</div>
         </div>
 
-        <div class="bg-white border-2 border-slate-200 rounded-3xl p-5 space-y-4 text-xs shadow-sm animate-dopen-card">
+        <div class="bg-white border-2 border-slate-200 rounded-3xl p-5 mb-4 space-y-4 text-xs shadow-sm animate-dopen-card">
           <div class="grid grid-cols-1 md:grid-cols-2 gap-3.5">
             <div class="p-4 bg-blue-50/60 rounded-2xl border border-blue-200 space-y-2.5">
               <div class="font-black text-dopen text-sm">Mode Distribusi Order</div>
@@ -95,17 +99,41 @@ async function renderAdminSettingsTab() {
           <div class="space-y-3 pt-1">
             <div>
               <label class="text-[10px] font-extrabold text-slate-500 uppercase ml-1">Pesan Santun Saat Layanan Nonaktif / Jam Rawan</label>
-              <input id="cityCurfewNotice-${myZone.id}" type="text" value="${(myZone.curfew_notice || '').replace(/"/g, '&quot;')}" placeholder="Pesan santun ke pelanggan & driver saat layanan nonaktif..." class="dopen-input mt-0.5" />
+              <input id="cityCurfewNotice-${myZone.id}" type="text" value="${escAttr(myZone.curfew_notice)}" placeholder="Pesan santun ke pelanggan & driver saat layanan nonaktif..." class="dopen-input mt-0.5" />
             </div>
             <div>
               <label class="text-[10px] font-extrabold text-slate-500 uppercase ml-1">Pengumuman Lokal Kota (Tampil di HP Driver & Pelanggan ${cityName})</label>
-              <input id="cityLocalNotice-${myZone.id}" type="text" value="${(myZone.city_notice || '').replace(/"/g, '&quot;')}" placeholder="cth: Info pengalihan jalan, cuaca ekstrem, atau jam layanan posko..." class="dopen-input mt-0.5" />
+              <input id="cityLocalNotice-${myZone.id}" type="text" value="${escAttr(myZone.city_notice)}" placeholder="cth: Info pengalihan jalan, cuaca ekstrem, atau jam layanan posko..." class="dopen-input mt-0.5" />
             </div>
           </div>
 
           <button onclick="saveCityOperationsControl('${myZone.id}', '${cityName}')" class="w-full bg-dopen hover:bg-blue-700 text-white font-extrabold py-3 rounded-2xl border-2 border-amber-400 shadow text-xs transition">
             Simpan Semua Pengaturan ${cityName}
           </button>
+        </div>
+
+        <!-- REFERENSI SOP RESMI DARI PUSAT (READ-ONLY UNTUK ADMIN KOTA) -->
+        <div class="bg-blue-50/70 border-2 border-amber-400 rounded-3xl p-4 text-xs space-y-2.5 shadow-sm animate-dopen-card">
+          <div class="flex justify-between items-center">
+            <div class="font-black text-sm text-dopen">SOP Standar Atribut, Branding & Pencairan (${cityName})</div>
+            <span class="px-2 py-0.5 rounded-lg bg-slate-800 text-amber-300 font-black text-[9px] uppercase">Ketetapan Pusat</span>
+          </div>
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+            <div class="bg-white rounded-2xl p-3 border border-blue-200 space-y-1">
+              <div class="font-black text-dopen">Dopen Kit Motor (${moneyFmt(myZone.kit_price_motor ?? 200000)})</div>
+              <div class="text-slate-600">${myZone.kit_items_motor || '1x Jaket Resmi Dopen, 1x Helm SNI Dopen, 1x ID Card & Lanyard'}</div>
+              <div class="text-[10px] font-bold text-amber-700 pt-1">DP Min ${myZone.kit_dp_pct ?? 50}% • Cicilan otomatis ${moneyFmt(myZone.kit_deduct_per_trip ?? 2000)}/trip</div>
+            </div>
+            <div class="bg-white rounded-2xl p-3 border border-blue-200 space-y-1">
+              <div class="font-black text-dopen">Dopen Car Kit (${moneyFmt(myZone.kit_price_car ?? 150000)})</div>
+              <div class="text-slate-600">${myZone.kit_items_car || '2x Kaos Polo Dopen, 1x ID Card & Lanyard, 1x Stiker Kaca QR Dopen'}</div>
+              <div class="text-[10px] font-bold text-emerald-700 pt-1">Stiker Branding: ${myZone.car_branding_items || 'One-Way Vision + Pintu Samping'} (Min. ${myZone.car_branding_min_trips ?? 15} trip, cek foto tiap ${myZone.car_branding_verify_days ?? 30} hari)</div>
+            </div>
+          </div>
+          <div class="bg-white rounded-2xl p-3 border border-slate-200 flex flex-wrap justify-between gap-2 text-[11px]">
+            <span>Bank Utama Gratis Admin: <strong class="text-dopen">${myZone.primary_payout_bank || 'BRI'}</strong> (Bank lain BI-FAST ${moneyFmt(myZone.other_bank_admin_fee ?? 2500)})</span>
+            <span>Min. Tarik: <strong>${moneyFmt(myZone.min_withdraw_amount ?? 50000)}</strong> • Jadwal: <strong>${myZone.payout_schedule_note || '11.00 & 16.00 WITA'}</strong></span>
+          </div>
         </div>
       `;
       return;
@@ -133,11 +161,11 @@ async function renderAdminSettingsTab() {
       <div class="bg-gradient-to-r from-[#051E4A] to-[#1264D8] text-white rounded-3xl p-4 mb-4 border-2 border-amber-400 shadow-md flex flex-wrap justify-between items-center gap-3 animate-dopen-card">
         <div>
           <div class="text-[10px] font-black uppercase tracking-widest text-amber-300">Pusat Kendali Sistem Global</div>
-          <h3 class="text-lg font-black">Pengaturan Tarif, Komisi & Multi-Kota</h3>
-          <div class="text-[11px] text-blue-200 mt-0.5">Kendali penuh Super Admin untuk kebijakan harga per wilayah, komisi, dan operasional cabang.</div>
+          <h3 class="text-lg font-black">Pengaturan Tarif, Atribut Kit & Multi-Kota</h3>
+          <div class="text-[11px] text-blue-200 mt-0.5">Kendali penuh Super Admin untuk harga per wilayah, standar Dopen Kit, Branding Mobil, Bank Utama, dan operasional cabang.</div>
         </div>
         <div class="flex gap-1.5 bg-white/15 p-1 rounded-2xl border border-white/25">
-          <button onclick="adminSettingsSubTab='pricing'; renderAdminSettingsTab();" class="px-3.5 py-2 rounded-xl text-xs font-black transition ${adminSettingsSubTab === 'pricing' ? 'bg-amber-400 text-slate-900 shadow' : 'text-white hover:bg-white/10'}">Tarif & Komisi (Pusat)</button>
+          <button onclick="adminSettingsSubTab='pricing'; renderAdminSettingsTab();" class="px-3.5 py-2 rounded-xl text-xs font-black transition ${adminSettingsSubTab === 'pricing' ? 'bg-amber-400 text-slate-900 shadow' : 'text-white hover:bg-white/10'}">Tarif, Kit & Kebijakan Pusat</button>
           <button onclick="adminSettingsSubTab='ops'; renderAdminSettingsTab();" class="px-3.5 py-2 rounded-xl text-xs font-black transition ${adminSettingsSubTab === 'ops' ? 'bg-amber-400 text-slate-900 shadow' : 'text-white hover:bg-white/10'}">Operasional, Kota & RBAC</button>
         </div>
       </div>
@@ -148,7 +176,7 @@ async function renderAdminSettingsTab() {
             <div class="flex flex-wrap justify-between items-center gap-2 pb-3 border-b border-slate-200">
               <div>
                 <span class="px-2 py-0.5 rounded bg-dopen text-white font-black text-[9px] uppercase">KHUSUS ADMIN PUSAT</span>
-                <div class="text-base font-black text-slate-900 mt-1">Kebijakan Tarif & Komisi • ${pz.zone_name}</div>
+                <div class="text-base font-black text-slate-900 mt-1">Kebijakan Tarif, Atribut & Pencairan • ${pz.zone_name}</div>
               </div>
               <select onchange="selectedPricingZoneId=this.value; renderAdminSettingsTab();" class="px-3.5 py-2 rounded-xl bg-blue-50 text-dopen font-black text-xs border-2 border-amber-400">
                 ${allZones.map(z => `<option value="${z.id}" ${z.id === pz.id ? 'selected' : ''}>Wilayah: ${z.zone_name}</option>`).join('')}
@@ -156,6 +184,7 @@ async function renderAdminSettingsTab() {
             </div>
 
             <div class="grid grid-cols-1 xl:grid-cols-2 gap-4">
+              <!-- 1. TARIF MOTOR -->
               <div class="p-4 bg-blue-50/50 border border-blue-200 rounded-2xl space-y-2.5">
                 <div class="font-black text-sm text-dopen">1. Tarif Dopen Motor & Kurir</div>
                 <div class="grid grid-cols-3 gap-2">
@@ -165,6 +194,7 @@ async function renderAdminSettingsTab() {
                 </div>
               </div>
 
+              <!-- 2. TARIF MOBIL -->
               <div class="p-4 bg-blue-50/50 border border-blue-200 rounded-2xl space-y-2.5">
                 <div class="font-black text-sm text-dopen">2. Tarif Dopen Car (Mobil)</div>
                 <div class="grid grid-cols-3 gap-2">
@@ -174,6 +204,7 @@ async function renderAdminSettingsTab() {
                 </div>
               </div>
 
+              <!-- 3. SKEMA KOMISI PLATFORM -->
               <div class="p-4 bg-emerald-50/60 border border-emerald-300 rounded-2xl space-y-2.5">
                 <div class="font-black text-sm text-emerald-900">3. Skema Komisi Platform (%)</div>
                 <div class="grid grid-cols-2 gap-2">
@@ -184,19 +215,77 @@ async function renderAdminSettingsTab() {
                 </div>
               </div>
 
+              <!-- 4. STANDAR ISI DOPEN KIT & CICILAN -->
               <div class="p-4 bg-amber-50/70 border border-amber-300 rounded-2xl space-y-2.5">
-                <div class="font-black text-sm text-amber-900">4. Harga & Skema Cicilan Dopen Kit</div>
+                <div class="font-black text-sm text-amber-900">4. Standar Dopen Kit & Skema Cicilan</div>
                 <div class="grid grid-cols-2 gap-2">
                   <div><label class="text-[10px] font-bold text-slate-600">Harga Kit Motor (Rp)</label><input id="pzKitMotor" type="number" value="${pz.kit_price_motor ?? 200000}" class="dopen-input mt-0.5" /></div>
                   <div><label class="text-[10px] font-bold text-slate-600">Harga Car Kit / Polo (Rp)</label><input id="pzKitCar" type="number" value="${pz.kit_price_car ?? 150000}" class="dopen-input mt-0.5" /></div>
                   <div><label class="text-[10px] font-bold text-slate-600">DP Minimum (%)</label><input id="pzKitDp" type="number" min="0" max="100" value="${pz.kit_dp_pct ?? 50}" class="dopen-input mt-0.5" /></div>
                   <div><label class="text-[10px] font-bold text-slate-600">Potong Cicilan / Trip (Rp)</label><input id="pzKitDeduct" type="number" value="${pz.kit_deduct_per_trip ?? 2000}" class="dopen-input mt-0.5" /></div>
                 </div>
+                <div>
+                  <label class="text-[10px] font-bold text-slate-600">Daftar Isi Paket Dopen Kit Motor (Resmi Pusat)</label>
+                  <input id="pzKitItemsMotor" type="text" value="${escAttr(pz.kit_items_motor || '1x Jaket Resmi Dopen, 1x Helm SNI Dopen, 1x ID Card & Lanyard')}" class="dopen-input mt-0.5" />
+                </div>
+                <div>
+                  <label class="text-[10px] font-bold text-slate-600">Daftar Isi Paket Dopen Car Kit (Resmi Pusat)</label>
+                  <input id="pzKitItemsCar" type="text" value="${escAttr(pz.kit_items_car || '2x Kaos Polo Dopen, 1x ID Card & Lanyard, 1x Stiker Kaca QR Dopen')}" class="dopen-input mt-0.5" />
+                </div>
+              </div>
+
+              <!-- 5. KEBIJAKAN DOPEN CAR BRANDING -->
+              <div class="p-4 bg-indigo-50/60 border border-indigo-200 rounded-2xl space-y-2.5">
+                <div class="font-black text-sm text-indigo-900">5. Standar Dopen Car Branding (Stiker Gratis)</div>
+                <div>
+                  <label class="text-[10px] font-bold text-slate-600">Spesifikasi Stiker Branding (Ditanggung Perusahaan)</label>
+                  <input id="pzBrandItems" type="text" value="${escAttr(pz.car_branding_items || 'Stiker One-Way Vision Kaca Belakang + Logo Pintu Kiri-Kanan (Ditanggung Dopen)')}" class="dopen-input mt-0.5" />
+                </div>
+                <div class="grid grid-cols-2 gap-2">
+                  <div>
+                    <label class="text-[10px] font-bold text-slate-600">Syarat Min. Trip Aktif</label>
+                    <input id="pzBrandMinTrips" type="number" min="0" value="${pz.car_branding_min_trips ?? 15}" class="dopen-input mt-0.5" />
+                  </div>
+                  <div>
+                    <label class="text-[10px] font-bold text-slate-600">Cek Ulang Foto Stiker (Hari)</label>
+                    <input id="pzBrandVerifyDays" type="number" min="7" value="${pz.car_branding_verify_days ?? 30}" class="dopen-input mt-0.5" />
+                  </div>
+                </div>
+              </div>
+
+              <!-- 6. KEBIJAKAN PENARIKAN DANA & BANK UTAMA -->
+              <div class="p-4 bg-emerald-50/40 border border-emerald-200 rounded-2xl space-y-2.5">
+                <div class="font-black text-sm text-emerald-900">6. Kebijakan Penarikan Saldo & Bank Utama (Rp 0 Admin)</div>
+                <div class="grid grid-cols-2 gap-2">
+                  <div>
+                    <label class="text-[10px] font-bold text-slate-600">Bank Utama Gratis Admin</label>
+                    <select id="pzPrimaryBank" class="dopen-input mt-0.5">
+                      ${['BRI', 'Bank NTT', 'Mandiri', 'BNI', 'BTN', 'BCA'].map(b => `<option value="${b}" ${(pz.primary_payout_bank || 'BRI') === b ? 'selected' : ''}>${b} (Zero Admin)</option>`).join('')}
+                    </select>
+                  </div>
+                  <div>
+                    <label class="text-[10px] font-bold text-slate-600">Biaya BI-FAST Bank Lain (Rp)</label>
+                    <input id="pzOtherBankFee" type="number" min="0" value="${pz.other_bank_admin_fee ?? 2500}" class="dopen-input mt-0.5" />
+                  </div>
+                  <div>
+                    <label class="text-[10px] font-bold text-slate-600">Min. Penarikan Saldo (Rp)</label>
+                    <input id="pzMinWithdraw" type="number" min="10000" value="${pz.min_withdraw_amount ?? 50000}" class="dopen-input mt-0.5" />
+                  </div>
+                  <div>
+                    <label class="text-[10px] font-bold text-slate-600">Min. Saldo Driver (Order Tunai)</label>
+                    <input id="pzMinCashBal" type="number" min="0" value="${pz.min_driver_cash_balance ?? 10000}" class="dopen-input mt-0.5" />
+                  </div>
+                </div>
+                <div>
+                  <label class="text-[10px] font-bold text-slate-600">Jadwal Proses Pencairan Dana Mitra</label>
+                  <input id="pzPayoutSchedule" type="text" value="${escAttr(pz.payout_schedule_note || 'Diproses 2x sehari pukul 11.00 & 16.00 WITA')}" class="dopen-input mt-0.5" />
+                </div>
               </div>
             </div>
 
+            <!-- 7. PROTEKSI & KOMPENSASI -->
             <div class="p-4 bg-slate-50 border border-slate-200 rounded-2xl space-y-2.5">
-              <div class="font-black text-sm text-slate-800">5. Proteksi & Plafon Kompensasi Driver (${pz.zone_name})</div>
+              <div class="font-black text-sm text-slate-800">7. Proteksi & Plafon Kompensasi Driver (${pz.zone_name})</div>
               <div class="grid grid-cols-1 md:grid-cols-3 gap-2.5">
                 <div>
                   <label class="text-[10px] font-bold text-slate-500">Kompensasi Batal Sepihak (%)</label>
@@ -220,7 +309,7 @@ async function renderAdminSettingsTab() {
             </div>
 
             <button onclick="saveZonePricingConfig('${pz.id}', '${pz.zone_name}')" class="w-full bg-dopen hover:bg-blue-700 text-white font-black py-3.5 rounded-2xl border-2 border-amber-400 shadow text-xs transition">
-              Simpan Kebijakan Tarif & Komisi ${pz.zone_name}
+              Simpan Semua Kebijakan Pusat • ${pz.zone_name}
             </button>
           </div>
         ` : '<p class="text-xs text-slate-400 text-center py-6">Belum ada wilayah aktif.</p>'}
@@ -310,7 +399,7 @@ async function renderAdminSettingsTab() {
 
                 <div class="p-2.5 bg-white rounded-xl border border-slate-200 space-y-2">
                   <div class="font-extrabold text-slate-800">Rekening 1 Pintu, Plafon Harian Admin & Selfie</div>
-                  <input id="hqAcc-${z.id}" type="text" value="${(z.hq_bank_account || 'Rekening Resmi Dopen (1 Pintu Pusat)').replace(/"/g, '&quot;')}" placeholder="Info rekening 1 pintu perusahaan" class="dopen-input" />
+                  <input id="hqAcc-${z.id}" type="text" value="${escAttr(z.hq_bank_account || 'Rekening Resmi Dopen (1 Pintu Pusat)')}" placeholder="Info rekening 1 pintu perusahaan" class="dopen-input" />
                   <div>
                     <span class="text-[10px] text-slate-500 font-bold">Batas Plafon Persetujuan Top-Up Harian Admin Kota (Rp)</span>
                     <input id="dailyCap-${z.id}" type="number" value="${z.daily_admin_approval_cap ?? 500000}" class="dopen-input" />
@@ -347,7 +436,7 @@ async function renderAdminSettingsTab() {
                     <div><span class="text-[9px] text-slate-500">Jam Mulai Rawan</span><input id="curfewS-${z.id}" type="number" min="0" max="23" value="${z.curfew_start_hour ?? 22}" class="dopen-input" /></div>
                     <div><span class="text-[9px] text-slate-500">Jam Selesai Rawan</span><input id="curfewE-${z.id}" type="number" min="0" max="23" value="${z.curfew_end_hour ?? 5}" class="dopen-input" /></div>
                   </div>
-                  <input id="curfewMsg-${z.id}" type="text" value="${(z.curfew_notice || '').replace(/"/g, '&quot;')}" placeholder="Pesan santun ke pelanggan & driver..." class="dopen-input" />
+                  <input id="curfewMsg-${z.id}" type="text" value="${escAttr(z.curfew_notice)}" placeholder="Pesan santun ke pelanggan & driver..." class="dopen-input" />
                 </div>
 
                 <div class="p-2.5 bg-white rounded-xl border border-slate-200">
@@ -399,7 +488,7 @@ async function renderAdminSettingsTab() {
 }
 
 async function saveZonePricingConfig(zoneId, zoneName) {
-  if (!isSuperAdmin()) return showDopenToast('Hanya Admin Pusat yang dapat mengubah tarif & komisi.', 'error');
+  if (!isSuperAdmin()) return showDopenToast('Hanya Admin Pusat yang dapat mengubah kebijakan ini.', 'error');
 
   const payload = {
     base_fare_bike: Math.max(1000, Number(document.getElementById('pzBaseBike')?.value) || 5000),
@@ -416,6 +505,16 @@ async function saveZonePricingConfig(zoneId, zoneName) {
     kit_price_car: Math.max(0, Number(document.getElementById('pzKitCar')?.value) || 150000),
     kit_dp_pct: Math.min(100, Math.max(0, Number(document.getElementById('pzKitDp')?.value) || 50)),
     kit_deduct_per_trip: Math.max(0, Number(document.getElementById('pzKitDeduct')?.value) || 2000),
+    kit_items_motor: (document.getElementById('pzKitItemsMotor')?.value || '').trim() || '1x Jaket Resmi Dopen, 1x Helm SNI Dopen, 1x ID Card & Lanyard',
+    kit_items_car: (document.getElementById('pzKitItemsCar')?.value || '').trim() || '2x Kaos Polo Dopen, 1x ID Card & Lanyard, 1x Stiker Kaca QR Dopen',
+    car_branding_items: (document.getElementById('pzBrandItems')?.value || '').trim() || 'Stiker One-Way Vision Kaca Belakang + Logo Pintu Kiri-Kanan (Ditanggung Dopen)',
+    car_branding_min_trips: Math.max(0, Number(document.getElementById('pzBrandMinTrips')?.value) || 15),
+    car_branding_verify_days: Math.max(7, Number(document.getElementById('pzBrandVerifyDays')?.value) || 30),
+    primary_payout_bank: document.getElementById('pzPrimaryBank')?.value || 'BRI',
+    other_bank_admin_fee: Math.max(0, Number(document.getElementById('pzOtherBankFee')?.value) || 2500),
+    min_withdraw_amount: Math.max(10000, Number(document.getElementById('pzMinWithdraw')?.value) || 50000),
+    min_driver_cash_balance: Math.max(0, Number(document.getElementById('pzMinCashBal')?.value) || 10000),
+    payout_schedule_note: (document.getElementById('pzPayoutSchedule')?.value || '').trim() || 'Diproses 2x sehari pukul 11.00 & 16.00 WITA',
     cancel_compensation_pct: Math.min(80, Math.max(0, Number(document.getElementById('pzCancelComp')?.value) || 40)),
     fictitious_order_comp_enabled: document.getElementById('pzFictEn')?.checked ?? true,
     fictitious_order_max_comp: Math.max(0, Number(document.getElementById('pzFictMax')?.value) || 50000),
@@ -424,15 +523,15 @@ async function saveZonePricingConfig(zoneId, zoneName) {
   };
 
   const { error } = await window.sb.from('service_zones').update(payload).eq('id', zoneId);
-  if (error) return showDopenAlert('Gagal Simpan Tarif', error.message);
+  if (error) return showDopenAlert('Gagal Simpan Kebijakan', error.message);
 
   await logAdminActivity(
     'UPDATE_CITY_CONFIG',
-    `Tarif & Komisi ${zoneName}`,
-    `Motor ${moneyFmt(payload.per_km_bike)}/km (${payload.commission_pct}%), Mobil ${moneyFmt(payload.per_km_car)}/km (Std ${payload.car_commission_standard_pct}% / Brand ${payload.car_commission_branding_pct}%), UMKM ${payload.merchant_commission_pct}%`,
+    `Kebijakan Pusat ${zoneName}`,
+    `Motor ${moneyFmt(payload.per_km_bike)}/km (${payload.commission_pct}%), Mobil Std ${payload.car_commission_standard_pct}% / Brand ${payload.car_commission_branding_pct}%, Bank Utama ${payload.primary_payout_bank} (BI-FAST ${moneyFmt(payload.other_bank_admin_fee)}), Kit & Branding diperbarui`,
     zoneId
   );
-  showDopenToast(`Tarif & Komisi wilayah ${zoneName} berhasil diperbarui!`);
+  showDopenToast(`Semua kebijakan Pusat wilayah ${zoneName} tersimpan!`);
   renderAdminSettingsTab();
 }
 
@@ -536,6 +635,7 @@ async function createNewZone() {
     base_fare_bike: 5000, per_km_bike: 2500, min_fare_bike: 8000,
     base_fare_car: 10000, per_km_car: 4500, min_fare_car: 15000,
     commission_pct: 15, car_commission_standard_pct: 18, car_commission_branding_pct: 12, merchant_commission_pct: 10,
+    primary_payout_bank: 'BRI', other_bank_admin_fee: 2500, min_withdraw_amount: 50000, min_driver_cash_balance: 10000,
     cancel_compensation_pct: 40, daily_admin_approval_cap: 500000,
     dispatch_mode: 'open_radar', fair_dispatch_active: false,
     enabled_services: { ojek_motor: true, mobil: true, kurir_barang: true, dopen_food: true, titip_belanja: true, isi_galon: false }

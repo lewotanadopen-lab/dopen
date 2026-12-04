@@ -1,17 +1,20 @@
 {
-  "name": "Dopen - Delivering Beyond Destinations",
+  "name": "Dopen Indonesia",
   "short_name": "Dopen",
-  "start_url": "index.html?v=2",
+  "description": "Platform Transportasi, Pengantaran & Ekosistem UMKM Lokal",
+  "start_url": "./index.html",
+  "scope": "./",
   "display": "standalone",
-  "background_color": "#1264D8",
-  "theme_color": "#1264D8",
-  "orientation": "portrait",
+  "orientation": "any",
+  "background_color": "#051E4A",
+  "theme_color": "#0B3E8C",
+  "lang": "id-ID",
   "icons": [
     {
       "src": "icon-dopen.png?v=2",
       "sizes": "192x192",
       "type": "image/png",
-      "purpose": "any maskable"
+      "purpose": "any"
     },
     {
       "src": "icon-dopen.png?v=2",

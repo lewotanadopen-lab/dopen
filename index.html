@@ -97,63 +97,60 @@ body { font-family: 'Montserrat', sans-serif; }
   pointer-events: none;
 }
 
-/* === DOPEN ROYAL CYBER-GLASS LOGIN === */
+/* === DOPEN #1264D8 BLUE LINES CYBER-GLASS LOGIN === */
 .dopen-login-bg {
-  background: radial-gradient(circle at 18% 15%, rgba(56, 189, 248, 0.28), transparent 42%),
-              radial-gradient(circle at 85% 82%, rgba(245, 158, 11, 0.22), transparent 40%),
-              linear-gradient(145deg, #020C24 0%, #062154 48%, #0F4EC2 100%);
-}
-.dopen-tech-grid {
-  background-image:
-    linear-gradient(rgba(147, 197, 253, 0.07) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(147, 197, 253, 0.07) 1px, transparent 1px);
-  background-size: 34px 34px;
+  background: radial-gradient(circle at 15% 15%, #2B87FF 0%, #1264D8 48%, #093E96 100%);
 }
 .dopen-glass-card {
-  background: linear-gradient(155deg, rgba(255, 255, 255, 0.14) 0%, rgba(10, 35, 86, 0.44) 100%);
+  background: linear-gradient(155deg, rgba(255, 255, 255, 0.22) 0%, rgba(10, 52, 128, 0.48) 100%);
   backdrop-filter: blur(22px);
   -webkit-backdrop-filter: blur(22px);
-  border: 1px solid rgba(255, 255, 255, 0.22);
-  box-shadow: 0 25px 60px rgba(2, 12, 36, 0.65), inset 0 1px 0 rgba(255, 255, 255, 0.28);
+  border: 1.5px solid rgba(255, 255, 255, 0.34);
+  box-shadow: 0 24px 60px rgba(6, 30, 82, 0.45), inset 0 1px 1px rgba(255, 255, 255, 0.42);
 }
 .dopen-glass-input {
   width: 100%;
   padding: 0.72rem 0.95rem;
   border-radius: 0.9rem;
-  background: rgba(3, 15, 42, 0.52);
-  border: 1px solid rgba(147, 197, 253, 0.28);
+  background: rgba(6, 32, 86, 0.44);
+  border: 1px solid rgba(255, 255, 255, 0.30);
   color: #FFFFFF;
   font-size: 0.8rem;
   font-weight: 600;
   transition: all 0.2s ease;
 }
 .dopen-glass-input::placeholder {
-  color: rgba(191, 219, 254, 0.62);
+  color: rgba(219, 234, 254, 0.72);
 }
 .dopen-glass-input:focus {
   outline: none;
   border-color: #FBBF24;
-  background: rgba(3, 15, 42, 0.72);
-  box-shadow: 0 0 0 3px rgba(251, 191, 36, 0.22);
+  background: rgba(6, 32, 86, 0.68);
+  box-shadow: 0 0 0 3px rgba(251, 191, 36, 0.25);
 }
 .dopen-glass-input option {
-  background-color: #062154;
+  background-color: #0B46A3;
   color: #FFFFFF;
 }
 .dopen-chrome-logo {
-  filter: drop-shadow(0 10px 26px rgba(56, 189, 248, 0.5)) drop-shadow(0 3px 8px rgba(0, 0, 0, 0.5));
+  filter: drop-shadow(0 10px 26px rgba(125, 211, 252, 0.55)) drop-shadow(0 4px 10px rgba(6, 30, 82, 0.55));
   animation: dopenFloat 4.5s ease-in-out infinite;
 }
 @keyframes dopenFloat {
   0%, 100% { transform: translateY(0px); }
   50% { transform: translateY(-5px); }
 }
-@keyframes dopenOrbPulse {
-  0%, 100% { opacity: 0.55; transform: scale(1); }
-  50% { opacity: 0.85; transform: scale(1.08); }
+@keyframes dopenLineFlow {
+  0% { stroke-dashoffset: 1600; }
+  100% { stroke-dashoffset: 0; }
 }
-.dopen-orb-anim {
-  animation: dopenOrbPulse 6s ease-in-out infinite;
+.dopen-line-pulse {
+  stroke-dasharray: 220 1380;
+  animation: dopenLineFlow 8s linear infinite;
+}
+.dopen-line-pulse-slow {
+  stroke-dasharray: 180 1420;
+  animation: dopenLineFlow 12s linear infinite reverse;
 }
 
 .menu-emboss {
@@ -244,11 +241,59 @@ body { font-family: 'Montserrat', sans-serif; }
 
 <!-- HALAMAN LOGIN ROYAL CYBER-GLASS -->
 <main id="authSection" class="min-h-screen w-full relative overflow-hidden flex items-center justify-center px-5 py-8 bg-cover bg-center bg-dopen-hero dopen-login-bg">
-  <!-- Lapisan Grid Teknologi & Cahaya Ambient -->
-  <div class="absolute inset-0 dopen-tech-grid pointer-events-none"></div>
-  <div id="loginBgOverlay" class="absolute inset-0 bg-[#03122E]/45 pointer-events-none"></div>
-  <div class="absolute -top-24 -left-20 w-72 h-72 rounded-full bg-sky-400/25 blur-3xl dopen-orb-anim pointer-events-none"></div>
-  <div class="absolute -bottom-24 -right-20 w-80 h-80 rounded-full bg-amber-400/20 blur-3xl dopen-orb-anim pointer-events-none"></div>
+  <!-- Lapisan Blue Lines Wallpaper (#1264D8 Flowing Wave & Fiber Optic) -->
+  <svg aria-hidden="true" viewBox="0 0 1440 900" preserveAspectRatio="xMidYMid slice" class="absolute inset-0 w-full h-full pointer-events-none select-none">
+    <defs>
+      <linearGradient id="dopenLineGrad1" x1="0%" y1="100%" x2="100%" y2="0%">
+        <stop offset="0%" stop-color="#60A5FA" stop-opacity="0.05"/>
+        <stop offset="45%" stop-color="#93C5FD" stop-opacity="0.55"/>
+        <stop offset="75%" stop-color="#E0F2FE" stop-opacity="0.75"/>
+        <stop offset="100%" stop-color="#38BDF8" stop-opacity="0.1"/>
+      </linearGradient>
+      <linearGradient id="dopenLineGrad2" x1="0%" y1="0%" x2="100%" y2="100%">
+        <stop offset="0%" stop-color="#38BDF8" stop-opacity="0.08"/>
+        <stop offset="50%" stop-color="#60A5FA" stop-opacity="0.45"/>
+        <stop offset="100%" stop-color="#1E40AF" stop-opacity="0.05"/>
+      </linearGradient>
+      <linearGradient id="dopenGoldPulse" x1="0%" y1="100%" x2="100%" y2="0%">
+        <stop offset="0%" stop-color="#FBBF24" stop-opacity="0"/>
+        <stop offset="50%" stop-color="#FDE68A" stop-opacity="0.9"/>
+        <stop offset="100%" stop-color="#F59E0B" stop-opacity="0"/>
+      </linearGradient>
+      <filter id="dopenLineGlow" x="-10%" y="-10%" width="120%" height="120%">
+        <feGaussianBlur stdDeviation="4" result="blur"/>
+        <feMerge>
+          <feMergeNode in="blur"/>
+          <feMergeNode in="SourceGraphic"/>
+        </feMerge>
+      </filter>
+    </defs>
+
+    <!-- Gelombang Garis Utama (Bawah-Kiri ke Atas-Kanan) -->
+    <g fill="none" stroke="url(#dopenLineGrad1)" stroke-linecap="round">
+      <path d="M-120 790 C 240 610, 520 760, 860 470 S 1260 220, 1580 120" stroke-width="2.6" opacity="0.75"/>
+      <path d="M-120 830 C 260 650, 540 800, 880 510 S 1280 260, 1580 165" stroke-width="1.8" opacity="0.55"/>
+      <path d="M-120 870 C 280 690, 560 840, 900 550 S 1300 300, 1580 210" stroke-width="1.4" opacity="0.40"/>
+      <path d="M-120 750 C 220 570, 500 720, 840 430 S 1240 180, 1580 75" stroke-width="1.5" opacity="0.45"/>
+      <path d="M-120 710 C 200 530, 480 680, 820 390 S 1220 140, 1580 30" stroke-width="1.1" opacity="0.28"/>
+      <path d="M-120 915 C 310 735, 590 885, 930 595 S 1330 345, 1580 260" stroke-width="1.1" opacity="0.25"/>
+    </g>
+
+    <!-- Gelombang Garis Silang Halus (Atas-Kiri ke Bawah-Kanan) -->
+    <g fill="none" stroke="url(#dopenLineGrad2)" stroke-linecap="round">
+      <path d="M-100 180 C 280 320, 620 110, 980 360 S 1300 680, 1560 760" stroke-width="2.2" opacity="0.60"/>
+      <path d="M-100 225 C 260 365, 600 155, 960 405 S 1280 725, 1560 805" stroke-width="1.4" opacity="0.38"/>
+      <path d="M-100 135 C 300 275, 640 65, 1000 315 S 1320 635, 1560 715" stroke-width="1.1" opacity="0.28"/>
+    </g>
+
+    <!-- Aliran Cahaya Fiber Optic Bergerak Halus -->
+    <g fill="none" stroke-linecap="round" filter="url(#dopenLineGlow)">
+      <path d="M-120 790 C 240 610, 520 760, 860 470 S 1260 220, 1580 120" stroke="#E0F2FE" stroke-width="3" class="dopen-line-pulse" opacity="0.85"/>
+      <path d="M-120 830 C 260 650, 540 800, 880 510 S 1280 260, 1580 165" stroke="url(#dopenGoldPulse)" stroke-width="2.5" class="dopen-line-pulse-slow" opacity="0.8"/>
+      <path d="M-100 180 C 280 320, 620 110, 980 360 S 1300 680, 1560 760" stroke="#7DD3FC" stroke-width="2.2" class="dopen-line-pulse-slow" opacity="0.65"/>
+    </g>
+  </svg>
+  <div id="loginBgOverlay" class="absolute inset-0 bg-[#1264D8]/10 pointer-events-none"></div>
 
   <!-- Kartu Kaca Transparan -->
   <div class="relative z-10 w-full max-w-[395px] dopen-glass-card rounded-[28px] p-6 sm:p-7 text-white animate-dopen-card">

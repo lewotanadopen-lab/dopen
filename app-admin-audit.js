@@ -175,7 +175,7 @@ async function renderHistoryTab() {
               ${o.cancel_reason ? `<p class="text-amber-800 bg-amber-50 p-1.5 rounded-lg mt-1 font-semibold">Batal: ${o.cancel_reason}</p>` : ''}
               <div class="flex justify-between items-center mt-1.5 pt-1.5 border-t border-slate-100">
                 <span class="font-black text-slate-900">${moneyFmt(o.final_fare)}</span>
-                <span class="text-emerald-700 font-bold">Komisi: ${moneyFmt(o.platform_fee)}</span>
+                ${isSuperAdmin() ? `<span class="text-emerald-700 font-bold">Komisi: ${moneyFmt(o.platform_fee)}</span>` : `<span class="text-slate-500 font-bold">Jarak: ${o.distance_km || 0} km</span>`}
               </div>
             </div>
           `).join('') || '<p class="text-xs text-slate-400 text-center py-6">Belum ada transaksi.</p>'}

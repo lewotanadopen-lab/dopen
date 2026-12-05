@@ -526,7 +526,7 @@ async function renderAdminSettingsTab() {
         <div class="space-y-4 mb-4 animate-dopen-card">
           ${allZones.map(z => {
             const svcFlags = parseZoneServices(z.enabled_services);
-            const hasPoly = Array.isArray(z.polygon_coords) && z.polygon_coords.length >= 3;
+            const hasPoly = typeof hasZonePolygon === 'function' ? hasZonePolygon(z.polygon_coords) : (Array.isArray(z.polygon_coords) && z.polygon_coords.length >= 3);
             return `
               <div class="p-4 bg-white border-2 border-slate-200 rounded-3xl text-xs space-y-3.5 shadow-sm">
                 <!-- HEADER KOTA -->
@@ -535,7 +535,7 @@ async function renderAdminSettingsTab() {
                     <strong class="text-base text-slate-900">${z.zone_name}</strong>
                     <span class="px-2 py-0.5 rounded-lg bg-blue-100 text-dopen font-black text-[10px]">${z.is_active ? 'AKTIF' : 'NONAKTIF'}</span>
                     <span class="px-2 py-0.5 rounded-lg font-black text-[10px] uppercase ${hasPoly ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-900'}">
-                      ${hasPoly ? `✓ POLIGON (${z.polygon_coords.length} TITIK)` : `MODE RADIUS (${z.radius_km ?? 35} KM)`}
+                      ${hasPoly ? (typeof getZonePolygonSummary === 'function' ? getZonePolygonSummary(z.polygon_coords) : '✓ POLIGON AKTIF') : `MODE RADIUS (${z.radius_km ?? 35} KM)`}
                     </span>
                     ${z.landmass_group ? `<span class="px-2 py-0.5 rounded-lg bg-slate-100 text-slate-700 font-bold text-[10px]">🏝️ ${escAttr(z.landmass_group)}</span>` : ''}
                   </div>

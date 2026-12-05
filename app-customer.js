@@ -52,6 +52,7 @@ function escCustHtml(val) {
 }
 
 async function loadCustomerZoneLandmarks(zoneId) {
+  if (typeof loadUnifiedCustomerLocations === 'function') { cachedZoneLandmarks = await loadUnifiedCustomerLocations(zoneId); return cachedZoneLandmarks; }
   if (!zoneId) {
     cachedZoneLandmarks = [];
     return [];
@@ -180,6 +181,7 @@ function activateManualMapPin(targetType) {
 }
 
 function renderCustomerSuggestionsDropdown(targetType, query, osmLoading, osmItems) {
+  if (typeof renderUnifiedCustomerSuggestions === 'function') return renderUnifiedCustomerSuggestions(targetType, query, osmLoading, osmItems);
   const box = document.getElementById('addressSuggestions');
   if (!box) return;
 
@@ -793,19 +795,7 @@ function renderTransportAndCourierArea() {
       <div id="addressSuggestions" class="hidden bg-white border-2 border-amber-400 rounded-xl shadow-lg max-h-52 overflow-y-auto z-30"></div>
 
       <!-- TOMBOL CEPAT PATOKAN LOKAL BERGAMBAR (RAMAH PELANGGAN TANPA KETIK) -->
-      ${cachedZoneLandmarks.length > 0 ? `
-        <div class="space-y-1 pt-0.5">
-          <div class="text-[10px] font-extrabold text-slate-600">Pilih Cepat Tujuan (${st.activeZone?.zone_name}):</div>
-          <div class="flex gap-1.5 overflow-x-auto pb-1">
-            ${cachedZoneLandmarks.map((lm, i) => `
-              <button type="button" onclick="pickLocalLandmark('dropoff', ${i})" class="px-2.5 py-1.5 rounded-xl bg-white/95 hover:bg-blue-50 text-slate-800 border-2 border-blue-200 hover:border-amber-400 text-[11px] font-extrabold shrink-0 flex items-center gap-1 shadow-sm transition active:scale-95">
-                <span>${CUST_LANDMARK_ICONS[lm.category] || '📍'}</span>
-                <span>${escCustHtml(lm.name)}</span>
-              </button>
-            `).join('')}
-          </div>
-        </div>
-      ` : ''}
+      ${typeof renderCustomerQuickChipsHtml === 'function' ? renderCustomerQuickChipsHtml(st.activeZone?.zone_name || '') : ''}
 
       ${savedPlaces.length > 0 ? `
         <div class="flex gap-1.5 overflow-x-auto py-0.5">

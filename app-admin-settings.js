@@ -156,6 +156,7 @@ async function deleteZoneLandmark(id, lmName, zoneId) {
 }
 
 function renderZoneLandmarksCardHtml(zoneObj, landmarksList) {
+  if (typeof renderEnhancedZoneLandmarksCardHtml === 'function') return renderEnhancedZoneLandmarksCardHtml(zoneObj, landmarksList);
   const zLandmarks = (landmarksList || []).filter(l => l.zone_id === zoneObj.id);
   return `
     <div class="bg-white border-2 border-amber-400 rounded-3xl p-4 text-xs shadow-sm space-y-3 animate-dopen-card">

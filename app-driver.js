@@ -540,6 +540,7 @@ async function renderDriverHome() {
     ` : ''}
 
     <div id="driverPitstopOdometerSlot"></div>
+    ${typeof renderDriverMapContributionCard === 'function' ? renderDriverMapContributionCard() : ''}
     ${renderDriverBankCardHtml(p, zone)}
 
     <div id="driverOrdersArea" class="space-y-3">

@@ -854,9 +854,9 @@ function renderTransportAndCourierArea() {
     ` : ''}
 
     ${!isStage2Complete ? `
-      <div class="bg-blue-50/90 border border-amber-300 rounded-xl p-2.5 text-center text-[11px] font-bold text-dopen">
-        Tekan <strong>🎤 Suara</strong>, pilih <strong>Patokan Cepat</strong>, atau ketuk langsung pada peta untuk menentukan tujuan
-      </div>
+      <div class="bg-blue-50/90 border border-amber-300 rounded-xl p-2.5 text-center text-xs font-bold text-dopen">
+  Ketuk peta, pilih patokan cepat, atau tekan ikon mikrofon di kanan
+</div>
     ` : `
       <div id="fareSummaryBox" class="bg-white/95 backdrop-blur-md border-2 ${geoCheck.allowed ? 'border-amber-400' : 'border-red-500'} rounded-2xl p-3 text-xs shadow-xl space-y-2 animate-dopen-card">
         ${!geoCheck.allowed ? `

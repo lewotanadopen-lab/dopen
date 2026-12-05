@@ -1,4 +1,4 @@
-// app-admin-settings.js - Pengaturan 4 Sub-Tab Ramping (Tarif Pusat | Kontrol Wilayah & Peta Dropdown + Patokan Lokal | Wilayah Baru & RBAC | Sapaan & Ekspansi)
+// app-admin-settings.js - Pengaturan 4 Sub-Tab Ramping (Tarif Pusat + Beauty & Grooming | Kontrol Wilayah & Peta Dropdown + Patokan Lokal | Wilayah Baru & RBAC | Sapaan & Ekspansi)
 let adminSettingsSubTab = 'pricing'; // 'pricing' | 'zones' | 'ops' | 'greetings'
 let selectedPricingZoneId = null;
 let selectedOpsZoneId = null;
@@ -41,6 +41,13 @@ function escAttr(val) {
 
 function escJsStr(val) {
   return String(val ?? '').replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+}
+
+function readAdminNonNegNum(id, fallback) {
+  const raw = document.getElementById(id)?.value;
+  if (raw === '' || raw === undefined || raw === null) return fallback;
+  const n = Number(raw);
+  return Number.isFinite(n) ? Math.max(0, n) : fallback;
 }
 
 function parseZoneServices(raw) {
@@ -156,13 +163,15 @@ async function deleteZoneLandmark(id, lmName, zoneId) {
 }
 
 function renderZoneLandmarksCardHtml(zoneObj, landmarksList) {
-  if (typeof renderEnhancedZoneLandmarksCardHtml === 'function') return renderEnhancedZoneLandmarksCardHtml(zoneObj, landmarksList);
+  if (typeof renderEnhancedZoneLandmarksCardHtml === 'function') {
+    return renderEnhancedZoneLandmarksCardHtml(zoneObj, landmarksList);
+  }
   const zLandmarks = (landmarksList || []).filter(l => l.zone_id === zoneObj.id);
   return `
     <div class="bg-white border-2 border-amber-400 rounded-3xl p-4 text-xs shadow-sm space-y-3 animate-dopen-card">
       <div class="flex flex-wrap justify-between items-center gap-2 pb-2.5 border-b border-slate-200">
         <div>
-          <span class="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 font-black text-[9px] uppercase">RAMAH PENGGUNA &amp; PENCARIAN SUARA 🎤</span>
+          <span class="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 font-black text-[9px] uppercase">RAMAH PENGGUNA &amp; PENCARIAN SUARA</span>
           <div class="font-black text-sm text-dopen mt-1">Database Patokan Lokal (POI) • ${zoneObj.zone_name} (${zLandmarks.length})</div>
           <div class="text-[10px] text-slate-500">Titik yang didaftarkan di sini langsung muncul sebagai tombol ikon besar di HP pelanggan &amp; prioritas utama pencarian suara.</div>
         </div>
@@ -482,22 +491,22 @@ async function renderAdminSettingsTab() {
               <input id="curfewMsg-${z.id}" type="text" value="${escAttr(z.curfew_notice)}" placeholder="Pesan santun ke pelanggan &amp; driver..." class="dopen-input" />
             </div>
 
-            <div class="p-3 bg-slate-50 rounded-2xl border border-slate-200">
-              <div class="font-extrabold text-slate-800 mb-2">5. Layanan Aktif di ${z.zone_name}</div>
-              
-              <div class="grid grid-cols-2 gap-1.5">
-                ${ALL_SERVICE_FLAGS.map(sf => `
-                  <label class="flex items-center gap-1.5 text-[11px] font-bold text-slate-700 cursor-pointer">
-                    <input type="checkbox" id="svc-${z.id}-${sf.key}" ${svcFlags[sf.key] ? 'checked' : ''} class="accent-blue-600" />
-                    <span>${sf.label}</span>
-                  </label>
-                `).join('')}
+            <div class="p-3 bg-slate-50 rounded-2xl border border-slate-200 flex flex-col justify-between">
+              <div>
+                <div class="font-extrabold text-slate-800 mb-2">5. Layanan Aktif di ${z.zone_name}</div>
+                <div class="grid grid-cols-2 gap-1.5">
+                  ${ALL_SERVICE_FLAGS.map(sf => `
+                    <label class="flex items-center gap-1.5 text-[11px] font-bold text-slate-700 cursor-pointer">
+                      <input type="checkbox" id="svc-${z.id}-${sf.key}" ${svcFlags[sf.key] ? 'checked' : ''} class="accent-blue-600" />
+                      <span>${sf.label}</span>
+                    </label>
+                  `).join('')}
+                </div>
               </div>
+              <button type="button" onclick="openAdminBeautyProvidersModal('${z.id}', '${escJsStr(z.zone_name)}')" class="w-full mt-2.5 py-1.5 rounded-xl bg-blue-50 hover:bg-blue-100 text-dopen border border-blue-200 font-black text-[10px]">
+                💈 Kelola &amp; Verifikasi Mitra Beauty &amp; Grooming
+              </button>
             </div>
-
-            <button type="button" onclick="openAdminBeautyProvidersModal('${z.id}', '${escJsStr(z.zone_name)}')" class="w-full mt-2 py-1.5 rounded-xl bg-blue-50 hover:bg-blue-100 text-dopen border border-blue-200 font-black text-[10px]">
-  💈 Kelola &amp; Verifikasi Mitra Beauty &amp; Grooming
-</button>
 
             <div class="p-3 bg-indigo-50/80 rounded-2xl border border-indigo-300 space-y-2">
               <div class="flex justify-between items-center gap-1">
@@ -723,26 +732,26 @@ async function renderAdminSettingsTab() {
             </div>
 
             <div class="p-4 bg-blue-50/70 border-2 border-blue-200 rounded-2xl space-y-2.5">
-  <div class="font-black text-sm text-dopen">8. Beauty &amp; Grooming — Saldo Aktivasi &amp; Potongan Otomatis (${pz.zone_name})</div>
-  <div class="grid grid-cols-2 md:grid-cols-4 gap-2">
-    <div>
-      <label class="text-[10px] font-bold text-slate-600">Min. Saldo Aktivasi (Rp)</label>
-      <input id="pzBeautyMinBal" type="number" min="0" value="${pz.beauty_min_active_balance ?? 20000}" class="dopen-input mt-0.5 bg-white" />
-    </div>
-    <div>
-      <label class="text-[10px] font-bold text-slate-600">Potong / Order Barber (Rp)</label>
-      <input id="pzBeautyFeeBarber" type="number" min="0" value="${pz.beauty_fee_barber ?? 2000}" class="dopen-input mt-0.5 bg-white" />
-    </div>
-    <div>
-      <label class="text-[10px] font-bold text-slate-600">Potong / Order Salon (Rp)</label>
-      <input id="pzBeautyFeeSalon" type="number" min="0" value="${pz.beauty_fee_salon ?? 3000}" class="dopen-input mt-0.5 bg-white" />
-    </div>
-    <div>
-      <label class="text-[10px] font-bold text-slate-600">Potong / Order MUA (Rp)</label>
-      <input id="pzBeautyFeeMakeup" type="number" min="0" value="${pz.beauty_fee_makeup ?? 10000}" class="dopen-input mt-0.5 bg-white" />
-    </div>
-  </div>
-</div>
+              <div class="font-black text-sm text-dopen">8. Beauty &amp; Grooming — Saldo Aktivasi &amp; Potongan Otomatis (${pz.zone_name})</div>
+              <div class="grid grid-cols-2 md:grid-cols-4 gap-2">
+                <div>
+                  <label class="text-[10px] font-bold text-slate-600">Min. Saldo Aktivasi (Rp)</label>
+                  <input id="pzBeautyMinBal" type="number" min="0" value="${pz.beauty_min_active_balance ?? 20000}" class="dopen-input mt-0.5 bg-white" />
+                </div>
+                <div>
+                  <label class="text-[10px] font-bold text-slate-600">Potong / Order Barber (Rp)</label>
+                  <input id="pzBeautyFeeBarber" type="number" min="0" value="${pz.beauty_fee_barber ?? 2000}" class="dopen-input mt-0.5 bg-white" />
+                </div>
+                <div>
+                  <label class="text-[10px] font-bold text-slate-600">Potong / Order Salon (Rp)</label>
+                  <input id="pzBeautyFeeSalon" type="number" min="0" value="${pz.beauty_fee_salon ?? 3000}" class="dopen-input mt-0.5 bg-white" />
+                </div>
+                <div>
+                  <label class="text-[10px] font-bold text-slate-600">Potong / Order MUA (Rp)</label>
+                  <input id="pzBeautyFeeMakeup" type="number" min="0" value="${pz.beauty_fee_makeup ?? 10000}" class="dopen-input mt-0.5 bg-white" />
+                </div>
+              </div>
+            </div>
 
             <button onclick="saveZonePricingConfig('${pz.id}', '${escJsStr(pz.zone_name)}')" class="w-full bg-dopen hover:bg-blue-700 text-white font-black py-3.5 rounded-2xl border-2 border-amber-400 shadow text-xs transition">
               Simpan Semua Kebijakan Pusat • ${pz.zone_name}
@@ -912,45 +921,45 @@ async function saveZonePricingConfig(zoneId, zoneName) {
   if (!isSuperAdmin()) return showDopenToast('Hanya Admin Pusat yang dapat mengubah kebijakan ini.', 'error');
 
   const payload = {
-    base_fare_bike: Math.max(1000, Number(document.getElementById('pzBaseBike')?.value) || 5000),
-    per_km_bike: Math.max(500, Number(document.getElementById('pzKmBike')?.value) || 2500),
-    min_fare_bike: Math.max(2000, Number(document.getElementById('pzMinBike')?.value) || 8000),
-    base_fare_car: Math.max(2000, Number(document.getElementById('pzBaseCar')?.value) || 10000),
-    per_km_car: Math.max(1000, Number(document.getElementById('pzKmCar')?.value) || 4500),
-    min_fare_car: Math.max(5000, Number(document.getElementById('pzMinCar')?.value) || 15000),
-    commission_pct: Math.min(50, Math.max(0, Number(document.getElementById('pzCommMotor')?.value) || 15)),
-    merchant_commission_pct: Math.min(50, Math.max(0, Number(document.getElementById('pzCommMerch')?.value) || 10)),
-    car_commission_standard_pct: Math.min(50, Math.max(0, Number(document.getElementById('pzCommCarStd')?.value) || 18)),
-    car_commission_branding_pct: Math.min(50, Math.max(0, Number(document.getElementById('pzCommCarBrand')?.value) || 12)),
-    kit_price_motor: Math.max(0, Number(document.getElementById('pzKitMotor')?.value) || 200000),
-    kit_price_car: Math.max(0, Number(document.getElementById('pzKitCar')?.value) || 150000),
-    kit_dp_pct: Math.min(100, Math.max(0, Number(document.getElementById('pzKitDp')?.value) || 50)),
-    kit_deduct_per_trip: Math.max(0, Number(document.getElementById('pzKitDeduct')?.value) || 2000),
+    base_fare_bike: Math.max(1000, readAdminNonNegNum('pzBaseBike', 5000)),
+    per_km_bike: Math.max(500, readAdminNonNegNum('pzKmBike', 2500)),
+    min_fare_bike: Math.max(2000, readAdminNonNegNum('pzMinBike', 8000)),
+    base_fare_car: Math.max(2000, readAdminNonNegNum('pzBaseCar', 10000)),
+    per_km_car: Math.max(1000, readAdminNonNegNum('pzKmCar', 4500)),
+    min_fare_car: Math.max(5000, readAdminNonNegNum('pzMinCar', 15000)),
+    commission_pct: Math.min(50, readAdminNonNegNum('pzCommMotor', 15)),
+    merchant_commission_pct: Math.min(50, readAdminNonNegNum('pzCommMerch', 10)),
+    car_commission_standard_pct: Math.min(50, readAdminNonNegNum('pzCommCarStd', 18)),
+    car_commission_branding_pct: Math.min(50, readAdminNonNegNum('pzCommCarBrand', 12)),
+    kit_price_motor: readAdminNonNegNum('pzKitMotor', 200000),
+    kit_price_car: readAdminNonNegNum('pzKitCar', 150000),
+    kit_dp_pct: Math.min(100, readAdminNonNegNum('pzKitDp', 50)),
+    kit_deduct_per_trip: readAdminNonNegNum('pzKitDeduct', 2000),
     kit_items_motor: (document.getElementById('pzKitItemsMotor')?.value || '').trim() || '1x Jaket Resmi Dopen, 1x Helm SNI Dopen, 1x ID Card & Lanyard',
     kit_items_car: (document.getElementById('pzKitItemsCar')?.value || '').trim() || '2x Kaos Polo Dopen, 1x ID Card & Lanyard, 1x Stiker Kaca QR Dopen',
     car_branding_items: (document.getElementById('pzBrandItems')?.value || '').trim() || 'Stiker One-Way Vision Kaca Belakang + Logo Pintu Kiri-Kanan (Ditanggung Dopen)',
-    car_branding_min_trips: Math.max(0, Number(document.getElementById('pzBrandMinTrips')?.value) || 15),
-    car_branding_verify_days: Math.max(7, Number(document.getElementById('pzBrandVerifyDays')?.value) || 30),
+    car_branding_min_trips: readAdminNonNegNum('pzBrandMinTrips', 15),
+    car_branding_verify_days: Math.max(7, readAdminNonNegNum('pzBrandVerifyDays', 30)),
     primary_payout_bank: document.getElementById('pzPrimaryBank')?.value || 'BRI',
-    other_bank_admin_fee: Math.max(0, Number(document.getElementById('pzOtherBankFee')?.value) || 2500),
-    min_withdraw_amount: Math.max(10000, Number(document.getElementById('pzMinWithdraw')?.value) || 50000),
-    min_driver_cash_balance: Math.max(0, Number(document.getElementById('pzMinCashBal')?.value) || 10000),
+    other_bank_admin_fee: readAdminNonNegNum('pzOtherBankFee', 2500),
+    min_withdraw_amount: Math.max(10000, readAdminNonNegNum('pzMinWithdraw', 50000)),
+    min_driver_cash_balance: readAdminNonNegNum('pzMinCashBal', 10000),
     payout_schedule_note: (document.getElementById('pzPayoutSchedule')?.value || '').trim() || 'Diproses 2x sehari pukul 11.00 & 16.00 WITA',
-    cancel_compensation_pct: Math.min(80, Math.max(0, Number(document.getElementById('pzCancelComp')?.value) || 40)),
+    cancel_compensation_pct: Math.min(80, readAdminNonNegNum('pzCancelComp', 40)),
     fictitious_order_comp_enabled: document.getElementById('pzFictEn')?.checked ?? true,
-    fictitious_order_max_comp: Math.max(0, Number(document.getElementById('pzFictMax')?.value) || 50000),
+    fictitious_order_max_comp: readAdminNonNegNum('pzFictMax', 50000),
     tire_repair_aid_enabled: document.getElementById('pzTireEn')?.checked ?? true,
-    tire_repair_max_aid: Math.max(0, Number(document.getElementById('pzTireMax')?.value) || 15000),
-    car_cancel_max_comp: Math.max(0, Number(document.getElementById('pzCarCancelMax')?.value) || 15000),
-    car_tire_max_aid: Math.max(0, Number(document.getElementById('pzCarTireMax')?.value) || 25000),
-    max_claims_per_month: Math.max(1, Number(document.getElementById('pzMaxClaimsMo')?.value) || 2),
-    merchant_cancel_comp_pct: Math.min(100, Math.max(0, Number(document.getElementById('pzMerchCompPct')?.value) || 65)),
-    merchant_cancel_max_comp: Math.max(0, Number(document.getElementById('pzMerchCompMax')?.value) || 60000),
-    merchant_cod_max_amount: Math.max(0, Number(document.getElementById('pzMerchCodMax')?.value) || 75000),
-    beauty_min_active_balance: Math.max(0, Number(document.getElementById('pzBeautyMinBal')?.value) || 20000),
-beauty_fee_barber: Math.max(0, Number(document.getElementById('pzBeautyFeeBarber')?.value) || 2000),
-beauty_fee_salon: Math.max(0, Number(document.getElementById('pzBeautyFeeSalon')?.value) || 3000),
-beauty_fee_makeup: Math.max(0, Number(document.getElementById('pzBeautyFeeMakeup')?.value) || 10000)
+    tire_repair_max_aid: readAdminNonNegNum('pzTireMax', 15000),
+    car_cancel_max_comp: readAdminNonNegNum('pzCarCancelMax', 15000),
+    car_tire_max_aid: readAdminNonNegNum('pzCarTireMax', 25000),
+    max_claims_per_month: Math.max(1, readAdminNonNegNum('pzMaxClaimsMo', 2)),
+    merchant_cancel_comp_pct: Math.min(100, readAdminNonNegNum('pzMerchCompPct', 65)),
+    merchant_cancel_max_comp: readAdminNonNegNum('pzMerchCompMax', 60000),
+    merchant_cod_max_amount: readAdminNonNegNum('pzMerchCodMax', 75000),
+    beauty_min_active_balance: readAdminNonNegNum('pzBeautyMinBal', 20000),
+    beauty_fee_barber: readAdminNonNegNum('pzBeautyFeeBarber', 2000),
+    beauty_fee_salon: readAdminNonNegNum('pzBeautyFeeSalon', 3000),
+    beauty_fee_makeup: readAdminNonNegNum('pzBeautyFeeMakeup', 10000)
   };
 
   const { error } = await window.sb.from('service_zones').update(payload).eq('id', zoneId);
@@ -960,7 +969,7 @@ beauty_fee_makeup: Math.max(0, Number(document.getElementById('pzBeautyFeeMakeup
   await logAdminActivity(
     'UPDATE_CITY_CONFIG',
     `Kebijakan Pusat ${zoneName}`,
-    `Motor ${moneyFmt(payload.per_km_bike)}/km (${payload.commission_pct}%), Mobil Std ${payload.car_commission_standard_pct}% / Brand ${payload.car_commission_branding_pct}%, Bank Utama ${payload.primary_payout_bank} (BI-FAST ${moneyFmt(payload.other_bank_admin_fee)}), Kit & Branding diperbarui`,
+    `Motor ${moneyFmt(payload.per_km_bike)}/km (${payload.commission_pct}%), Beauty Min Saldo ${moneyFmt(payload.beauty_min_active_balance)} (Barber ${moneyFmt(payload.beauty_fee_barber)} / Salon ${moneyFmt(payload.beauty_fee_salon)} / MUA ${moneyFmt(payload.beauty_fee_makeup)})`,
     zoneId
   );
   showDopenToast(`Semua kebijakan Pusat wilayah ${zoneName} tersimpan!`);
@@ -1140,8 +1149,9 @@ async function createNewZone() {
     commission_pct: 15, car_commission_standard_pct: 18, car_commission_branding_pct: 12, merchant_commission_pct: 10,
     primary_payout_bank: 'BRI', other_bank_admin_fee: 2500, min_withdraw_amount: 50000, min_driver_cash_balance: 10000,
     cancel_compensation_pct: 40, daily_admin_approval_cap: 500000,
+    beauty_min_active_balance: 20000, beauty_fee_barber: 2000, beauty_fee_salon: 3000, beauty_fee_makeup: 10000,
     dispatch_mode: 'open_radar', fair_dispatch_active: false,
-    enabled_services: { ojek_motor: true, mobil: true, kurir_barang: true, dopen_food: true, titip_belanja: true, isi_galon: false }
+    enabled_services: { ojek_motor: true, mobil: true, kurir_barang: true, dopen_food: true, titip_belanja: true, isi_galon: false, beauty_grooming: false }
   }]).select().single();
 
   if (error) return showDopenAlert('Gagal Membuka Wilayah', error.message);

@@ -1,5 +1,5 @@
-// app-admin-settings.js - Pengaturan 4 Sub-Tab Ramping (Tarif Pusat + Beauty & Grooming | Kontrol Wilayah & Peta Dropdown + Patokan Lokal | Wilayah Baru & RBAC | Sapaan & Ekspansi)
-let adminSettingsSubTab = 'pricing'; // 'pricing' | 'zones' | 'ops' | 'greetings'
+// app-admin-settings.js - Pengaturan 4 Sub-Tab (Tarif Pusat + Buku Kas Beauty Global | Kontrol Wilayah + Kelola & Buku Kas Beauty | Wilayah Baru & RBAC | Sapaan) + Akses Penuh Admin Kota
+let adminSettingsSubTab = 'pricing';
 let selectedPricingZoneId = null;
 let selectedOpsZoneId = null;
 
@@ -173,44 +173,32 @@ function renderZoneLandmarksCardHtml(zoneObj, landmarksList) {
         <div>
           <span class="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 font-black text-[9px] uppercase">RAMAH PENGGUNA &amp; PENCARIAN SUARA</span>
           <div class="font-black text-sm text-dopen mt-1">Database Patokan Lokal (POI) • ${zoneObj.zone_name} (${zLandmarks.length})</div>
-          <div class="text-[10px] text-slate-500">Titik yang didaftarkan di sini langsung muncul sebagai tombol ikon besar di HP pelanggan &amp; prioritas utama pencarian suara.</div>
         </div>
         <button type="button" onclick="openLandmarkPointPicker('${escJsStr(zoneObj.zone_name)}', ${Number(zoneObj.center_lat) || -8.3872}, ${Number(zoneObj.center_lng) || 123.1686})" class="px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-dopen text-amber-300 font-black text-[11px] border border-amber-400 shrink-0">
           📍 Pilih Titik di Peta
         </button>
       </div>
-
       <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
         <div class="space-y-2">
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
-            <input id="lmName" type="text" placeholder="Nama Patokan (cth: Dermaga Waiwerang, Pasar Inpres)" class="dopen-input" />
+            <input id="lmName" type="text" placeholder="Nama Patokan..." class="dopen-input" />
             <select id="lmCategory" class="dopen-input">
               ${LANDMARK_CATEGORIES.map(c => `<option value="${c.key}">${c.icon} ${c.label}</option>`).join('')}
             </select>
           </div>
           <div class="grid grid-cols-2 gap-2">
-            <input id="lmLat" type="number" step="any" placeholder="Latitude (klik Pilih di Peta)" class="dopen-input" />
-            <input id="lmLng" type="number" step="any" placeholder="Longitude (klik Pilih di Peta)" class="dopen-input" />
+            <input id="lmLat" type="number" step="any" placeholder="Latitude" class="dopen-input" />
+            <input id="lmLng" type="number" step="any" placeholder="Longitude" class="dopen-input" />
           </div>
-          <button type="button" onclick="addZoneLandmark('${zoneObj.id}', '${escJsStr(zoneObj.zone_name)}')" class="w-full bg-dopen hover:bg-blue-700 text-white font-extrabold py-2.5 rounded-xl border border-amber-400 shadow">
-            + Tambah Patokan Lokal ${zoneObj.zone_name}
-          </button>
+          <button type="button" onclick="addZoneLandmark('${zoneObj.id}', '${escJsStr(zoneObj.zone_name)}')" class="w-full bg-dopen text-white font-extrabold py-2.5 rounded-xl border border-amber-400 shadow">+ Tambah Patokan Lokal</button>
         </div>
-
         <div class="bg-slate-50 border border-slate-200 rounded-2xl p-3 space-y-1.5 max-h-48 overflow-y-auto">
-          <div class="font-extrabold text-slate-700 text-[11px]">Patokan Aktif di ${zoneObj.zone_name}</div>
           ${zLandmarks.map(lm => `
             <div class="p-2 bg-white border border-slate-200 rounded-xl flex justify-between items-center gap-2">
-              <div class="flex items-center gap-2 min-w-0">
-                <span class="w-7 h-7 rounded-lg bg-blue-50 border border-blue-200 flex items-center justify-center text-sm shrink-0">${getLandmarkIcon(lm.category)}</span>
-                <div class="min-w-0">
-                  <div class="font-extrabold text-slate-800 truncate">${escAttr(lm.name)}</div>
-                  <div class="text-[9px] text-slate-400">${Number(lm.lat).toFixed(5)}, ${Number(lm.lng).toFixed(5)}</div>
-                </div>
-              </div>
-              <button type="button" onclick="deleteZoneLandmark('${lm.id}', '${escJsStr(lm.name)}', '${zoneObj.id}')" class="px-2.5 py-1 rounded-lg bg-slate-200 hover:bg-red-100 hover:text-red-700 text-slate-700 font-bold text-[10px] shrink-0">Hapus</button>
+              <div class="font-extrabold text-slate-800 truncate">${getLandmarkIcon(lm.category)} ${escAttr(lm.name)}</div>
+              <button type="button" onclick="deleteZoneLandmark('${lm.id}', '${escJsStr(lm.name)}', '${zoneObj.id}')" class="px-2.5 py-1 rounded-lg bg-slate-200 text-slate-700 font-bold text-[10px]">Hapus</button>
             </div>
-          `).join('') || '<p class="text-[11px] text-slate-400 text-center py-5">Belum ada patokan lokal. Tambahkan Pelabuhan, Pasar, Puskesmas, atau Sekolah terdekat agar warga mudah memesan!</p>'}
+          `).join('') || '<p class="text-[11px] text-slate-400 text-center py-5">Belum ada patokan lokal.</p>'}
         </div>
       </div>
     </div>
@@ -231,20 +219,11 @@ async function toggleZoneActiveStatus(zoneId, zoneName, currentlyActive) {
   );
   if (!ok) return;
 
-  const { error } = await window.sb
-    .from('service_zones')
-    .update({ is_active: nextActive })
-    .eq('id', zoneId);
-
+  const { error } = await window.sb.from('service_zones').update({ is_active: nextActive }).eq('id', zoneId);
   if (error) return showDopenAlert('Gagal Mengubah Status Wilayah', error.message);
 
   await refreshCachedActiveZones();
-  await logAdminActivity(
-    'TOGGLE_CITY_STATUS',
-    zoneName,
-    nextActive ? 'Wilayah DIAKTIFKAN (Live)' : 'Wilayah DINONAKTIFKAN (Mode Draft)',
-    zoneId
-  );
+  await logAdminActivity('TOGGLE_CITY_STATUS', zoneName, nextActive ? 'Wilayah DIAKTIFKAN (Live)' : 'Wilayah DINONAKTIFKAN (Mode Draft)', zoneId);
   showDopenToast(nextActive ? `Wilayah ${zoneName} resmi AKTIF!` : `Wilayah ${zoneName} masuk ke Mode Draft (NONAKTIF).`);
   renderAdminSettingsTab();
 }
@@ -277,12 +256,36 @@ async function renderAdminSettingsTab() {
       }
 
       const cityName = myZone.zone_name;
+      const bgEnabled = Boolean(myZone.enabled_services?.beauty_grooming);
+
       panel.innerHTML = `
         ${renderEmbeddedUserStrip()}
         <div class="bg-gradient-to-r from-[#051E4A] to-[#1264D8] text-white rounded-3xl p-4 mb-4 border-2 border-amber-400 shadow-md animate-dopen-card">
           <div class="text-[10px] font-black uppercase tracking-widest text-amber-300">Pusat Kendali Wilayah</div>
-          <h3 class="text-lg font-black">Pengaturan Operasional &amp; Patokan Lokal • ${cityName}</h3>
-          <div class="text-[11px] text-blue-200 mt-0.5">Atur mode distribusi order, jam rawan, info lokal, dan database patokan lokasi warga. (Tarif, Kit, Branding &amp; Pencairan dikendalikan Pusat)</div>
+          <h3 class="text-lg font-black">Pengaturan Operasional, Beauty &amp; Patokan • ${cityName}</h3>
+          <div class="text-[11px] text-blue-200 mt-0.5">Kelola mode order, jam rawan, verifikasi &amp; buku kas Beauty &amp; Grooming, serta database patokan warga.</div>
+        </div>
+
+        <!-- KARTU BEAUTY & GROOMING KHUSUS ADMIN KOTA -->
+        <div class="bg-white border-2 border-amber-400 rounded-3xl p-4 mb-4 text-xs shadow-sm space-y-3 animate-dopen-card">
+          <div class="flex flex-wrap justify-between items-center gap-2">
+            <div>
+              <div class="flex items-center gap-1.5">
+                <span class="px-2 py-0.5 rounded font-black text-[9px] uppercase ${bgEnabled ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-200 text-slate-600'}">${bgEnabled ? '✓ LAYANAN AKTIF' : 'BELUM DIAKTIFKAN PUSAT'}</span>
+                <span class="px-2 py-0.5 rounded bg-blue-50 text-dopen font-black text-[9px] uppercase">BARBER • SALON • MUA</span>
+              </div>
+              <div class="font-black text-sm text-dopen mt-1">Beauty &amp; Grooming • ${cityName}</div>
+              <div class="text-[10px] text-slate-500">Min. Saldo Aktivasi: <strong>${moneyFmt(myZone.beauty_min_active_balance ?? 20000)}</strong> • Potong/order: Barber ${moneyFmt(myZone.beauty_fee_barber ?? 2000)} / Salon ${moneyFmt(myZone.beauty_fee_salon ?? 3000)} / MUA ${moneyFmt(myZone.beauty_fee_makeup ?? 10000)}</div>
+            </div>
+            <div class="flex flex-wrap gap-2">
+              <button type="button" onclick="openAdminBeautyProvidersModal('${myZone.id}', '${escJsStr(cityName)}')" class="px-3.5 py-2 rounded-xl bg-dopen hover:bg-blue-700 text-white font-black text-[11px] border border-amber-400 shadow">
+                💈 Kelola &amp; Verifikasi Mitra
+              </button>
+              <button type="button" onclick="openAdminBeautyCashbookModal('${myZone.id}', '${escJsStr(cityName)}', 'month')" class="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-[11px] shadow">
+                📒 Buku Kas Beauty (${cityName})
+              </button>
+            </div>
+          </div>
         </div>
 
         <div class="bg-white border-2 border-slate-200 rounded-3xl p-5 mb-4 space-y-4 text-xs shadow-sm animate-dopen-card">
@@ -395,7 +398,6 @@ async function renderAdminSettingsTab() {
 
       return `
         <div class="p-4 rounded-3xl text-xs space-y-3.5 shadow-sm border-2 transition mb-4 animate-dopen-card ${isLive ? 'bg-white border-amber-400' : 'bg-slate-50/90 border-dashed border-slate-400'}">
-          <!-- BAR PILIH WILAYAH (DROPDOWN ANTI-NUMPUK) + SAKLAR AKTIVASI + EDIT PETA -->
           <div class="flex flex-wrap justify-between items-center gap-2.5 pb-3 border-b border-slate-200">
             <div class="flex flex-wrap items-center gap-2">
               <select onchange="selectedOpsZoneId=this.value; renderAdminSettingsTab();" class="px-3.5 py-2 rounded-xl bg-blue-50 text-dopen font-black text-xs border-2 border-amber-400">
@@ -405,7 +407,6 @@ async function renderAdminSettingsTab() {
               <button
                 type="button"
                 onclick="toggleZoneActiveStatus('${z.id}', '${escJsStr(z.zone_name)}', ${isLive})"
-                title="Klik untuk mengubah status aktif / draft wilayah ini"
                 class="inline-flex items-center gap-2 pl-2.5 pr-1.5 py-1.5 rounded-full font-black text-[10px] border transition active:scale-95 ${isLive ? 'bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border-emerald-400' : 'bg-slate-200 hover:bg-slate-300 text-slate-700 border-slate-400'}"
               >
                 <span>${isLive ? 'AKTIF' : 'NONAKTIF (DRAFT)'}</span>
@@ -430,11 +431,10 @@ async function renderAdminSettingsTab() {
 
           ${!isLive ? `
             <div class="p-2.5 bg-amber-50 border border-amber-300 rounded-xl text-[11px] text-amber-900 font-semibold">
-              Wilayah <strong>${z.zone_name}</strong> sedang dalam <strong>Mode Draft (Nonaktif)</strong>. Anda bebas menyempurnakan peta poligon, patokan lokal, &amp; tarif dulu; warga di sini tetap melihat kartu Sapaan Bahasa Daerah sampai saklar digeser ke <strong>AKTIF</strong>.
+              Wilayah <strong>${z.zone_name}</strong> sedang dalam <strong>Mode Draft (Nonaktif)</strong>. Anda bebas menyempurnakan peta poligon, patokan lokal, &amp; tarif dulu sampai saklar digeser ke <strong>AKTIF</strong>.
             </div>
           ` : ''}
 
-          <!-- 6 SUB-KARTU SIMETRIS 3x2 -->
           <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
             <div class="p-3 bg-blue-50/70 rounded-2xl border border-blue-200 space-y-2">
               <div class="font-extrabold text-dopen">1. Batas Wilayah, Grup &amp; Kapasitas</div>
@@ -503,9 +503,14 @@ async function renderAdminSettingsTab() {
                   `).join('')}
                 </div>
               </div>
-              <button type="button" onclick="openAdminBeautyProvidersModal('${z.id}', '${escJsStr(z.zone_name)}')" class="w-full mt-2.5 py-1.5 rounded-xl bg-blue-50 hover:bg-blue-100 text-dopen border border-blue-200 font-black text-[10px]">
-                💈 Kelola &amp; Verifikasi Mitra Beauty &amp; Grooming
-              </button>
+              <div class="grid grid-cols-2 gap-1.5 mt-2.5">
+                <button type="button" onclick="openAdminBeautyProvidersModal('${z.id}', '${escJsStr(z.zone_name)}')" class="py-1.5 rounded-xl bg-blue-50 hover:bg-blue-100 text-dopen border border-blue-200 font-black text-[10px]">
+                  💈 Mitra Beauty
+                </button>
+                <button type="button" onclick="openAdminBeautyCashbookModal('${z.id}', '${escJsStr(z.zone_name)}', 'month')" class="py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-300 font-black text-[10px]">
+                  📒 Buku Kas
+                </button>
+              </div>
             </div>
 
             <div class="p-3 bg-indigo-50/80 rounded-2xl border border-indigo-300 space-y-2">
@@ -670,9 +675,6 @@ async function renderAdminSettingsTab() {
                     <label class="text-[10px] font-bold text-slate-600">Jadwal Proses Pencairan Dana Mitra</label>
                     <input id="pzPayoutSchedule" type="text" value="${escAttr(pz.payout_schedule_note || 'Diproses 2x sehari pukul 11.00 & 16.00 WITA')}" class="dopen-input mt-0.5" />
                   </div>
-                  <div class="p-2.5 bg-white/80 rounded-xl border border-emerald-200 text-[10px] text-slate-600 leading-relaxed">
-                    Seluruh rekening pencairan mitra wajib diverifikasi Admin terlebih dahulu sebelum tombol tarik saldo aktif.
-                  </div>
                 </div>
               </div>
             </div>
@@ -732,7 +734,12 @@ async function renderAdminSettingsTab() {
             </div>
 
             <div class="p-4 bg-blue-50/70 border-2 border-blue-200 rounded-2xl space-y-2.5">
-              <div class="font-black text-sm text-dopen">8. Beauty &amp; Grooming — Saldo Aktivasi &amp; Potongan Otomatis (${pz.zone_name})</div>
+              <div class="flex flex-wrap justify-between items-center gap-2">
+                <div class="font-black text-sm text-dopen">8. Beauty &amp; Grooming — Saldo Aktivasi &amp; Potongan Otomatis (${pz.zone_name})</div>
+                <button type="button" onclick="openAdminBeautyCashbookModal('ALL', 'Semua Wilayah', 'month')" class="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-[10px] shadow">
+                  📒 Buku Kas Beauty (Semua Kota)
+                </button>
+              </div>
               <div class="grid grid-cols-2 md:grid-cols-4 gap-2">
                 <div>
                   <label class="text-[10px] font-bold text-slate-600">Min. Saldo Aktivasi (Rp)</label>
@@ -812,7 +819,6 @@ async function renderAdminSettingsTab() {
           </div>
         </div>
       ` : `
-        <!-- TAB WILAYAH BARU, RBAC & GLOBAL (BERSIH 2x2 SIMETRIS) -->
         <div class="grid grid-cols-1 lg:grid-cols-2 gap-4 mb-4 animate-dopen-card">
           <div class="bg-white border-2 border-amber-400 rounded-2xl p-4 text-xs shadow-sm flex flex-col justify-between gap-3">
             <div class="space-y-2.5">

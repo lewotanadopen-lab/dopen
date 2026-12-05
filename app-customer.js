@@ -1,4 +1,4 @@
-// app-customer.js - Modul Pelanggan Dopen (Sinkron Kebijakan Pusat, Kunci COD UMKM, Tarif Medan, WA/Telp Driver, Anti-Joki & Rating Bintang 1-5 Otomatis)
+// app-customer.js - Modul Pelanggan Dopen (Validasi Multi-Kantong & Anti-Seberang Laut, Sinkron Kebijakan Pusat, Kunci COD UMKM, Tarif Medan, WA/Telp Driver, Anti-Joki & Rating Bintang 1-5)
 let selectedMerchant = null;
 let selectedShopCategory = 'Semua';
 let productSearchQuery = '';
@@ -27,6 +27,53 @@ function formatWaPhone(rawPhone) {
   if (!clean) return '';
   if (clean.startsWith('0')) clean = '62' + clean.slice(1);
   return clean;
+}
+
+// Validasi Pin Tujuan & Titik Singgah terhadap Poligon Kantong Zona & Grup Daratan
+function evaluateRouteGeofenceValidation() {
+  const st = window.DOPEN_STATE;
+  if (!st.dropoffCoords || typeof validateDropoffCoordsForZone !== 'function') {
+    return { allowed: true };
+  }
+
+  // Pastikan zona jemput sesuai koordinat jemput aktual
+  let pickupZone = st.activeZone;
+  if (st.pickupCoords && typeof findZoneForCoords === 'function') {
+    const detectedPickup = findZoneForCoords(st.pickupCoords.lat, st.pickupCoords.lng, st.allZones);
+    if (detectedPickup) {
+      pickupZone = detectedPickup;
+    } else if (typeof hasZonePolygon === 'function' && hasZonePolygon(st.activeZone?.polygon_coords)) {
+      return {
+        allowed: false,
+        reason: `Titik jemput berada di luar kantong area layanan ${st.activeZone.zone_name}. Geser pin jemput ke dalam area pemukiman aktif.`
+      };
+    }
+  }
+
+  // Validasi titik tujuan
+  const dropCheck = validateDropoffCoordsForZone(
+    st.dropoffCoords.lat,
+    st.dropoffCoords.lng,
+    pickupZone,
+    st.allZones
+  );
+  if (!dropCheck.allowed) return dropCheck;
+
+  // Validasi semua titik singgah yang punya koordinat peta
+  for (let i = 0; i < extraStops.length; i++) {
+    const s = extraStops[i];
+    if (s && Number.isFinite(Number(s.lat)) && Number.isFinite(Number(s.lng))) {
+      const stopCheck = validateDropoffCoordsForZone(Number(s.lat), Number(s.lng), pickupZone, st.allZones);
+      if (!stopCheck.allowed) {
+        return {
+          allowed: false,
+          reason: `Titik singgah ke-${i + 1} berada di luar area layanan: ${stopCheck.reason}`
+        };
+      }
+    }
+  }
+
+  return dropCheck;
 }
 
 function resetCustomerDraft() {
@@ -136,7 +183,6 @@ function getEnabledServicesMap(zone) {
   return { ...defaults, ...raw };
 }
 
-// Helper sinkron baca produk UMKM dari tabel `products` (utama) + fallback `merchant_products`
 async function fetchUmkmProductsSafe(merchantId = null) {
   let rows = [];
   try {
@@ -251,7 +297,7 @@ async function renderCustomerForm() {
 
       <div class="mb-4">
         <div class="flex justify-between items-center mb-2">
-          <span class="text-xs font-extrabold text-dopen">Promo & Sorotan Mitra UMKM</span>
+          <span class="text-xs font-extrabold text-dopen">Promo &amp; Sorotan Mitra UMKM</span>
           <span class="text-[10px] font-bold text-slate-400">Geser →</span>
         </div>
         <div id="homePromoCarousel" class="min-h-[88px]"></div>
@@ -450,6 +496,7 @@ function renderTransportAndCourierArea() {
   const savedPlaces = getSavedPlaces();
 
   const isStage2Complete = Boolean(st.dropoffCoords && safeMoney(st.distanceKm) > 0);
+  const geoCheck = isStage2Complete ? evaluateRouteGeofenceValidation() : { allowed: true };
 
   const carOptions = [
     { id: 'mobil_kecil', title: 'Mobil Kecil', desc: '1-4 Penumpang', price: Math.round((baseGross * 1.0) / 500) * 500 },
@@ -539,10 +586,24 @@ function renderTransportAndCourierArea() {
         Ketuk langsung pada peta untuk menentukan titik tujuan Anda
       </div>
     ` : `
-      <div id="fareSummaryBox" class="bg-white/95 backdrop-blur-md border-2 border-amber-400 rounded-2xl p-3 text-xs shadow-xl space-y-2 animate-dopen-card">
+      <div id="fareSummaryBox" class="bg-white/95 backdrop-blur-md border-2 ${geoCheck.allowed ? 'border-amber-400' : 'border-red-500'} rounded-2xl p-3 text-xs shadow-xl space-y-2 animate-dopen-card">
+        ${!geoCheck.allowed ? `
+          <div class="p-2.5 rounded-xl bg-red-50 border-2 border-red-400 text-red-800 text-[11px] font-bold leading-snug">
+            ⛔ <strong>Area Tujuan Tidak Terjangkau:</strong> ${geoCheck.reason}
+          </div>
+        ` : geoCheck.crossZone ? `
+          <div class="p-2 rounded-xl bg-emerald-50 border border-emerald-300 text-emerald-800 text-[10px] font-extrabold">
+            ✓ Rute Lintas Wilayah Terbuka (${st.activeZone?.zone_name} → ${geoCheck.targetZone?.zone_name})
+          </div>
+        ` : geoCheck.pocketName ? `
+          <div class="p-1.5 px-2.5 rounded-xl bg-blue-50 border border-blue-200 text-dopen text-[10px] font-bold">
+            📍 Tujuan di Kantong Zona: <strong>${geoCheck.pocketName}</strong>
+          </div>
+        ` : ''}
+
         ${st.selectedService === 'mobil' ? `
           <div>
-            <div class="text-[11px] font-extrabold text-dopen mb-1.5">Pilih Jenis Mobil & Tarif (${safeMoney(st.distanceKm)} km):</div>
+            <div class="text-[11px] font-extrabold text-dopen mb-1.5">Pilih Jenis Mobil &amp; Tarif (${safeMoney(st.distanceKm)} km):</div>
             <div class="grid grid-cols-3 gap-1.5">
               ${carOptions.map(c => `
                 <button type="button" onclick="selectedCarSubtype='${c.id}'; renderTransportAndCourierArea();" class="p-2 rounded-xl border-2 text-center transition ${selectedCarSubtype === c.id ? 'bg-blue-50 border-amber-400 shadow-sm' : 'bg-white border-slate-200'}">
@@ -572,8 +633,8 @@ function renderTransportAndCourierArea() {
           <button type="button" onclick="resetCustomerDraft()" class="col-span-1 bg-slate-100 hover:bg-slate-200 text-slate-700 font-extrabold py-3 rounded-xl border border-slate-300 text-xs transition">
             Batal
           </button>
-          <button type="button" onclick="submitOrder()" class="col-span-2 bg-dopen hover:bg-blue-700 text-white font-extrabold py-3 rounded-xl border-2 border-amber-400 shadow-md text-xs transition">
-            Pesan Sekarang
+          <button type="button" ${geoCheck.allowed ? '' : 'disabled'} onclick="submitOrder()" class="col-span-2 font-extrabold py-3 rounded-xl text-xs transition ${geoCheck.allowed ? 'bg-dopen hover:bg-blue-700 text-white border-2 border-amber-400 shadow-md' : 'bg-slate-300 text-slate-500 border border-slate-300 cursor-not-allowed'}">
+            ${geoCheck.allowed ? 'Pesan Sekarang' : 'Geser Pin Tujuan'}
           </button>
         </div>
       </div>
@@ -589,7 +650,7 @@ function renderTitipBelanjaForm() {
 
   document.getElementById('serviceDynamicArea').innerHTML = `
     <div class="space-y-2 mb-2.5 text-xs animate-dopen-card">
-      <div class="font-extrabold text-dopen">Titip Belanja Pasar & Kios</div>
+      <div class="font-extrabold text-dopen">Titip Belanja Pasar &amp; Kios</div>
       <input id="titipMarketName" oninput="checkTitipStage2Ready()" type="text" placeholder="Nama Pasar / Kios (cth: Pasar Oebobo)..." class="w-full px-3 py-2 bg-white/95 border border-slate-300 rounded-xl font-semibold" />
       <textarea id="titipListInput" oninput="checkTitipStage2Ready()" rows="2" placeholder="Daftar belanjaan (cth: Kangkung 2 ikat, Tomat 1 tumpuk)..." class="w-full px-3 py-2 bg-white/95 border border-slate-300 rounded-xl"></textarea>
       <input id="titipBudgetInput" oninput="checkTitipStage2Ready()" type="number" placeholder="Perkiraan total belanja Rp (maks. tunai Rp ${maxCod.toLocaleString('id-ID')})" class="w-full px-3 py-2 bg-white/95 border border-slate-300 rounded-xl font-semibold" />
@@ -785,7 +846,7 @@ async function renderDopenUmkmCatalog() {
             ${renderModernPaymentSelector('renderDopenUmkmCatalog', { forceNonCash: mustNonCash, maxCodAmount })}
             <div class="grid grid-cols-3 gap-2 pt-2">
               <button type="button" onclick="resetCustomerDraft()" class="col-span-1 bg-slate-100 text-slate-700 font-extrabold py-2.5 rounded-xl border border-slate-300">Batal</button>
-              <button type="button" onclick="submitFoodOrder(${foodSubtotal}, ${deliveryFee})" class="col-span-2 bg-dopen text-white font-extrabold py-2.5 rounded-xl border-2 border-amber-400 shadow">Pesan & Antar</button>
+              <button type="button" onclick="submitFoodOrder(${foodSubtotal}, ${deliveryFee})" class="col-span-2 bg-dopen text-white font-extrabold py-2.5 rounded-xl border-2 border-amber-400 shadow">Pesan &amp; Antar</button>
             </div>
           </div>
         ` : `<div class="text-center text-[11px] font-bold text-dopen bg-blue-50/90 p-2 rounded-xl border border-amber-300">Pilih produk terlebih dahulu untuk melihat total bayar</div>`}
@@ -828,6 +889,13 @@ async function submitFoodOrder(foodSubtotal, deliveryFee) {
   const st = window.DOPEN_STATE;
   const itemsList = Object.values(foodCart);
   if (itemsList.length === 0) return showDopenToast('Pilih minimal 1 produk!', 'error');
+
+  if (typeof validateDropoffCoordsForZone === 'function' && st.pickupCoords) {
+    const deliveryGeo = validateDropoffCoordsForZone(st.pickupCoords.lat, st.pickupCoords.lng, st.activeZone, st.allZones);
+    if (!deliveryGeo.allowed) {
+      return showDopenAlert('Alamat Pengantaran di Luar Area', deliveryGeo.reason);
+    }
+  }
 
   const maxCodAmount = safeMoney(st.activeZone?.merchant_cod_max_amount ?? 75000);
   const mustNonCash = maxCodAmount > 0 && foodSubtotal > maxCodAmount;
@@ -1020,7 +1088,7 @@ async function renderCustomerActiveOrder() {
     ${o.status === 'completed' ? `
       <div class="bg-white/95 border-2 border-amber-300 rounded-2xl p-3.5 text-xs space-y-3 animate-dopen-card">
         <div class="text-center">
-          <div class="font-extrabold text-slate-800 mb-1.5">Beri Bintang & Apresiasi Pelayanan Mitra:</div>
+          <div class="font-extrabold text-slate-800 mb-1.5">Beri Bintang &amp; Apresiasi Pelayanan Mitra:</div>
           <div class="flex justify-center gap-1.5">
             ${[1, 2, 3, 4, 5].map(star => `
               <button type="button" onclick="setCustomerStarRating(${star})" class="w-10 h-10 rounded-xl text-xl font-black transition active:scale-95 border-2 ${star <= selectedStarRating ? 'bg-amber-400 text-slate-900 border-amber-500 shadow' : 'bg-slate-50 text-slate-300 border-slate-200'}">★</button>
@@ -1030,7 +1098,7 @@ async function renderCustomerActiveOrder() {
         </div>
         <div class="flex flex-wrap gap-1.5">${praiseTags.map(tag => `<button onclick="toggleBadgeTag('${tag}')" class="px-2.5 py-1 rounded-full font-bold border ${selectedBadges.includes(tag) ? 'bg-blue-50 text-dopen border-amber-400' : 'bg-slate-50 text-slate-600 border-slate-200'}">${selectedBadges.includes(tag) ? '✓ ' : '+ '}${tag}</button>`).join('')}</div>
         <input id="praiseComment" type="text" placeholder="Tulis catatan atau apresiasi Anda..." class="w-full px-3 py-2 border border-slate-200 rounded-xl" />
-        <button onclick="submitPraiseAndFinish()" class="w-full bg-dopen text-white font-extrabold py-3 rounded-xl border-2 border-amber-400 shadow">Kirim Rating & Selesai</button>
+        <button onclick="submitPraiseAndFinish()" class="w-full bg-dopen text-white font-extrabold py-3 rounded-xl border-2 border-amber-400 shadow">Kirim Rating &amp; Selesai</button>
       </div>
     ` : ''}
 
@@ -1195,6 +1263,13 @@ async function submitOrder() {
   if (!(await checkOrderEligibility())) return;
   const st = window.DOPEN_STATE;
   if (!st.dropoffCoords || safeMoney(st.distanceKm) <= 0) return showDopenToast('Tentukan titik tujuan terlebih dahulu!', 'error');
+
+  // Kunci Validasi Geofence (Anti-Seberang Laut / Anti-Hutan / Boleh Antar-Kantong & 1 Daratan)
+  const geoCheck = evaluateRouteGeofenceValidation();
+  if (!geoCheck.allowed) {
+    return showDopenAlert('Tujuan di Luar Area Layanan', geoCheck.reason);
+  }
+
   const validStops = extraStops.map(s => s.address.trim()).filter(Boolean);
   const extraStopFee = (validStops.length > 0 && safeMoney(st.detourKm) > 0.5) ? (validStops.length * 2500) : 0;
 

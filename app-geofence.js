@@ -1,4 +1,4 @@
-// app-geofence.js - Multi-Polygon Geofencing (Kantong Zona), Grup Daratan & Editor Peta Satelit Full-Screen
+// app-geofence.js - Multi-Polygon Geofencing (Kantong Zona), Grup Daratan, Satelit Hybrid, Midpoint '+' & Hapus 1 Titik
 window.DOPEN_DRAFT_POLYGON = null;
 
 let dopenGeoMapInstance = null;
@@ -6,10 +6,11 @@ let dopenGeoPockets = []; // Format: [{ name: 'Waiwerang', coords: [[lat,lng], .
 let dopenGeoActiveIdx = 0;
 let dopenGeoPointCoord = null; // Khusus mode 'point' (Pitstop / Medan Khusus)
 let dopenGeoMarkers = [];
+let dopenGeoMidMarkers = [];
 let dopenGeoPocketLayers = [];
 let dopenGeoRefLayers = [];
 let dopenGeoTileLayer = null;
-let dopenGeoIsSatellite = true;
+let dopenGeoMapMode = 'hybrid'; // 'hybrid' | 'satellite' | 'street'
 let dopenGeoModalConfig = null;
 let dopenGeoResizeHandler = null;
 
@@ -42,14 +43,33 @@ function hasZonePolygon(raw) {
   return normalizeZonePolygons(raw).length > 0;
 }
 
+function computeSinglePolygonAreaKm2(coords) {
+  if (!Array.isArray(coords) || coords.length < 3) return 0;
+  const R = 6371;
+  const toRad = Math.PI / 180;
+  const meanLat = coords.reduce((s, p) => s + Number(p[0]), 0) / coords.length;
+  const cosLat = Math.cos(meanLat * toRad);
+  let area = 0;
+  for (let i = 0, j = coords.length - 1; i < coords.length; j = i++) {
+    const x1 = Number(coords[j][1]) * toRad * R * cosLat;
+    const y1 = Number(coords[j][0]) * toRad * R;
+    const x2 = Number(coords[i][1]) * toRad * R * cosLat;
+    const y2 = Number(coords[i][0]) * toRad * R;
+    area += (x1 * y2 - x2 * y1);
+  }
+  return Math.abs(area / 2);
+}
+
 function getZonePolygonSummary(raw) {
   const pockets = normalizeZonePolygons(raw);
   if (pockets.length === 0) return '';
+  const totalArea = pockets.reduce((s, p) => s + computeSinglePolygonAreaKm2(p.coords), 0);
+  const areaTxt = totalArea >= 0.1 ? ` • ~${totalArea.toFixed(1)} km²` : '';
   if (pockets.length === 1) {
-    return `✓ 1 KANTONG (${pockets[0].name} • ${pockets[0].coords.length} TITIK)`;
+    return `✓ 1 KANTONG (${pockets[0].name} • ${pockets[0].coords.length} TITIK${areaTxt})`;
   }
   const names = pockets.map((p) => p.name).slice(0, 3).join(', ');
-  return `✓ ${pockets.length} KANTONG ZONA (${names}${pockets.length > 3 ? '...' : ''})`;
+  return `✓ ${pockets.length} KANTONG (${names}${pockets.length > 3 ? '...' : ''}${areaTxt})`;
 }
 
 // =========================================================================
@@ -88,7 +108,11 @@ function isPointInAnyZonePolygon(lat, lng, rawPolygon) {
 function computePolygonMetrics(rawOrPoints) {
   const pockets = normalizeZonePolygons(rawOrPoints);
   const allPts = [];
-  pockets.forEach((p) => p.coords.forEach((pt) => allPts.push(pt)));
+  let totalAreaKm2 = 0;
+  pockets.forEach((p) => {
+    totalAreaKm2 += computeSinglePolygonAreaKm2(p.coords);
+    p.coords.forEach((pt) => allPts.push(pt));
+  });
   if (allPts.length === 0) return null;
 
   let sumLat = 0, sumLng = 0;
@@ -106,7 +130,12 @@ function computePolygonMetrics(rawOrPoints) {
       if (d > maxKm) maxKm = d;
     }
   });
-  return { centerLat, centerLng, radiusKm: Math.max(2, Math.ceil(maxKm)) };
+  return {
+    centerLat,
+    centerLng,
+    radiusKm: Math.max(2, Math.ceil(maxKm)),
+    areaKm2: Number(totalAreaKm2.toFixed(2))
+  };
 }
 
 function findZoneAndPocketForCoords(lat, lng, zonesList) {
@@ -153,7 +182,6 @@ function validateDropoffCoordsForZone(dropoffLat, dropoffLng, pickupZone, zonesL
   const zones = Array.isArray(zonesList) ? zonesList : (window.DOPEN_STATE?.allZones || []);
   const hasPoly = hasZonePolygon(pickupZone.polygon_coords);
 
-  // 1) Masuk ke salah satu kantong di dalam wilayah jemput -> BOLEH (misal Waiwerang -> Tanah Boleng / Pepak Kelu)
   if (hasPoly) {
     const sameZoneHit = isPointInAnyZonePolygon(dropoffLat, dropoffLng, pickupZone.polygon_coords);
     if (sameZoneHit.inside) {
@@ -161,7 +189,6 @@ function validateDropoffCoordsForZone(dropoffLat, dropoffLng, pickupZone, zonesL
     }
   }
 
-  // 2) Masuk ke wilayah aktif lain -> BOLEH jika 1 Grup Daratan yang sama (misal Kota Kupang -> Oesao Kab. Kupang)
   const targetHit = findZoneAndPocketForCoords(dropoffLat, dropoffLng, zones);
   if (targetHit.zone) {
     if (targetHit.zone.id === pickupZone.id) {
@@ -183,7 +210,6 @@ function validateDropoffCoordsForZone(dropoffLat, dropoffLng, pickupZone, zonesL
     };
   }
 
-  // 3) Di luar semua kantong aktif -> Jika wilayah jemput memakai poligon, TOLAK
   if (hasPoly) {
     return {
       allowed: false,
@@ -194,7 +220,7 @@ function validateDropoffCoordsForZone(dropoffLat, dropoffLng, pickupZone, zonesL
 }
 
 // =========================================================================
-// 3. MODAL EDITOR PETA MULTI-KANTONG FULL-SCREEN (100% LAYAR)
+// 3. MODAL EDITOR PETA MULTI-KANTONG FULL-SCREEN (SATELIT HYBRID + MIDPOINT '+')
 // =========================================================================
 function ensureDopenGeoModalDom() {
   let el = document.getElementById('dopenGeoModal');
@@ -213,13 +239,14 @@ function ensureDopenGeoModalDom() {
 
       <div class="flex flex-wrap items-center gap-1.5 flex-1 justify-end">
         <div class="flex items-center gap-1 flex-1 max-w-xs min-w-[155px]">
-          <input id="geoSearchInput" type="text" onkeydown="if(event.key==='Enter') searchPlaceInGeoModal()" placeholder="Cari Waiwerang, Tanah Boleng, Pepak Kelu..." class="w-full px-3 py-1.5 rounded-xl bg-slate-950/60 border border-white/25 text-white placeholder-blue-200/70 text-xs font-semibold focus:outline-none focus:border-amber-400" />
+          <input id="geoSearchInput" type="text" onkeydown="if(event.key==='Enter') searchPlaceInGeoModal()" placeholder="Cari Waiwerang, Tanah Boleng, Betun..." class="w-full px-3 py-1.5 rounded-xl bg-slate-950/60 border border-white/25 text-white placeholder-blue-200/70 text-xs font-semibold focus:outline-none focus:border-amber-400" />
           <button type="button" onclick="searchPlaceInGeoModal()" class="px-3 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-900 font-black text-xs shrink-0">Cari</button>
         </div>
 
-        <button type="button" id="btnToggleGeoTile" onclick="toggleGeoMapLayer()" class="px-2.5 py-1.5 rounded-xl bg-white/15 hover:bg-white/25 border border-white/25 text-white font-extrabold text-xs shrink-0">🗺️ Peta Jalan</button>
+        <button type="button" id="btnToggleGeoTile" onclick="toggleGeoMapLayer()" class="px-2.5 py-1.5 rounded-xl bg-white/15 hover:bg-white/25 border border-white/25 text-white font-extrabold text-xs shrink-0">🛰️ Satelit Hybrid</button>
+        <button type="button" id="btnGeoFitAll" onclick="fitAllGeoPockets()" class="px-2.5 py-1.5 rounded-xl bg-sky-500/25 hover:bg-sky-500/45 border border-sky-300/50 text-sky-100 font-extrabold text-xs shrink-0">🔍 Fokus Semua</button>
         <button type="button" id="btnGeoUndo" onclick="undoGeoPolygonPoint()" class="px-2.5 py-1.5 rounded-xl bg-amber-400/20 hover:bg-amber-400/35 border border-amber-300/60 text-amber-200 font-extrabold text-xs shrink-0">↶ Undo</button>
-        <button type="button" id="btnGeoClear" onclick="clearGeoPolygonPoints()" class="px-2.5 py-1.5 rounded-xl bg-red-500/25 hover:bg-red-500/45 border border-red-300/50 text-red-100 font-extrabold text-xs shrink-0">Kosongkan Titik</button>
+        <button type="button" id="btnGeoClear" onclick="clearGeoPolygonPoints()" class="px-2.5 py-1.5 rounded-xl bg-red-500/25 hover:bg-red-500/45 border border-red-300/50 text-red-100 font-extrabold text-xs shrink-0">Kosongkan</button>
         <button type="button" onclick="closeDopenGeoModal()" class="px-2.5 py-1.5 rounded-xl bg-slate-900/70 hover:bg-red-600 border border-white/25 text-white font-black text-xs shrink-0">✕</button>
       </div>
     </div>
@@ -237,8 +264,8 @@ function ensureDopenGeoModalDom() {
     <!-- AREA PETA FULL-SCREEN -->
     <div class="relative flex-1 w-full min-h-0 bg-slate-900">
       <div id="dopenGeoMapCanvas" class="absolute inset-0 w-full h-full"></div>
-      <div id="geoMapHintPill" class="absolute top-3 left-1/2 -translate-x-1/2 z-[450] pointer-events-none px-3.5 py-1.5 rounded-full bg-slate-950/80 backdrop-blur-md border border-amber-400/70 text-[11px] font-bold text-amber-200 shadow-lg text-center max-w-[92vw] truncate">
-        Klik peta untuk tambah titik pada kantong aktif • Klik "+ Tambah Kantong" untuk menggambar desa/zona terpisah
+      <div id="geoMapHintPill" class="absolute top-3 left-1/2 -translate-x-1/2 z-[450] pointer-events-none px-3.5 py-1.5 rounded-full bg-slate-950/85 backdrop-blur-md border border-amber-400/70 text-[11px] font-bold text-amber-200 shadow-lg text-center max-w-[94vw] truncate">
+        Klik peta: tambah titik • Tarik tombol (+) di tengah garis: sisip titik • Klik kanan / 2x klik titik kuning: hapus 1 titik
       </div>
     </div>
 
@@ -259,7 +286,21 @@ function applyGeoTileLayer() {
   if (!dopenGeoMapInstance) return;
   if (dopenGeoTileLayer) dopenGeoMapInstance.removeLayer(dopenGeoTileLayer);
 
-  if (dopenGeoIsSatellite) {
+  if (dopenGeoMapMode === 'hybrid') {
+    const sat = L.tileLayer(
+      'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+      { maxZoom: 18, attribution: 'Esri Satellite' }
+    );
+    const roads = L.tileLayer(
+      'https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}',
+      { maxZoom: 18, opacity: 0.78 }
+    );
+    const labels = L.tileLayer(
+      'https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}',
+      { maxZoom: 18, opacity: 0.95 }
+    );
+    dopenGeoTileLayer = L.layerGroup([sat, roads, labels]).addTo(dopenGeoMapInstance);
+  } else if (dopenGeoMapMode === 'satellite') {
     dopenGeoTileLayer = L.tileLayer(
       'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
       { maxZoom: 18, attribution: 'Esri Satellite' }
@@ -270,13 +311,33 @@ function applyGeoTileLayer() {
       { maxZoom: 19, attribution: 'OpenStreetMap' }
     ).addTo(dopenGeoMapInstance);
   }
+
   const btn = document.getElementById('btnToggleGeoTile');
-  if (btn) btn.innerText = dopenGeoIsSatellite ? '🗺️ Peta Jalan' : '🛰️ Peta Satelit';
+  if (btn) {
+    btn.innerText = dopenGeoMapMode === 'hybrid'
+      ? '🛰️ Satelit Hybrid'
+      : (dopenGeoMapMode === 'satellite' ? '🌍 Satelit Bersih' : '🗺️ Peta Jalan');
+  }
 }
 
 function toggleGeoMapLayer() {
-  dopenGeoIsSatellite = !dopenGeoIsSatellite;
+  dopenGeoMapMode = dopenGeoMapMode === 'hybrid'
+    ? 'street'
+    : (dopenGeoMapMode === 'street' ? 'satellite' : 'hybrid');
   applyGeoTileLayer();
+}
+
+function fitAllGeoPockets() {
+  if (!dopenGeoMapInstance) return;
+  const allPts = [];
+  dopenGeoPockets.forEach((p) => p.coords.forEach((pt) => allPts.push(pt)));
+  if (allPts.length >= 2) {
+    dopenGeoMapInstance.fitBounds(L.latLngBounds(allPts), { padding: [55, 55] });
+  } else if (allPts.length === 1) {
+    dopenGeoMapInstance.setView(allPts[0], 14);
+  } else {
+    showDopenToast('Belum ada titik poligon untuk difokuskan.');
+  }
 }
 
 function renderGeoPocketBar() {
@@ -319,8 +380,12 @@ function selectGeoPocket(idx) {
   dopenGeoActiveIdx = idx;
   redrawGeoMapShapes();
   const pts = dopenGeoPockets[idx]?.coords || [];
-  if (dopenGeoMapInstance && pts.length >= 2) {
-    dopenGeoMapInstance.fitBounds(L.latLngBounds(pts), { padding: [60, 60], maxZoom: 15 });
+  if (dopenGeoMapInstance) {
+    if (pts.length >= 2) {
+      dopenGeoMapInstance.fitBounds(L.latLngBounds(pts), { padding: [65, 65], maxZoom: 15 });
+    } else if (pts.length === 1) {
+      dopenGeoMapInstance.setView(pts[0], 14);
+    }
   }
 }
 
@@ -406,8 +471,9 @@ function updateGeoStatusText() {
   if (activePocket.coords.length < 3) {
     statusEl.innerHTML = `Aktif: <strong class="text-amber-300">${activePocket.name || 'Kantong'}</strong> (${activePocket.coords.length} titik — butuh min. 3) • Total siap: <strong class="text-emerald-400">${readyCount} kantong</strong>`;
   } else {
+    const activeArea = computeSinglePolygonAreaKm2(activePocket.coords);
     const m = computePolygonMetrics(dopenGeoPockets);
-    statusEl.innerHTML = `<span class="text-emerald-400">✓ ${readyCount} Kantong Siap</span> • Aktif: <strong class="text-amber-300">${activePocket.name || 'Kantong'}</strong> (${activePocket.coords.length} titik)${m ? ` • Rentang ~${m.radiusKm} km` : ''}`;
+    statusEl.innerHTML = `<span class="text-emerald-400">✓ ${readyCount} Kantong Siap</span> • Aktif: <strong class="text-amber-300">${activePocket.name || 'Kantong'}</strong> (${activePocket.coords.length} titik, ~${activeArea.toFixed(1)} km²)${m ? ` • Total Luas ~${m.areaKm2.toFixed(1)} km²` : ''}`;
   }
 }
 
@@ -415,6 +481,8 @@ function redrawGeoMapShapes() {
   if (!dopenGeoMapInstance) return;
   dopenGeoMarkers.forEach((m) => dopenGeoMapInstance.removeLayer(m));
   dopenGeoMarkers = [];
+  dopenGeoMidMarkers.forEach((m) => dopenGeoMapInstance.removeLayer(m));
+  dopenGeoMidMarkers = [];
   dopenGeoPocketLayers.forEach((l) => dopenGeoMapInstance.removeLayer(l));
   dopenGeoPocketLayers = [];
 
@@ -444,7 +512,7 @@ function redrawGeoMapShapes() {
     return;
   }
 
-  // Gambar kantong NON-AKTIF dulu (warna hijau zamrud, bisa diklik untuk pindah edit)
+  // 1) Gambar kantong NON-AKTIF dulu (warna hijau zamrud, bisa diklik untuk pindah edit)
   dopenGeoPockets.forEach((pk, pIdx) => {
     if (pIdx === dopenGeoActiveIdx || pk.coords.length < 2) return;
     const poly = L.polygon(pk.coords, {
@@ -462,7 +530,7 @@ function redrawGeoMapShapes() {
     dopenGeoPocketLayers.push(poly);
   });
 
-  // Gambar kantong AKTIF (warna biru Dopen + garis tepi emas + titik bisa digeser)
+  // 2) Gambar kantong AKTIF (biru Dopen + tepi emas + midpoint '+' + titik draggable & hapus 1 titik)
   const activePocket = dopenGeoPockets[dopenGeoActiveIdx];
   if (activePocket) {
     let activeLayer = null;
@@ -476,27 +544,94 @@ function redrawGeoMapShapes() {
       dopenGeoPocketLayers.push(activeLayer);
     }
 
+    // 2A) Titik bantu Midpoint (+) di tengah setiap segmen garis untuk menyisipkan titik baru
+    const len = activePocket.coords.length;
+    if (len >= 2) {
+      const segCount = len === 2 ? 1 : len;
+      for (let i = 0; i < segCount; i++) {
+        const pA = activePocket.coords[i];
+        const pB = activePocket.coords[(i + 1) % len];
+        const midLat = Number(((Number(pA[0]) + Number(pB[0])) / 2).toFixed(6));
+        const midLng = Number(((Number(pA[1]) + Number(pB[1])) / 2).toFixed(6));
+        const insertIdx = i + 1;
+
+        const midIcon = L.divIcon({
+          className: '',
+          html: `<div style="width:16px;height:16px;border-radius:9999px;background:rgba(15,23,42,0.82);border:1.8px solid #7DD3FC;color:#FDE68A;font-size:11px;font-weight:900;display:flex;align-items:center;justify-content:center;line-height:1;box-shadow:0 2px 6px rgba(0,0,0,0.55);cursor:pointer;">+</div>`,
+          iconSize: [16, 16],
+          iconAnchor: [8, 8]
+        });
+
+        const midMarker = L.marker([midLat, midLng], {
+          icon: midIcon,
+          draggable: true,
+          zIndexOffset: -50
+        }).addTo(dopenGeoMapInstance);
+
+        midMarker.bindTooltip('Klik / seret (+) untuk sisipkan titik baru', { direction: 'top', offset: [0, -8] });
+
+        let wasDragged = false;
+        midMarker.on('dragstart', () => {
+          wasDragged = true;
+          activePocket.coords.splice(insertIdx, 0, [midLat, midLng]);
+        });
+        midMarker.on('drag', (ev) => {
+          const ll = ev.target.getLatLng();
+          activePocket.coords[insertIdx] = [Number(ll.lat.toFixed(6)), Number(ll.lng.toFixed(6))];
+          if (activeLayer) activeLayer.setLatLngs(activePocket.coords);
+        });
+        midMarker.on('dragend', () => {
+          redrawGeoMapShapes();
+        });
+        midMarker.on('click', (ev) => {
+          L.DomEvent.stopPropagation(ev);
+          if (wasDragged) return;
+          activePocket.coords.splice(insertIdx, 0, [midLat, midLng]);
+          redrawGeoMapShapes();
+        });
+
+        dopenGeoMidMarkers.push(midMarker);
+      }
+    }
+
+    // 2B) Titik sudut utama (geser untuk atur, klik kanan / 2x klik untuk hapus 1 titik)
     activePocket.coords.forEach((pt, idx) => {
       const bgColor = idx === 0 ? '#10B981' : '#FBBF24';
       const handleIcon = L.divIcon({
         className: '',
-        html: `<div style="width:14px;height:14px;border-radius:9999px;background:${bgColor};border:2.5px solid #FFFFFF;box-shadow:0 2px 8px rgba(0,0,0,0.65);cursor:grab;"></div>`,
-        iconSize: [14, 14],
-        iconAnchor: [7, 7]
+        html: `<div style="width:15px;height:15px;border-radius:9999px;background:${bgColor};border:2.5px solid #FFFFFF;box-shadow:0 2px 8px rgba(0,0,0,0.65);cursor:grab;"></div>`,
+        iconSize: [15, 15],
+        iconAnchor: [7.5, 7.5]
       });
 
       const marker = L.marker([pt[0], pt[1]], {
         icon: handleIcon,
-        draggable: true
+        draggable: true,
+        zIndexOffset: 50
       }).addTo(dopenGeoMapInstance);
 
-      marker.bindTooltip(`${activePocket.name || 'Kantong'} • Titik #${idx + 1} (geser)`, { direction: 'top', offset: [0, -8] });
+      marker.bindTooltip(`${activePocket.name || 'Kantong'} • Titik #${idx + 1} (geser | klik 2x/kanan = hapus)`, { direction: 'top', offset: [0, -8] });
+
+      marker.on('click', (ev) => L.DomEvent.stopPropagation(ev));
       marker.on('drag', (ev) => {
         const ll = ev.target.getLatLng();
         activePocket.coords[idx] = [Number(ll.lat.toFixed(6)), Number(ll.lng.toFixed(6))];
         if (activeLayer) activeLayer.setLatLngs(activePocket.coords);
       });
-      marker.on('dragend', () => updateGeoStatusText());
+      marker.on('dragend', () => {
+        redrawGeoMapShapes();
+      });
+
+      const deleteSingleVertex = (ev) => {
+        L.DomEvent.stopPropagation(ev);
+        if (ev.originalEvent) ev.originalEvent.preventDefault();
+        activePocket.coords.splice(idx, 1);
+        redrawGeoMapShapes();
+        showDopenToast(`Titik #${idx + 1} dihapus.`);
+      };
+      marker.on('dblclick', deleteSingleVertex);
+      marker.on('contextmenu', deleteSingleVertex);
+
       dopenGeoMarkers.push(marker);
     });
   }
@@ -550,6 +685,7 @@ function closeDopenGeoModal() {
   }
   dopenGeoTileLayer = null;
   dopenGeoMarkers = [];
+  dopenGeoMidMarkers = [];
   dopenGeoPocketLayers = [];
   dopenGeoRefLayers = [];
 }
@@ -565,6 +701,7 @@ function openDopenPolygonModal(config) {
   document.getElementById('geoModalBadge').innerText = isPointMode ? 'PICKER GPS' : 'MULTI-KANTONG ZONA';
   document.getElementById('geoModalTitle').innerText = config.title || (isPointMode ? 'Pilih Titik di Peta' : 'Gambar Poligon Kantong Zona');
   document.getElementById('btnGeoUndo').classList.toggle('hidden', isPointMode);
+  document.getElementById('btnGeoFitAll').classList.toggle('hidden', isPointMode);
   document.getElementById('btnSaveGeoModal').innerText = isPointMode ? '✓ Gunakan Titik Ini' : '✓ Simpan Semua Kantong Zona';
   document.getElementById('geoSearchInput').value = config.defaultSearch || '';
 
@@ -572,7 +709,7 @@ function openDopenPolygonModal(config) {
   if (hintEl) {
     hintEl.innerText = isPointMode
       ? 'Klik 1 titik di peta (atau geser pin emas) untuk menentukan koordinat persis'
-      : 'Klik peta untuk tambah titik • Klik "+ Tambah Kantong" untuk pisahkan zona (Waiwerang, Tanah Boleng, Pepak Kelu)';
+      : 'Klik peta: tambah titik • Seret (+) di tengah garis: sisip titik • Klik 2x / kanan titik kuning: hapus 1 titik';
   }
 
   if (isPointMode) {
@@ -601,7 +738,11 @@ function openDopenPolygonModal(config) {
   const startLng = Number(config.centerLng) || firstPt?.[1] || 123.1686;
   const startZoom = Number(config.zoom) || (isPointMode ? 15 : 12);
 
-  dopenGeoMapInstance = L.map('dopenGeoMapCanvas', { zoomControl: true }).setView([startLat, startLng], startZoom);
+  dopenGeoMapInstance = L.map('dopenGeoMapCanvas', {
+    zoomControl: true,
+    doubleClickZoom: false
+  }).setView([startLat, startLng], startZoom);
+
   applyGeoTileLayer();
   renderNeighborReferencePolygons();
 
@@ -633,7 +774,7 @@ function openDopenPolygonModal(config) {
       const allPts = [];
       dopenGeoPockets.forEach((p) => p.coords.forEach((pt) => allPts.push(pt)));
       if (allPts.length >= 2) {
-        dopenGeoMapInstance.fitBounds(L.latLngBounds(allPts), { padding: [50, 50] });
+        dopenGeoMapInstance.fitBounds(L.latLngBounds(allPts), { padding: [55, 55] });
       }
     }
   }, 160);
@@ -657,7 +798,6 @@ async function confirmDopenGeoModal() {
     return;
   }
 
-  // Validasi kantong yang setengah jadi (1-2 titik)
   const unfinished = dopenGeoPockets.find((p) => p.coords.length > 0 && p.coords.length < 3);
   if (unfinished) {
     return showDopenToast(`"${unfinished.name || 'Kantong'}" baru memiliki ${unfinished.coords.length} titik (minimal 3 titik atau hapus kantong tersebut).`, 'error');
@@ -704,7 +844,6 @@ async function confirmDopenGeoModal() {
     const { error } = await window.sb.from('service_zones').update(updatePayload).eq('id', cfg.zoneId);
     if (error) return showDopenAlert('Gagal Simpan Poligon', error.message);
 
-    // Perbarui cache zona lokal agar efek langsung terasa
     if (Array.isArray(window.DOPEN_STATE?.allZones)) {
       const target = window.DOPEN_STATE.allZones.find((z) => z.id === cfg.zoneId);
       if (target) Object.assign(target, updatePayload);
@@ -719,7 +858,7 @@ async function confirmDopenGeoModal() {
       );
     }
     closeDopenGeoModal();
-    showDopenToast(polyToSave ? `${validPockets.length} kantong zona ${cfg.zoneName} resmi aktif!` : `Poligon ${cfg.zoneName} dihapus.`);
+    showDopenToast(polyToSave ? `${validPockets.length} kantong zona ${cfg.zoneName} resmi diperbarui!` : `Poligon ${cfg.zoneName} dihapus.`);
     if (typeof renderAdminSettingsTab === 'function') renderAdminSettingsTab();
   }
 }
@@ -732,7 +871,7 @@ async function openExistingZonePolygonEditor(zoneId) {
     zoneId: z.id,
     zoneName: z.zone_name,
     defaultPocketName: z.zone_name,
-    title: `Kantong Zona • ${z.zone_name}`,
+    title: `Edit Peta Kantong Zona • ${z.zone_name}`,
     defaultSearch: z.zone_name,
     centerLat: Number(z.center_lat) || -10.1772,
     centerLng: Number(z.center_lng) || 123.6070,

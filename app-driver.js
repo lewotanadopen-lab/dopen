@@ -1,5 +1,6 @@
-// app-driver.js - Dashboard Mitra Driver (Verifikasi NIK/KTP/SIM/STNK, Rekening Bank, Kit, Branding, WA Pelanggan, Foto Bukti Serah-Terima, Klaim Insiden & Potong Cicilan Otomatis)
+// app-driver.js - Dashboard Mitra Driver (Verifikasi NIK/KTP/SIM/STNK, Rekening Bank, Kit, Branding, Auto-Roaming, Filter Jarak Radar Multi-Kantong, WA Pelanggan, Foto Bukti Serah-Terima, Klaim Insiden & Potong Cicilan Otomatis)
 let showDriverBankForm = false;
+let driverRadarMaxKm = 7; // Default 7 km agar driver fokus ke kantong zona sekitar (5 / 7 / 15 / 0=Semua)
 
 function fmtRpDriver(val) {
   return 'Rp ' + (Number(val) || 0).toLocaleString('id-ID');
@@ -14,6 +15,11 @@ function formatDrvWaPhone(rawPhone) {
   if (!clean) return '';
   if (clean.startsWith('0')) clean = '62' + clean.slice(1);
   return clean;
+}
+
+function setDriverRadarRadius(km) {
+  driverRadarMaxKm = Number(km) || 0;
+  loadDriverOrders();
 }
 
 function validateDriverNikLocal(rawNik) {
@@ -71,7 +77,7 @@ function renderDriverVerificationGate(p) {
     <div class="bg-white border-2 border-amber-400 rounded-3xl p-4 space-y-3.5 shadow-md animate-dopen-card">
       <div class="bg-gradient-to-r from-[#051E4A] to-[#1264D8] text-white rounded-2xl p-4 border border-amber-400">
         <span class="px-2 py-0.5 rounded-full bg-amber-400 text-slate-900 text-[9px] font-black uppercase">LANGKAH WAJIB MITRA DRIVER</span>
-        <h3 class="text-base font-black mt-1">Lengkapi NIK, Berkas & Data Kendaraan</h3>
+        <h3 class="text-base font-black mt-1">Lengkapi NIK, Berkas &amp; Data Kendaraan</h3>
         <p class="text-[11px] text-blue-100 mt-0.5">Isi NIK 16 digit, masa berlaku SIM/STNK, serta foto berkas agar akun Anda bisa diverifikasi dan mulai menerima orderan.</p>
       </div>
 
@@ -102,7 +108,7 @@ function renderDriverVerificationGate(p) {
         </div>
 
         <div>
-          <label class="text-[10px] font-extrabold text-slate-500 uppercase ml-1">Merk & Tipe Kendaraan</label>
+          <label class="text-[10px] font-extrabold text-slate-500 uppercase ml-1">Merk &amp; Tipe Kendaraan</label>
           <input id="drvBrandInput" type="text" value="${escDrvAttr(p.vehicle_brand || '')}" placeholder="cth: Honda Beat Hitam 2022 / Toyota Avanza" class="dopen-input mt-0.5" />
         </div>
 
@@ -223,10 +229,10 @@ function renderDriverBankCardHtml(p, zone) {
   const statusBadge = bStatus === 'verified'
     ? `<span class="px-2 py-0.5 rounded-lg bg-emerald-100 text-emerald-800 font-black text-[9px]">✓ TERVERIFIKASI</span>`
     : bStatus === 'pending'
-      ? `<span class="px-2 py-0.5 rounded-lg bg-amber-100 text-amber-900 font-black text-[9px]">⏳ MENUNGGU ADMIN</span>`
-      : bStatus === 'rejected'
-        ? `<span class="px-2 py-0.5 rounded-lg bg-red-100 text-red-700 font-black text-[9px]">✕ DITOLAK</span>`
-        : `<span class="px-2 py-0.5 rounded-lg bg-slate-200 text-slate-600 font-black text-[9px]">BELUM DIISI</span>`;
+    ? `<span class="px-2 py-0.5 rounded-lg bg-amber-100 text-amber-900 font-black text-[9px]">⏳ MENUNGGU ADMIN</span>`
+    : bStatus === 'rejected'
+    ? `<span class="px-2 py-0.5 rounded-lg bg-red-100 text-red-700 font-black text-[9px]">✕ DITOLAK</span>`
+    : `<span class="px-2 py-0.5 rounded-lg bg-slate-200 text-slate-600 font-black text-[9px]">BELUM DIISI</span>`;
 
   return `
     <div class="bg-white border-2 ${bStatus === 'verified' ? 'border-slate-200' : 'border-amber-400'} rounded-3xl p-3.5 mb-3 text-xs shadow-sm animate-dopen-card">
@@ -345,7 +351,7 @@ async function submitDriverDailySelfie() {
 }
 
 // =========================================================================
-// 4. DASHBOARD RADAR DRIVER & GO ONLINE / OFFLINE
+// 4. DASHBOARD RADAR DRIVER & GO ONLINE / OFFLINE (AUTO-ROAMING LINTAS KOTA)
 // =========================================================================
 async function toggleDriverOnline() {
   const st = window.DOPEN_STATE;
@@ -366,41 +372,41 @@ async function toggleDriverOnline() {
   st.isDriverOnline = !st.isDriverOnline;
 
   const pushLoc = async (lat, lng) => {
-  await window.sb.from('driver_locations').upsert({
-    driver_id: st.user.id,
-    zone_id: st.activeZone?.id || zone?.id || null,
-    lat,
-    lng,
-    is_online: st.isDriverOnline,
-    plate_number: p.plate_number || 'Armada Dopen',
-    vehicle_brand: p.vehicle_brand || (p.vehicle_type === 'mobil' ? 'Mobil' : 'Motor'),
-    updated_at: new Date().toISOString()
-  }, { onConflict: 'driver_id' });
-};
+    await window.sb.from('driver_locations').upsert({
+      driver_id: st.user.id,
+      zone_id: st.activeZone?.id || zone?.id || null,
+      lat,
+      lng,
+      is_online: st.isDriverOnline,
+      plate_number: p.plate_number || 'Armada Dopen',
+      vehicle_brand: p.vehicle_brand || (p.vehicle_type === 'mobil' ? 'Mobil' : 'Motor'),
+      updated_at: new Date().toISOString()
+    }, { onConflict: 'driver_id' });
+  };
 
-if (st.isDriverOnline) {
-  const lat = st.pickupCoords?.lat || Number(zone?.center_lat) || -10.1772;
-  const lng = st.pickupCoords?.lng || Number(zone?.center_lng) || 123.6070;
-  await pushLoc(lat, lng);
+  if (st.isDriverOnline) {
+    const lat = st.pickupCoords?.lat || Number(zone?.center_lat) || -10.1772;
+    const lng = st.pickupCoords?.lng || Number(zone?.center_lng) || 123.6070;
+    await pushLoc(lat, lng);
 
-  if (gpsInterval) clearInterval(gpsInterval);
-  gpsInterval = setInterval(() => {
-    if (navigator.geolocation) {
-      navigator.geolocation.getCurrentPosition(pos => {
-        const prevZoneId = st.activeZone?.id;
-        st.pickupCoords = { lat: pos.coords.latitude, lng: pos.coords.longitude };
-        if (typeof autoDetectActiveZone === 'function') {
-          autoDetectActiveZone(pos.coords.latitude, pos.coords.longitude);
-        }
-        pushLoc(pos.coords.latitude, pos.coords.longitude);
-        if (st.activeZone?.id && st.activeZone.id !== prevZoneId) {
-          showDopenToast(`Memasuki area ${st.activeZone.zone_name} — Radar order diperbarui!`);
-          if (st.currentTab === 'home') loadDriverOrders();
-        }
-      });
-    }
-  }, 15000);
-  
+    if (gpsInterval) clearInterval(gpsInterval);
+    gpsInterval = setInterval(() => {
+      if (navigator.geolocation) {
+        navigator.geolocation.getCurrentPosition(pos => {
+          const prevZoneId = st.activeZone?.id;
+          st.pickupCoords = { lat: pos.coords.latitude, lng: pos.coords.longitude };
+          if (typeof autoDetectActiveZone === 'function') {
+            autoDetectActiveZone(pos.coords.latitude, pos.coords.longitude);
+          }
+          pushLoc(pos.coords.latitude, pos.coords.longitude);
+          if (st.activeZone?.id && st.activeZone.id !== prevZoneId) {
+            showDopenToast(`Memasuki area ${st.activeZone.zone_name} — Radar order diperbarui!`);
+            if (st.currentTab === 'home') loadDriverOrders();
+          }
+        });
+      }
+    }, 15000);
+
     showDopenToast('Radar Driver AKTIF! Menunggu orderan masuk.');
   } else {
     if (gpsInterval) clearInterval(gpsInterval);
@@ -449,6 +455,13 @@ async function renderDriverHome() {
   if (simDays !== null && simDays <= 30) docAlerts.push(simDays < 0 ? 'SIM Anda sudah MATI' : `SIM habis dalam ${simDays} hari`);
   if (stnkDays !== null && stnkDays <= 30) docAlerts.push(stnkDays < 0 ? 'STNK Anda sudah MATI' : `STNK habis dalam ${stnkDays} hari`);
 
+  // Deteksi nama Kantong Zona driver saat ini (misal: Waiwerang / Tanah Boleng / Pepak Kelu)
+  let currentPocketLabel = '';
+  if (st.pickupCoords && typeof findZoneAndPocketForCoords === 'function') {
+    const hit = findZoneAndPocketForCoords(st.pickupCoords.lat, st.pickupCoords.lng, st.allZones);
+    if (hit?.pocketName) currentPocketLabel = hit.pocketName;
+  }
+
   panel.innerHTML = `
     ${renderEmbeddedUserStrip()}
 
@@ -471,14 +484,14 @@ async function renderDriverHome() {
 
     ${docAlerts.length > 0 ? `
       <div class="bg-amber-50 border-2 border-amber-400 rounded-2xl p-3 mb-3 text-xs text-amber-900 font-bold animate-dopen-card">
-        ${DOPEN_ICONS.shield} Pengingat Kepatuhan: ${docAlerts.join(' • ')}. Segera perpanjang & lapor ke Posko Admin.
+        ${DOPEN_ICONS.shield} Pengingat Kepatuhan: ${docAlerts.join(' • ')}. Segera perpanjang &amp; lapor ke Posko Admin.
       </div>
     ` : ''}
 
     ${selfieRequired ? `
       <div class="bg-amber-50 border-2 border-amber-400 rounded-3xl p-4 mb-3 text-xs space-y-2.5 shadow-sm animate-dopen-card">
         <div class="font-black text-amber-900 text-sm">${DOPEN_ICONS.camera} Wajib Selfie Harian Sebelum Online</div>
-        <p class="text-slate-700 leading-relaxed">Wilayah <strong>${zone?.zone_name || 'Anda'}</strong> mewajibkan verifikasi wajah harian demi keamanan penumpang & mencegah joki akun.</p>
+        <p class="text-slate-700 leading-relaxed">Wilayah <strong>${zone?.zone_name || 'Anda'}</strong> mewajibkan verifikasi wajah harian demi keamanan penumpang &amp; mencegah joki akun.</p>
         <label class="block border-2 border-dashed border-amber-400 bg-white rounded-2xl p-3 text-center cursor-pointer font-bold text-dopen">
           <span id="drvSelfieLbl">Ambil Foto Selfie Sekarang</span>
           <input id="drvSelfieInput" type="file" accept="image/*" capture="user" onchange="document.getElementById('drvSelfieLbl').innerText = this.files[0]?.name || 'Selfie siap dikirim'" class="hidden" />
@@ -493,6 +506,7 @@ async function renderDriverHome() {
           <div class="flex flex-wrap items-center gap-1.5">
             <span class="px-2 py-0.5 rounded-full bg-emerald-400 text-slate-900 text-[9px] font-black uppercase">✓ ${isCar ? 'DOPEN CAR' : 'DOPEN MOTOR'}</span>
             ${isCar && p.is_car_branded ? `<span class="px-2 py-0.5 rounded-full bg-amber-400 text-slate-900 text-[9px] font-black uppercase">★ MITRA BRANDING (${commRate}%)</span>` : `<span class="px-2 py-0.5 rounded-full bg-white/15 text-blue-100 text-[9px] font-bold">Komisi ${commRate}%</span>`}
+            ${currentPocketLabel ? `<span class="px-2 py-0.5 rounded-full bg-sky-400/25 border border-sky-300/60 text-sky-100 text-[9px] font-black">📍 ${escDrvAttr(currentPocketLabel)}</span>` : ''}
           </div>
           <div class="text-sm font-black mt-1">${p.plate_number || 'Armada Dopen'} • ${p.vehicle_brand || (isCar ? 'Mobil' : 'Motor')}</div>
           <div class="text-[10px] text-blue-200 mt-0.5">Total Trip: <strong>${p.total_trips || 0}</strong> • Rating: <strong class="text-amber-300">★ ${Number(p.avg_rating || 5).toFixed(1)}</strong></div>
@@ -636,36 +650,98 @@ async function loadDriverOrders() {
     return;
   }
 
-  let q = window.sb.from('orders').select('*').in('status', ['searching', 'ready_for_pickup']).is('driver_id', null).order('created_at', { ascending: false }).limit(15);
+  let q = window.sb
+    .from('orders')
+    .select('*')
+    .in('status', ['searching', 'ready_for_pickup'])
+    .is('driver_id', null)
+    .order('created_at', { ascending: false })
+    .limit(30);
   if (st.activeZone?.id) q = q.eq('zone_id', st.activeZone.id);
-  const { data: openOrders } = await q;
+  const { data: rawOpenOrders } = await q;
+
+  // Hitung jarak driver ke titik jemput & urutkan dari terdekat
+  const hasDrvGps = Boolean(st.pickupCoords && Number.isFinite(Number(st.pickupCoords.lat)) && Number.isFinite(Number(st.pickupCoords.lng)));
+  const enrichedOrders = (rawOpenOrders || []).map((o) => {
+    let distKm = null;
+    if (hasDrvGps && Number.isFinite(Number(o.pickup_lat)) && Number.isFinite(Number(o.pickup_lng)) && typeof getDistanceKmBetween === 'function') {
+      distKm = getDistanceKmBetween(Number(st.pickupCoords.lat), Number(st.pickupCoords.lng), Number(o.pickup_lat), Number(o.pickup_lng));
+    }
+    return { ...o, _distToPickup: distKm };
+  });
+
+  enrichedOrders.sort((a, b) => {
+    const da = a._distToPickup === null ? 9999 : a._distToPickup;
+    const db = b._distToPickup === null ? 9999 : b._distToPickup;
+    return da - db;
+  });
+
+  const visibleOrders = enrichedOrders.filter((o) => {
+    if (!driverRadarMaxKm || driverRadarMaxKm <= 0) return true;
+    if (o._distToPickup === null) return true;
+    return o._distToPickup <= driverRadarMaxKm;
+  });
+  const hiddenFarCount = enrichedOrders.length - visibleOrders.length;
+
+  const radiusChips = [
+    { km: 5, label: '≤ 5 km' },
+    { km: 7, label: '≤ 7 km' },
+    { km: 15, label: '≤ 15 km' },
+    { km: 0, label: 'Semua' }
+  ];
 
   area.innerHTML = `
-    <div class="flex justify-between items-center mb-1">
-      <span class="font-black text-xs text-slate-800">Radar Orderan Tersedia (${(openOrders || []).length})</span>
-      <button onclick="loadDriverOrders()" class="text-[11px] font-extrabold text-dopen underline">Refresh</button>
-    </div>
-    ${(openOrders || []).map(o => `
-      <div class="p-4 bg-white border-2 border-slate-200 hover:border-amber-400 rounded-2xl text-xs space-y-2 shadow-sm animate-dopen-card">
-        <div class="flex justify-between items-center">
-          <span class="font-black text-dopen">${o.order_code} • ${o.service_type}</span>
-          <div class="flex items-center gap-1.5">
-            <span class="px-2 py-0.5 rounded-md text-[9px] font-black ${o.payment_status === 'paid' ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-900'}">${o.payment_status === 'paid' ? 'NON-TUNAI' : 'TUNAI'}</span>
-            <span class="font-black text-emerald-700 text-sm">${fmtRpDriver(o.final_fare)}</span>
-          </div>
-        </div>
-        <div class="text-slate-600 space-y-0.5">
-          <div><strong>Jemput:</strong> ${o.pickup_address}</div>
-          <div><strong>Tujuan:</strong> ${o.dropoff_address}</div>
-        </div>
-        <button onclick="acceptDriverOrder('${o.id}')" class="w-full bg-dopen hover:bg-blue-700 text-white font-extrabold py-2.5 rounded-xl border border-amber-400 shadow">
-          Ambil Orderan Ini
-        </button>
+    <div class="space-y-2 mb-1">
+      <div class="flex justify-between items-center">
+        <span class="font-black text-xs text-slate-800">Radar Orderan (${visibleOrders.length}${hiddenFarCount > 0 ? ` • +${hiddenFarCount} jauh` : ''})</span>
+        <button onclick="loadDriverOrders()" class="text-[11px] font-extrabold text-dopen underline">Refresh</button>
       </div>
-    `).join('') || `
-      <div class="bg-blue-50/50 border border-blue-200 rounded-3xl p-8 text-center space-y-1.5">
-        <div class="font-extrabold text-dopen text-sm">Mencari Orderan di Sekitar...</div>
-        <p class="text-[11px] text-slate-500">Tetap standby di area ramai. Nada dering otomatis berbunyi saat ada pesanan masuk.</p>
+      <div class="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+        <span class="text-[10px] font-bold text-slate-500 shrink-0">Jarak Jemput:</span>
+        ${radiusChips.map((rc) => `
+          <button type="button" onclick="setDriverRadarRadius(${rc.km})" class="px-2.5 py-1 rounded-xl text-[10px] font-black border transition shrink-0 ${driverRadarMaxKm === rc.km ? 'bg-dopen text-white border-amber-400 shadow-sm' : 'bg-white text-slate-600 border-slate-200'}">
+            ${rc.label}
+          </button>
+        `).join('')}
+      </div>
+    </div>
+
+    ${visibleOrders.map(o => {
+      const distBadge = o._distToPickup !== null
+        ? `<span class="px-2 py-0.5 rounded-md text-[9px] font-black ${o._distToPickup <= 3 ? 'bg-emerald-100 text-emerald-800' : (o._distToPickup <= 7 ? 'bg-blue-100 text-dopen' : 'bg-amber-100 text-amber-900')}">📍 ${o._distToPickup.toFixed(1)} km</span>`
+        : '';
+      return `
+        <div class="p-4 bg-white border-2 border-slate-200 hover:border-amber-400 rounded-2xl text-xs space-y-2 shadow-sm animate-dopen-card">
+          <div class="flex justify-between items-center gap-1.5">
+            <div class="flex flex-wrap items-center gap-1.5">
+              <span class="font-black text-dopen">${o.order_code} • ${o.service_type}</span>
+              ${distBadge}
+            </div>
+            <div class="flex items-center gap-1.5 shrink-0">
+              <span class="px-2 py-0.5 rounded-md text-[9px] font-black ${o.payment_status === 'paid' ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-900'}">${o.payment_status === 'paid' ? 'NON-TUNAI' : 'TUNAI'}</span>
+              <span class="font-black text-emerald-700 text-sm">${fmtRpDriver(o.final_fare)}</span>
+            </div>
+          </div>
+          <div class="text-slate-600 space-y-0.5">
+            <div><strong>Jemput:</strong> ${o.pickup_address}</div>
+            <div><strong>Tujuan:</strong> ${o.dropoff_address}</div>
+          </div>
+          <button onclick="acceptDriverOrder('${o.id}')" class="w-full bg-dopen hover:bg-blue-700 text-white font-extrabold py-2.5 rounded-xl border border-amber-400 shadow">
+            Ambil Orderan Ini
+          </button>
+        </div>
+      `;
+    }).join('') || `
+      <div class="bg-blue-50/50 border border-blue-200 rounded-3xl p-6 text-center space-y-2">
+        <div class="font-extrabold text-dopen text-sm">
+          ${hiddenFarCount > 0 ? `Belum ada order dalam radius ${driverRadarMaxKm} km` : 'Mencari Orderan di Sekitar...'}
+        </div>
+        <p class="text-[11px] text-slate-500">
+          ${hiddenFarCount > 0
+            ? `Ada <strong>${hiddenFarCount} orderan</strong> di kantong zona lain yang lebih jauh dari lokasi Anda.`
+            : 'Tetap standby di area ramai. Nada dering otomatis berbunyi saat ada pesanan masuk.'}
+        </p>
+        ${hiddenFarCount > 0 ? `<button type="button" onclick="setDriverRadarRadius(0)" class="px-4 py-2 rounded-xl bg-dopen text-white font-extrabold text-[11px] border border-amber-400">Lihat Semua Order (${hiddenFarCount})</button>` : ''}
       </div>
     `}
   `;
@@ -828,7 +904,7 @@ function reportDriverIncident(orderId, orderCode) {
 
   box.innerHTML = `
     <div class="text-left space-y-2.5 text-xs">
-      <div class="font-black text-sm text-dopen">Lapor Insiden & Klaim Bantuan (${orderCode})</div>
+      <div class="font-black text-sm text-dopen">Lapor Insiden &amp; Klaim Bantuan (${orderCode})</div>
       <div>
         <label class="text-[10px] font-bold text-slate-500">Jenis Kejadian</label>
         <select id="drvIncType" class="dopen-input mt-0.5">

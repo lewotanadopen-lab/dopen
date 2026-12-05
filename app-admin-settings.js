@@ -1,4 +1,4 @@
-// app-admin-settings.js - Pengaturan 4 Sub-Tab (Tarif Pusat + Buku Kas Beauty Global | Kontrol Wilayah + Kelola & Buku Kas Beauty | Wilayah Baru & RBAC | Sapaan) + Akses Penuh Admin Kota
+// app-admin-settings.js - Pengaturan 4 Sub-Tab + Badge Angka Booking Menunggu & Verifikasi Mitra Beauty di Super Admin & Admin Kota
 let adminSettingsSubTab = 'pricing';
 let selectedPricingZoneId = null;
 let selectedOpsZoneId = null;
@@ -266,7 +266,7 @@ async function renderAdminSettingsTab() {
           <div class="text-[11px] text-blue-200 mt-0.5">Kelola mode order, jam rawan, verifikasi &amp; buku kas Beauty &amp; Grooming, serta database patokan warga.</div>
         </div>
 
-        <!-- KARTU BEAUTY & GROOMING KHUSUS ADMIN KOTA -->
+        <!-- KARTU BEAUTY & GROOMING KHUSUS ADMIN KOTA + BADGE ANGKA MENUNGGU -->
         <div class="bg-white border-2 border-amber-400 rounded-3xl p-4 mb-4 text-xs shadow-sm space-y-3 animate-dopen-card">
           <div class="flex flex-wrap justify-between items-center gap-2">
             <div>
@@ -278,11 +278,13 @@ async function renderAdminSettingsTab() {
               <div class="text-[10px] text-slate-500">Min. Saldo Aktivasi: <strong>${moneyFmt(myZone.beauty_min_active_balance ?? 20000)}</strong> • Potong/order: Barber ${moneyFmt(myZone.beauty_fee_barber ?? 2000)} / Salon ${moneyFmt(myZone.beauty_fee_salon ?? 3000)} / MUA ${moneyFmt(myZone.beauty_fee_makeup ?? 10000)}</div>
             </div>
             <div class="flex flex-wrap gap-2">
-              <button type="button" onclick="openAdminBeautyProvidersModal('${myZone.id}', '${escJsStr(cityName)}')" class="px-3.5 py-2 rounded-xl bg-dopen hover:bg-blue-700 text-white font-black text-[11px] border border-amber-400 shadow">
-                💈 Kelola &amp; Verifikasi Mitra
+              <button type="button" onclick="openAdminBeautyProvidersModal('${myZone.id}', '${escJsStr(cityName)}')" class="relative inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-dopen hover:bg-blue-700 text-white font-black text-[11px] border border-amber-400 shadow">
+                <span>💈 Kelola &amp; Verifikasi Mitra</span>
+                <span data-bg-badge="zone_providers" data-bg-zone="${myZone.id}" class="hidden px-1.5 py-0.5 rounded-full bg-red-500 text-white font-black text-[9px] animate-pulse">0</span>
               </button>
-              <button type="button" onclick="openAdminBeautyCashbookModal('${myZone.id}', '${escJsStr(cityName)}', 'month')" class="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-[11px] shadow">
-                📒 Buku Kas Beauty (${cityName})
+              <button type="button" onclick="openAdminBeautyCashbookModal('${myZone.id}', '${escJsStr(cityName)}', 'pending')" class="relative inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-[11px] shadow">
+                <span>📒 Buku Kas &amp; Booking</span>
+                <span data-bg-badge="zone_bookings" data-bg-zone="${myZone.id}" class="hidden px-1.5 py-0.5 rounded-full bg-red-500 text-white font-black text-[9px] animate-pulse">0</span>
               </button>
             </div>
           </div>
@@ -356,6 +358,8 @@ async function renderAdminSettingsTab() {
           </div>
         </div>
       `;
+
+      if (typeof refreshAdminBeautyBadges === 'function') refreshAdminBeautyBadges();
       return;
     }
 
@@ -504,11 +508,13 @@ async function renderAdminSettingsTab() {
                 </div>
               </div>
               <div class="grid grid-cols-2 gap-1.5 mt-2.5">
-                <button type="button" onclick="openAdminBeautyProvidersModal('${z.id}', '${escJsStr(z.zone_name)}')" class="py-1.5 rounded-xl bg-blue-50 hover:bg-blue-100 text-dopen border border-blue-200 font-black text-[10px]">
-                  💈 Mitra Beauty
+                <button type="button" onclick="openAdminBeautyProvidersModal('${z.id}', '${escJsStr(z.zone_name)}')" class="inline-flex items-center justify-center gap-1 py-1.5 rounded-xl bg-blue-50 hover:bg-blue-100 text-dopen border border-blue-200 font-black text-[10px]">
+                  <span>💈 Mitra Beauty</span>
+                  <span data-bg-badge="zone_providers" data-bg-zone="${z.id}" class="hidden px-1.5 py-0.2 rounded-full bg-red-500 text-white font-black text-[9px] animate-pulse">0</span>
                 </button>
-                <button type="button" onclick="openAdminBeautyCashbookModal('${z.id}', '${escJsStr(z.zone_name)}', 'month')" class="py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-300 font-black text-[10px]">
-                  📒 Buku Kas
+                <button type="button" onclick="openAdminBeautyCashbookModal('${z.id}', '${escJsStr(z.zone_name)}', 'pending')" class="inline-flex items-center justify-center gap-1 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-300 font-black text-[10px]">
+                  <span>📒 Buku Kas</span>
+                  <span data-bg-badge="zone_bookings" data-bg-zone="${z.id}" class="hidden px-1.5 py-0.2 rounded-full bg-red-500 text-white font-black text-[9px] animate-pulse">0</span>
                 </button>
               </div>
             </div>
@@ -554,7 +560,10 @@ async function renderAdminSettingsTab() {
         </div>
         <div class="flex flex-wrap gap-1.5 bg-white/15 p-1 rounded-2xl border border-white/25">
           <button onclick="adminSettingsSubTab='pricing'; renderAdminSettingsTab();" class="px-3 py-2 rounded-xl text-xs font-black transition ${adminSettingsSubTab === 'pricing' ? 'bg-amber-400 text-slate-900 shadow' : 'text-white hover:bg-white/10'}">Tarif &amp; Kebijakan</button>
-          <button onclick="adminSettingsSubTab='zones'; renderAdminSettingsTab();" class="px-3 py-2 rounded-xl text-xs font-black transition ${adminSettingsSubTab === 'zones' ? 'bg-amber-400 text-slate-900 shadow' : 'text-white hover:bg-white/10'}">Kontrol Wilayah &amp; Peta (${allZones.length})</button>
+          <button onclick="adminSettingsSubTab='zones'; renderAdminSettingsTab();" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-black transition ${adminSettingsSubTab === 'zones' ? 'bg-amber-400 text-slate-900 shadow' : 'text-white hover:bg-white/10'}">
+            <span>Kontrol Wilayah &amp; Peta (${allZones.length})</span>
+            <span data-bg-badge="global_total" class="hidden px-1.5 py-0.5 rounded-full bg-red-500 text-white font-black text-[9px] animate-pulse">0</span>
+          </button>
           <button onclick="adminSettingsSubTab='ops'; renderAdminSettingsTab();" class="px-3 py-2 rounded-xl text-xs font-black transition ${adminSettingsSubTab === 'ops' ? 'bg-amber-400 text-slate-900 shadow' : 'text-white hover:bg-white/10'}">Wilayah Baru &amp; RBAC</button>
           <button onclick="adminSettingsSubTab='greetings'; renderAdminSettingsTab();" class="px-3 py-2 rounded-xl text-xs font-black transition ${adminSettingsSubTab === 'greetings' ? 'bg-amber-400 text-slate-900 shadow' : 'text-white hover:bg-white/10'}">Sapaan &amp; Ekspansi</button>
         </div>
@@ -736,8 +745,9 @@ async function renderAdminSettingsTab() {
             <div class="p-4 bg-blue-50/70 border-2 border-blue-200 rounded-2xl space-y-2.5">
               <div class="flex flex-wrap justify-between items-center gap-2">
                 <div class="font-black text-sm text-dopen">8. Beauty &amp; Grooming — Saldo Aktivasi &amp; Potongan Otomatis (${pz.zone_name})</div>
-                <button type="button" onclick="openAdminBeautyCashbookModal('ALL', 'Semua Wilayah', 'month')" class="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-[10px] shadow">
-                  📒 Buku Kas Beauty (Semua Kota)
+                <button type="button" onclick="openAdminBeautyCashbookModal('ALL', 'Semua Wilayah', 'pending')" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-[10px] shadow">
+                  <span>📒 Buku Kas &amp; Booking (Semua Kota)</span>
+                  <span data-bg-badge="global_bookings" class="hidden px-1.5 py-0.5 rounded-full bg-red-500 text-white font-black text-[9px] animate-pulse">0</span>
                 </button>
               </div>
               <div class="grid grid-cols-2 md:grid-cols-4 gap-2">
@@ -917,6 +927,9 @@ async function renderAdminSettingsTab() {
 
     if (adminSettingsSubTab === 'greetings' && typeof renderAdminRegionalGreetingsPanel === 'function') {
       await renderAdminRegionalGreetingsPanel();
+    }
+    if (typeof refreshAdminBeautyBadges === 'function') {
+      refreshAdminBeautyBadges();
     }
   } finally {
     if (typeof setDopenLoading === 'function') setDopenLoading(false);

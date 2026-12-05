@@ -757,9 +757,9 @@ function renderTransportAndCourierArea() {
       <!-- INPUT JEMPUT + TOMBOL SUARA MIC + SIMPAN -->
       <div class="flex gap-1.5 items-center">
         <span class="w-6 h-6 rounded-full bg-dopen text-white border border-amber-400 text-[11px] font-black flex items-center justify-center shrink-0">J</span>
-        <div class="relative flex-1">
-          <input id="pickupText" onfocus="mapClickMode='pickup'" oninput="handleCustomerLocationInput(this.value, 'pickup')" type="text" placeholder="Ketik, sebut suara, atau ketuk peta..." class="w-full pl-3 pr-9 py-2 bg-white/95 border border-slate-300 focus:border-amber-500 rounded-xl text-xs font-semibold focus:outline-none" />
-          <button id="btnVoicePickup" type="button" onclick="startVoiceLocationSearch('pickup')" title="Sebutkan lokasi jemput pakai suara" class="absolute right-1 top-1/2 -translate-y-1/2 w-7 h-7 rounded-lg bg-blue-50 hover:bg-blue-100 text-dopen flex items-center justify-center transition active:scale-90">
+        <div class="relative flex-1">        
+        <input id="pickupText" onfocus="mapClickMode='pickup'" oninput="handleCustomerLocationInput(this.value, 'pickup')" type="text" placeholder="Lokasi jemput..." class="w-full pl-3 pr-9 py-2.5 bg-white/95 border border-slate-300 focus:border-amber-500 rounded-xl text-sm font-semibold focus:outline-none" />
+        <button id="btnVoicePickup" type="button" onclick="startVoiceLocationSearch('pickup')" title="Sebutkan lokasi jemput pakai suara" class="absolute right-1 top-1/2 -translate-y-1/2 w-7 h-7 rounded-lg bg-blue-50 hover:bg-blue-100 text-dopen flex items-center justify-center transition active:scale-90">
             ${micSvg}
           </button>
         </div>
@@ -779,7 +779,7 @@ function renderTransportAndCourierArea() {
       <div class="flex gap-1.5 items-center">
         <span class="w-6 h-6 rounded-full bg-white text-dopen border-2 border-amber-500 text-[11px] font-black flex items-center justify-center shrink-0">T</span>
         <div class="relative flex-1">
-          <input id="dropoffText" onfocus="mapClickMode='dropoff'" oninput="handleCustomerLocationInput(this.value, 'dropoff')" type="text" placeholder="Mau ke mana? Ketik atau tekan 🎤..." class="w-full pl-3 pr-9 py-2 bg-white/95 border border-slate-300 focus:border-amber-500 rounded-xl text-xs font-semibold focus:outline-none" />
+          <input id="dropoffText" onfocus="mapClickMode='dropoff'" oninput="handleCustomerLocationInput(this.value, 'dropoff')" type="text" placeholder="Mau ke mana?" class="w-full pl-3 pr-9 py-2.5 bg-white/95 border border-slate-300 focus:border-amber-500 rounded-xl text-sm font-semibold focus:outline-none" />
           <button id="btnVoiceDropoff" type="button" onclick="startVoiceLocationSearch('dropoff')" title="Sebutkan tujuan pakai suara" class="absolute right-1 top-1/2 -translate-y-1/2 w-7 h-7 rounded-lg bg-blue-50 hover:bg-blue-100 text-dopen flex items-center justify-center transition active:scale-90">
             ${micSvg}
           </button>

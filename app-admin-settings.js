@@ -1,6 +1,7 @@
-// app-admin-settings.js - Modul Pengaturan (Saklar Aktivasi Wilayah & Draft, Anti-Duplikat, Multi-Kantong Poligon, Tarif, Kit, Branding, Pitstop, Panduan '?' & RBAC)
-let adminSettingsSubTab = 'pricing'; // 'pricing' | 'ops' | 'greetings'
+// app-admin-settings.js - Pengaturan 4 Sub-Tab Ramping (Tarif Pusat | Kontrol Wilayah & Peta Dropdown + Patokan Lokal | Wilayah Baru & RBAC | Sapaan & Ekspansi)
+let adminSettingsSubTab = 'pricing'; // 'pricing' | 'zones' | 'ops' | 'greetings'
 let selectedPricingZoneId = null;
+let selectedOpsZoneId = null;
 
 const ALL_SERVICE_FLAGS = [
   { key: 'ojek_motor', label: 'Motor' },
@@ -14,6 +15,22 @@ const ALL_SERVICE_FLAGS = [
   { key: 'laundry', label: 'Laundry' },
   { key: 'gunting_rambut', label: 'Gunting Rambut' }
 ];
+
+const LANDMARK_CATEGORIES = [
+  { key: 'pelabuhan', icon: '⚓', label: 'Pelabuhan / Dermaga' },
+  { key: 'pasar', icon: '🛒', label: 'Pasar / Pertokoan' },
+  { key: 'kesehatan', icon: '🏥', label: 'Puskesmas / RS' },
+  { key: 'sekolah', icon: '🏫', label: 'Sekolah / Kampus' },
+  { key: 'ibadah', icon: '⛪', label: 'Tempat Ibadah' },
+  { key: 'kantor', icon: '🏢', label: 'Kantor / Bank / Posko' },
+  { key: 'perempatan', icon: '🚦', label: 'Simpang / Terminal' },
+  { key: 'umum', icon: '📍', label: 'Patokan Umum / Desa' }
+];
+
+function getLandmarkIcon(catKey) {
+  const found = LANDMARK_CATEGORIES.find(c => c.key === catKey);
+  return found ? found.icon : '📍';
+}
 
 function escAttr(val) {
   return String(val ?? '')
@@ -89,6 +106,107 @@ function openPitstopPointPicker(zoneId, zoneName, fallbackLat, fallbackLng) {
   });
 }
 
+function openLandmarkPointPicker(zoneName, fallbackLat, fallbackLng) {
+  const lat = Number(document.getElementById('lmLat')?.value) || Number(fallbackLat) || -8.3872;
+  const lng = Number(document.getElementById('lmLng')?.value) || Number(fallbackLng) || 123.1686;
+  if (typeof openDopenPolygonModal !== 'function') {
+    return showDopenToast('Modul peta (app-geofence.js) belum termuat.', 'error');
+  }
+  openDopenPolygonModal({
+    mode: 'point',
+    title: `Pilih Titik Patokan Lokal • ${zoneName}`,
+    defaultSearch: zoneName,
+    latInputId: 'lmLat',
+    lngInputId: 'lmLng',
+    centerLat: lat,
+    centerLng: lng
+  });
+}
+
+async function addZoneLandmark(zoneId, zoneName) {
+  const name = document.getElementById('lmName')?.value.trim();
+  const category = document.getElementById('lmCategory')?.value || 'umum';
+  const lat = Number(document.getElementById('lmLat')?.value);
+  const lng = Number(document.getElementById('lmLng')?.value);
+
+  if (!name || !lat || !lng) {
+    return showDopenToast('Isi nama patokan lalu klik "Pilih Titik di Peta"!', 'error');
+  }
+
+  const { error } = await window.sb.from('zone_landmarks').insert([{
+    zone_id: zoneId,
+    name,
+    category,
+    lat,
+    lng
+  }]);
+
+  if (error) return showDopenAlert('Gagal Simpan Patokan Lokal', error.message);
+  await logAdminActivity('ADD_LANDMARK', `${zoneName} • ${name}`, `Kategori ${category} (${lat}, ${lng})`, zoneId);
+  showDopenToast(`Patokan "${name}" ditambahkan ke tombol cepat pelanggan!`);
+  renderAdminSettingsTab();
+}
+
+async function deleteZoneLandmark(id, lmName, zoneId) {
+  const { error } = await window.sb.from('zone_landmarks').delete().eq('id', id);
+  if (error) return showDopenAlert('Gagal Hapus Patokan', error.message);
+  await logAdminActivity('DELETE_LANDMARK', lmName, 'Patokan lokal dihapus', zoneId);
+  showDopenToast(`Patokan "${lmName}" dihapus.`);
+  renderAdminSettingsTab();
+}
+
+function renderZoneLandmarksCardHtml(zoneObj, landmarksList) {
+  const zLandmarks = (landmarksList || []).filter(l => l.zone_id === zoneObj.id);
+  return `
+    <div class="bg-white border-2 border-amber-400 rounded-3xl p-4 text-xs shadow-sm space-y-3 animate-dopen-card">
+      <div class="flex flex-wrap justify-between items-center gap-2 pb-2.5 border-b border-slate-200">
+        <div>
+          <span class="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 font-black text-[9px] uppercase">RAMAH PENGGUNA &amp; PENCARIAN SUARA 🎤</span>
+          <div class="font-black text-sm text-dopen mt-1">Database Patokan Lokal (POI) • ${zoneObj.zone_name} (${zLandmarks.length})</div>
+          <div class="text-[10px] text-slate-500">Titik yang didaftarkan di sini langsung muncul sebagai tombol ikon besar di HP pelanggan &amp; prioritas utama pencarian suara.</div>
+        </div>
+        <button type="button" onclick="openLandmarkPointPicker('${escJsStr(zoneObj.zone_name)}', ${Number(zoneObj.center_lat) || -8.3872}, ${Number(zoneObj.center_lng) || 123.1686})" class="px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-dopen text-amber-300 font-black text-[11px] border border-amber-400 shrink-0">
+          📍 Pilih Titik di Peta
+        </button>
+      </div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <div class="space-y-2">
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            <input id="lmName" type="text" placeholder="Nama Patokan (cth: Dermaga Waiwerang, Pasar Inpres)" class="dopen-input" />
+            <select id="lmCategory" class="dopen-input">
+              ${LANDMARK_CATEGORIES.map(c => `<option value="${c.key}">${c.icon} ${c.label}</option>`).join('')}
+            </select>
+          </div>
+          <div class="grid grid-cols-2 gap-2">
+            <input id="lmLat" type="number" step="any" placeholder="Latitude (klik Pilih di Peta)" class="dopen-input" />
+            <input id="lmLng" type="number" step="any" placeholder="Longitude (klik Pilih di Peta)" class="dopen-input" />
+          </div>
+          <button type="button" onclick="addZoneLandmark('${zoneObj.id}', '${escJsStr(zoneObj.zone_name)}')" class="w-full bg-dopen hover:bg-blue-700 text-white font-extrabold py-2.5 rounded-xl border border-amber-400 shadow">
+            + Tambah Patokan Lokal ${zoneObj.zone_name}
+          </button>
+        </div>
+
+        <div class="bg-slate-50 border border-slate-200 rounded-2xl p-3 space-y-1.5 max-h-48 overflow-y-auto">
+          <div class="font-extrabold text-slate-700 text-[11px]">Patokan Aktif di ${zoneObj.zone_name}</div>
+          ${zLandmarks.map(lm => `
+            <div class="p-2 bg-white border border-slate-200 rounded-xl flex justify-between items-center gap-2">
+              <div class="flex items-center gap-2 min-w-0">
+                <span class="w-7 h-7 rounded-lg bg-blue-50 border border-blue-200 flex items-center justify-center text-sm shrink-0">${getLandmarkIcon(lm.category)}</span>
+                <div class="min-w-0">
+                  <div class="font-extrabold text-slate-800 truncate">${escAttr(lm.name)}</div>
+                  <div class="text-[9px] text-slate-400">${Number(lm.lat).toFixed(5)}, ${Number(lm.lng).toFixed(5)}</div>
+                </div>
+              </div>
+              <button type="button" onclick="deleteZoneLandmark('${lm.id}', '${escJsStr(lm.name)}', '${zoneObj.id}')" class="px-2.5 py-1 rounded-lg bg-slate-200 hover:bg-red-100 hover:text-red-700 text-slate-700 font-bold text-[10px] shrink-0">Hapus</button>
+            </div>
+          `).join('') || '<p class="text-[11px] text-slate-400 text-center py-5">Belum ada patokan lokal. Tambahkan Pelabuhan, Pasar, Puskesmas, atau Sekolah terdekat agar warga mudah memesan!</p>'}
+        </div>
+      </div>
+    </div>
+  `;
+}
+
 async function toggleZoneActiveStatus(zoneId, zoneName, currentlyActive) {
   if (!isSuperAdmin()) return showDopenToast('Hanya Super Admin yang dapat mengubah status wilayah.', 'error');
   const nextActive = !currentlyActive;
@@ -131,9 +249,12 @@ async function renderAdminSettingsTab() {
   try {
     if (!isSuper) {
       const myZoneId = st.profile?.assigned_zone_id;
-      const { data: myZone } = myZoneId
-        ? await window.sb.from('service_zones').select('*').eq('id', myZoneId).single()
-        : { data: null };
+      const [{ data: myZone }, { data: myLandmarks }] = myZoneId
+        ? await Promise.all([
+            window.sb.from('service_zones').select('*').eq('id', myZoneId).single(),
+            window.sb.from('zone_landmarks').select('*').eq('zone_id', myZoneId).order('name', { ascending: true })
+          ])
+        : [{ data: null }, { data: [] }];
 
       if (!myZone) {
         panel.innerHTML = `
@@ -150,8 +271,8 @@ async function renderAdminSettingsTab() {
         ${renderEmbeddedUserStrip()}
         <div class="bg-gradient-to-r from-[#051E4A] to-[#1264D8] text-white rounded-3xl p-4 mb-4 border-2 border-amber-400 shadow-md animate-dopen-card">
           <div class="text-[10px] font-black uppercase tracking-widest text-amber-300">Pusat Kendali Wilayah</div>
-          <h3 class="text-lg font-black">Pengaturan Operasional • ${cityName}</h3>
-          <div class="text-[11px] text-blue-200 mt-0.5">Atur mode distribusi order, pembatasan jam rawan, dan pengumuman lokal kota. (Tarif, Kit, Branding &amp; Pencairan dikendalikan Pusat)</div>
+          <h3 class="text-lg font-black">Pengaturan Operasional &amp; Patokan Lokal • ${cityName}</h3>
+          <div class="text-[11px] text-blue-200 mt-0.5">Atur mode distribusi order, jam rawan, info lokal, dan database patokan lokasi warga. (Tarif, Kit, Branding &amp; Pencairan dikendalikan Pusat)</div>
         </div>
 
         <div class="bg-white border-2 border-slate-200 rounded-3xl p-5 mb-4 space-y-4 text-xs shadow-sm animate-dopen-card">
@@ -197,6 +318,8 @@ async function renderAdminSettingsTab() {
           </button>
         </div>
 
+        <div class="mb-4">${renderZoneLandmarksCardHtml(myZone, myLandmarks || [])}</div>
+
         <div class="bg-blue-50/70 border-2 border-amber-400 rounded-3xl p-4 text-xs space-y-2.5 shadow-sm animate-dopen-card">
           <div class="flex justify-between items-center">
             <div class="font-black text-sm text-dopen">SOP Standar Atribut, Branding &amp; Pencairan (${cityName})</div>
@@ -223,13 +346,14 @@ async function renderAdminSettingsTab() {
       return;
     }
 
-    // ---------------- PENGATURAN SUPER ADMIN (3 SUB-TAB) ----------------
-    const [{ data: zones }, { data: bgSetting }, { data: usersList }, { data: terrainList }, { data: regPresets }] = await Promise.all([
+    // ---------------- PENGATURAN SUPER ADMIN (4 SUB-TAB RAMPING) ----------------
+    const [{ data: zones }, { data: bgSetting }, { data: usersList }, { data: terrainList }, { data: regPresets }, { data: allLandmarks }] = await Promise.all([
       window.sb.from('service_zones').select('*').order('created_at', { ascending: true }),
       window.sb.from('app_settings').select('setting_value').eq('setting_key', 'login_bg_url').single(),
       window.sb.from('profiles').select('id, full_name, role, assigned_zone_id').order('full_name', { ascending: true }),
       window.sb.from('zone_terrain_surcharges').select('*').order('created_at', { ascending: false }),
-      window.sb.from('regional_greetings').select('region_name, center_lat, center_lng, radius_km').order('region_name', { ascending: true })
+      window.sb.from('regional_greetings').select('region_name, center_lat, center_lng, radius_km').order('region_name', { ascending: true }),
+      window.sb.from('zone_landmarks').select('*').order('name', { ascending: true })
     ]);
 
     const allZones = zones || [];
@@ -239,28 +363,186 @@ async function renderAdminSettingsTab() {
     const candidates = (usersList || []).filter(u => u.id !== st.user.id && u.role !== 'super_admin');
     const terrains = terrainList || [];
     const nttPresets = regPresets || [];
+    const landmarks = allLandmarks || [];
     window.DOPEN_DRAFT_POLYGON = null;
 
     if (!selectedPricingZoneId && allZones.length > 0) selectedPricingZoneId = allZones[0].id;
     const pz = allZones.find(z => z.id === selectedPricingZoneId) || allZones[0] || null;
+
+    if (!selectedOpsZoneId && allZones.length > 0) selectedOpsZoneId = allZones[0].id;
+    const oz = allZones.find(z => z.id === selectedOpsZoneId) || allZones[0] || null;
+
+    const renderSelectedZoneControl = (z) => {
+      if (!z) return '<p class="text-xs text-slate-400 text-center py-8">Belum ada wilayah terdaftar. Buka wilayah baru di tab Wilayah Baru &amp; RBAC.</p>';
+      const svcFlags = parseZoneServices(z.enabled_services);
+      const hasPoly = typeof hasZonePolygon === 'function'
+        ? hasZonePolygon(z.polygon_coords)
+        : (Array.isArray(z.polygon_coords) && z.polygon_coords.length >= 3);
+      const polySummary = hasPoly
+        ? (typeof getZonePolygonSummary === 'function' ? getZonePolygonSummary(z.polygon_coords) : '✓ POLIGON AKTIF')
+        : `MODE RADIUS (${z.radius_km ?? 35} KM)`;
+      const isLive = Boolean(z.is_active);
+
+      return `
+        <div class="p-4 rounded-3xl text-xs space-y-3.5 shadow-sm border-2 transition mb-4 animate-dopen-card ${isLive ? 'bg-white border-amber-400' : 'bg-slate-50/90 border-dashed border-slate-400'}">
+          <!-- BAR PILIH WILAYAH (DROPDOWN ANTI-NUMPUK) + SAKLAR AKTIVASI + EDIT PETA -->
+          <div class="flex flex-wrap justify-between items-center gap-2.5 pb-3 border-b border-slate-200">
+            <div class="flex flex-wrap items-center gap-2">
+              <select onchange="selectedOpsZoneId=this.value; renderAdminSettingsTab();" class="px-3.5 py-2 rounded-xl bg-blue-50 text-dopen font-black text-xs border-2 border-amber-400">
+                ${allZones.map(item => `<option value="${item.id}" ${item.id === z.id ? 'selected' : ''}>${item.is_active ? '🟢' : '⚪'} ${item.zone_name}${item.is_active ? '' : ' (DRAFT)'}</option>`).join('')}
+              </select>
+
+              <button
+                type="button"
+                onclick="toggleZoneActiveStatus('${z.id}', '${escJsStr(z.zone_name)}', ${isLive})"
+                title="Klik untuk mengubah status aktif / draft wilayah ini"
+                class="inline-flex items-center gap-2 pl-2.5 pr-1.5 py-1.5 rounded-full font-black text-[10px] border transition active:scale-95 ${isLive ? 'bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border-emerald-400' : 'bg-slate-200 hover:bg-slate-300 text-slate-700 border-slate-400'}"
+              >
+                <span>${isLive ? 'AKTIF' : 'NONAKTIF (DRAFT)'}</span>
+                <span class="w-8 h-4 rounded-full p-0.5 flex items-center transition ${isLive ? 'bg-emerald-500 justify-end' : 'bg-slate-400 justify-start'}">
+                  <span class="w-3 h-3 rounded-full bg-white shadow"></span>
+                </span>
+              </button>
+
+              <span class="px-2 py-1 rounded-lg font-black text-[10px] uppercase ${hasPoly ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-900'}">
+                ${polySummary}
+              </span>
+              ${z.landmass_group ? `<span class="px-2 py-1 rounded-lg bg-slate-100 text-slate-700 font-bold text-[10px]">🏝️ ${escAttr(z.landmass_group)}</span>` : ''}
+            </div>
+
+            <div class="flex items-center gap-2">
+              ${typeof dopenHelpBtn === 'function' ? dopenHelpBtn('zone_ops') : ''}
+              <button type="button" onclick="openExistingZonePolygonEditor('${z.id}')" class="px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-dopen text-amber-300 font-black text-[11px] border border-amber-400 shadow-sm transition">
+                🗺️ ${hasPoly ? 'Edit Peta Poligon' : 'Gambar Poligon'} Full-Screen
+              </button>
+            </div>
+          </div>
+
+          ${!isLive ? `
+            <div class="p-2.5 bg-amber-50 border border-amber-300 rounded-xl text-[11px] text-amber-900 font-semibold">
+              Wilayah <strong>${z.zone_name}</strong> sedang dalam <strong>Mode Draft (Nonaktif)</strong>. Anda bebas menyempurnakan peta poligon, patokan lokal, &amp; tarif dulu; warga di sini tetap melihat kartu Sapaan Bahasa Daerah sampai saklar digeser ke <strong>AKTIF</strong>.
+            </div>
+          ` : ''}
+
+          <!-- 6 SUB-KARTU SIMETRIS 3x2 -->
+          <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+            <div class="p-3 bg-blue-50/70 rounded-2xl border border-blue-200 space-y-2">
+              <div class="font-extrabold text-dopen">1. Batas Wilayah, Grup &amp; Kapasitas</div>
+              <div>
+                <label class="text-[10px] text-slate-500 font-bold">Grup Daratan / Pulau</label>
+                <input id="landmass-${z.id}" type="text" value="${escAttr(z.landmass_group || '')}" placeholder="cth: Daratan Timor / Pulau Adonara" class="dopen-input mt-0.5" />
+              </div>
+              <div class="grid grid-cols-3 gap-1.5">
+                <div><label class="text-[9px] text-slate-500 font-bold">Radius (KM)</label><input id="radKm-${z.id}" type="number" value="${z.radius_km ?? 35}" class="dopen-input mt-0.5" /></div>
+                <div><label class="text-[9px] text-slate-500 font-bold">Max Driver</label><input id="maxDrv-${z.id}" type="number" value="${z.max_online_drivers ?? 50}" class="dopen-input mt-0.5" /></div>
+                <div><label class="text-[9px] text-slate-500 font-bold">No. Darurat</label><input id="emgPhone-${z.id}" type="text" value="${z.emergency_phone || '110'}" class="dopen-input mt-0.5" /></div>
+              </div>
+            </div>
+
+            <div class="p-3 bg-slate-50 rounded-2xl border border-slate-200 space-y-2">
+              <div class="font-extrabold text-slate-800">2. Rekening 1 Pintu, Plafon &amp; Selfie</div>
+              <input id="hqAcc-${z.id}" type="text" value="${escAttr(z.hq_bank_account || 'Rekening Resmi Dopen (1 Pintu Pusat)')}" placeholder="Info rekening 1 pintu" class="dopen-input" />
+              <div>
+                <span class="text-[10px] text-slate-500 font-bold">Plafon Top-Up Harian Admin Kota (Rp)</span>
+                <input id="dailyCap-${z.id}" type="number" value="${z.daily_admin_approval_cap ?? 500000}" class="dopen-input mt-0.5" />
+              </div>
+              <label class="flex items-center gap-2 font-bold text-slate-700 cursor-pointer pt-0.5">
+                <input id="selfieChk-${z.id}" type="checkbox" ${z.selfie_check_enabled ? 'checked' : ''} class="accent-blue-600" />
+                <span>Wajib Selfie Harian Driver</span>
+              </label>
+            </div>
+
+            <div class="p-3 bg-slate-50 rounded-2xl border border-blue-200 space-y-2">
+              <div class="font-extrabold text-dopen">3. Distribusi Order &amp; Auto-Dispatch</div>
+              <select id="dispMode-${z.id}" class="dopen-input">
+                <option value="open_radar" ${z.dispatch_mode !== 'auto_fair' ? 'selected' : ''}>Mode Normal (Rebutan Radar)</option>
+                <option value="auto_fair" ${z.dispatch_mode === 'auto_fair' ? 'selected' : ''}>Auto-Dispatch Adil (Antrean)</option>
+              </select>
+              <div class="grid grid-cols-2 gap-1.5">
+                <div><span class="text-[9px] text-slate-500 font-bold">Jam Mulai Adil</span><input id="fairStart-${z.id}" type="number" min="0" max="23" value="${z.fair_dispatch_start_hour ?? 11}" class="dopen-input mt-0.5" /></div>
+                <div><span class="text-[9px] text-slate-500 font-bold">Jam Selesai Adil</span><input id="fairEnd-${z.id}" type="number" min="0" max="23" value="${z.fair_dispatch_end_hour ?? 14}" class="dopen-input mt-0.5" /></div>
+              </div>
+              <label class="flex items-center gap-2 font-bold text-slate-700 cursor-pointer">
+                <input id="fairForce-${z.id}" type="checkbox" ${z.fair_dispatch_active ? 'checked' : ''} class="accent-blue-600" />
+                <span>Paksa Aktifkan Sekarang</span>
+              </label>
+            </div>
+
+            <div class="p-3 bg-amber-50/80 rounded-2xl border border-amber-300 space-y-2">
+              <div class="font-extrabold text-amber-900">4. Jam Rawan &amp; Darurat Keamanan</div>
+              <label class="flex items-center gap-2 font-bold text-slate-800 cursor-pointer">
+                <input id="curfewEn-${z.id}" type="checkbox" ${z.curfew_enabled ? 'checked' : ''} class="accent-amber-600" />
+                <span>Aktifkan Mode Jam Rawan</span>
+              </label>
+              <div class="grid grid-cols-2 gap-1.5">
+                <div><span class="text-[9px] text-slate-500 font-bold">Mulai Jam</span><input id="curfewS-${z.id}" type="number" min="0" max="23" value="${z.curfew_start_hour ?? 22}" class="dopen-input mt-0.5" /></div>
+                <div><span class="text-[9px] text-slate-500 font-bold">Selesai Jam</span><input id="curfewE-${z.id}" type="number" min="0" max="23" value="${z.curfew_end_hour ?? 5}" class="dopen-input mt-0.5" /></div>
+              </div>
+              <input id="curfewMsg-${z.id}" type="text" value="${escAttr(z.curfew_notice)}" placeholder="Pesan santun ke pelanggan &amp; driver..." class="dopen-input" />
+            </div>
+
+            <div class="p-3 bg-slate-50 rounded-2xl border border-slate-200">
+              <div class="font-extrabold text-slate-800 mb-2">5. Layanan Aktif di ${z.zone_name}</div>
+              <div class="grid grid-cols-2 gap-1.5">
+                ${ALL_SERVICE_FLAGS.map(sf => `
+                  <label class="flex items-center gap-1.5 text-[11px] font-bold text-slate-700 cursor-pointer">
+                    <input type="checkbox" id="svc-${z.id}-${sf.key}" ${svcFlags[sf.key] ? 'checked' : ''} class="accent-blue-600" />
+                    <span>${sf.label}</span>
+                  </label>
+                `).join('')}
+              </div>
+            </div>
+
+            <div class="p-3 bg-indigo-50/80 rounded-2xl border border-indigo-300 space-y-2">
+              <div class="flex justify-between items-center gap-1">
+                <div class="font-extrabold text-indigo-900">6. 🔧 Dopen Pitstop</div>
+                <button type="button" onclick="openPitstopPointPicker('${z.id}', '${escJsStr(z.zone_name)}', ${Number(z.center_lat) || -10.1772}, ${Number(z.center_lng) || 123.6070})" class="px-2 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-black text-[9px] shrink-0">📍 Pilih di Peta</button>
+              </div>
+              <label class="flex items-center gap-2 font-bold text-slate-800 cursor-pointer">
+                <input id="pitEn-${z.id}" type="checkbox" ${z.pitstop_enabled ? 'checked' : ''} class="accent-indigo-600" />
+                <span>Aktifkan Pitstop &amp; Odometer</span>
+              </label>
+              <input id="pitName-${z.id}" type="text" value="${escAttr(z.pitstop_name || 'Dopen Pitstop ' + z.zone_name)}" placeholder="Nama Posko Bengkel" class="dopen-input" />
+              <div class="grid grid-cols-2 gap-1.5">
+                <div><span class="text-[9px] text-slate-500">Lat Bengkel</span><input id="pitLat-${z.id}" type="number" step="any" value="${z.pitstop_lat ?? ''}" placeholder="-10.1772" class="dopen-input" /></div>
+                <div><span class="text-[9px] text-slate-500">Lng Bengkel</span><input id="pitLng-${z.id}" type="number" step="any" value="${z.pitstop_lng ?? ''}" placeholder="123.6070" class="dopen-input" /></div>
+                <div><span class="text-[9px] text-slate-500">Geofence (m)</span><input id="pitGeo-${z.id}" type="number" min="30" value="${z.pitstop_geofence_meters ?? 150}" class="dopen-input" /></div>
+                <div><span class="text-[9px] text-slate-500">Oli (KM)</span><input id="pitOilKm-${z.id}" type="number" min="500" value="${z.pitstop_oil_interval_km ?? 2000}" class="dopen-input" /></div>
+              </div>
+            </div>
+          </div>
+
+          <button onclick="updateZoneConfig('${z.id}', '${escJsStr(z.zone_name)}')" class="w-full bg-dopen hover:bg-blue-700 text-white py-3 rounded-2xl font-black border-2 border-amber-400 shadow transition">
+            Simpan Semua Pengaturan Operasional • ${z.zone_name}
+          </button>
+        </div>
+
+        ${renderZoneLandmarksCardHtml(z, landmarks)}
+      `;
+    };
 
     panel.innerHTML = `
       ${renderEmbeddedUserStrip()}
 
       <div class="bg-gradient-to-r from-[#051E4A] to-[#1264D8] text-white rounded-3xl p-4 mb-4 border-2 border-amber-400 shadow-md flex flex-wrap justify-between items-center gap-3 animate-dopen-card">
         <div>
-          <div class="text-[10px] font-black uppercase tracking-widest text-amber-300">Pusat Kendali Sistem Global</div>
-          <h3 class="text-lg font-black">Pengaturan Tarif, Atribut Kit &amp; Multi-Kota</h3>
-          <div class="text-[11px] text-blue-200 mt-0.5">Kendali penuh Super Admin untuk harga per wilayah, standar Dopen Kit, Branding Mobil, Bank Utama, Poligon Peta &amp; cabang.</div>
+          <div class="flex items-center gap-2">
+            <span class="text-[10px] font-black uppercase tracking-widest text-amber-300">Pusat Kendali Sistem Global</span>
+            <span class="px-2 py-0.5 rounded-md bg-emerald-400/20 border border-emerald-300/50 text-emerald-200 font-black text-[9px]">${activeCount} Aktif${draftCount > 0 ? ` • ${draftCount} Draft` : ''}</span>
+          </div>
+          <h3 class="text-lg font-black">Pengaturan Tarif, Wilayah &amp; Multi-Kota</h3>
         </div>
         <div class="flex flex-wrap gap-1.5 bg-white/15 p-1 rounded-2xl border border-white/25">
-          <button onclick="adminSettingsSubTab='pricing'; renderAdminSettingsTab();" class="px-3.5 py-2 rounded-xl text-xs font-black transition ${adminSettingsSubTab === 'pricing' ? 'bg-amber-400 text-slate-900 shadow' : 'text-white hover:bg-white/10'}">Tarif, Kit &amp; Kebijakan Pusat</button>
-          <button onclick="adminSettingsSubTab='ops'; renderAdminSettingsTab();" class="px-3.5 py-2 rounded-xl text-xs font-black transition ${adminSettingsSubTab === 'ops' ? 'bg-amber-400 text-slate-900 shadow' : 'text-white hover:bg-white/10'}">Operasional, Kota &amp; RBAC</button>
-          <button onclick="adminSettingsSubTab='greetings'; renderAdminSettingsTab();" class="px-3.5 py-2 rounded-xl text-xs font-black transition ${adminSettingsSubTab === 'greetings' ? 'bg-amber-400 text-slate-900 shadow' : 'text-white hover:bg-white/10'}">Sapaan &amp; Ekspansi</button>
+          <button onclick="adminSettingsSubTab='pricing'; renderAdminSettingsTab();" class="px-3 py-2 rounded-xl text-xs font-black transition ${adminSettingsSubTab === 'pricing' ? 'bg-amber-400 text-slate-900 shadow' : 'text-white hover:bg-white/10'}">Tarif &amp; Kebijakan</button>
+          <button onclick="adminSettingsSubTab='zones'; renderAdminSettingsTab();" class="px-3 py-2 rounded-xl text-xs font-black transition ${adminSettingsSubTab === 'zones' ? 'bg-amber-400 text-slate-900 shadow' : 'text-white hover:bg-white/10'}">Kontrol Wilayah &amp; Peta (${allZones.length})</button>
+          <button onclick="adminSettingsSubTab='ops'; renderAdminSettingsTab();" class="px-3 py-2 rounded-xl text-xs font-black transition ${adminSettingsSubTab === 'ops' ? 'bg-amber-400 text-slate-900 shadow' : 'text-white hover:bg-white/10'}">Wilayah Baru &amp; RBAC</button>
+          <button onclick="adminSettingsSubTab='greetings'; renderAdminSettingsTab();" class="px-3 py-2 rounded-xl text-xs font-black transition ${adminSettingsSubTab === 'greetings' ? 'bg-amber-400 text-slate-900 shadow' : 'text-white hover:bg-white/10'}">Sapaan &amp; Ekspansi</button>
         </div>
       </div>
 
-      ${adminSettingsSubTab === 'greetings' ? `<div id="adminRegionalGreetingsContainer"></div>` : adminSettingsSubTab === 'pricing' ? `
+      ${adminSettingsSubTab === 'greetings' ? `<div id="adminRegionalGreetingsContainer"></div>` : adminSettingsSubTab === 'zones' ? `
+        ${renderSelectedZoneControl(oz)}
+      ` : adminSettingsSubTab === 'pricing' ? `
         ${pz ? `
           <div class="bg-white border-2 border-amber-400 rounded-3xl p-4 lg:p-5 mb-4 shadow-sm space-y-4 text-xs animate-dopen-card">
             <div class="flex flex-wrap justify-between items-center gap-2 pb-3 border-b border-slate-200">
@@ -493,7 +775,7 @@ async function renderAdminSettingsTab() {
           </div>
         </div>
       ` : `
-        <!-- BARIS 1: RBAC & BUKA WILAYAH BARU -->
+        <!-- TAB WILAYAH BARU, RBAC & GLOBAL (BERSIH 2x2 SIMETRIS) -->
         <div class="grid grid-cols-1 lg:grid-cols-2 gap-4 mb-4 animate-dopen-card">
           <div class="bg-white border-2 border-amber-400 rounded-2xl p-4 text-xs shadow-sm flex flex-col justify-between gap-3">
             <div class="space-y-2.5">
@@ -553,164 +835,13 @@ async function renderAdminSettingsTab() {
               </div>
               <label class="flex items-center gap-2 font-bold text-slate-700 cursor-pointer px-1">
                 <input id="newZoneStartActive" type="checkbox" checked class="accent-blue-600" />
-                <span>Langsung Aktifkan sekarang <span class="text-slate-500 font-medium">(hapus centang untuk simpan sebagai Draft persiapan)</span></span>
+                <span>Langsung Aktifkan sekarang <span class="text-slate-500 font-medium">(hapus centang untuk Draft)</span></span>
               </label>
             </div>
             <button onclick="createNewZone()" class="w-full bg-dopen hover:bg-blue-700 text-white font-extrabold py-2.5 rounded-xl border border-amber-400 shadow">Simpan Wilayah Baru</button>
           </div>
         </div>
 
-        <!-- BARIS 2: KONTROL OPERASIONAL PER KOTA (SAKLAR AKTIF/DRAFT + EDIT PETA + 6 SUB-KARTU SIMETRIS) -->
-        <div class="flex flex-wrap justify-between items-center gap-2 mb-2.5">
-          <div class="flex items-center gap-2">
-            <h3 class="font-black text-sm text-dopen">Kontrol Operasional, Poligon Wilayah, Pitstop &amp; Layanan per Kota (${allZones.length})</h3>
-            <span class="px-2 py-0.5 rounded-lg bg-emerald-100 text-emerald-800 font-black text-[10px]">${activeCount} Aktif</span>
-            ${draftCount > 0 ? `<span class="px-2 py-0.5 rounded-lg bg-slate-200 text-slate-700 font-black text-[10px]">${draftCount} Draft</span>` : ''}
-          </div>
-          ${typeof dopenHelpBtn === 'function' ? dopenHelpBtn('zone_ops') : ''}
-        </div>
-
-        <div class="space-y-4 mb-4 animate-dopen-card">
-          ${allZones.map(z => {
-            const svcFlags = parseZoneServices(z.enabled_services);
-            const hasPoly = typeof hasZonePolygon === 'function'
-              ? hasZonePolygon(z.polygon_coords)
-              : (Array.isArray(z.polygon_coords) && z.polygon_coords.length >= 3);
-            const polySummary = hasPoly
-              ? (typeof getZonePolygonSummary === 'function' ? getZonePolygonSummary(z.polygon_coords) : '✓ POLIGON AKTIF')
-              : `MODE RADIUS (${z.radius_km ?? 35} KM)`;
-            const isLive = Boolean(z.is_active);
-
-            return `
-              <div class="p-4 rounded-3xl text-xs space-y-3.5 shadow-sm border-2 transition ${isLive ? 'bg-white border-slate-200' : 'bg-slate-50/90 border-dashed border-slate-300'}">
-                <!-- HEADER KOTA + SAKLAR AKTIVASI + TOMBOL EDIT PETA -->
-                <div class="flex flex-wrap justify-between items-center gap-2 pb-2.5 border-b border-slate-200">
-                  <div class="flex flex-wrap items-center gap-2">
-                    <strong class="text-base ${isLive ? 'text-slate-900' : 'text-slate-600'}">${z.zone_name}</strong>
-                    <button
-                      type="button"
-                      onclick="toggleZoneActiveStatus('${z.id}', '${escJsStr(z.zone_name)}', ${isLive})"
-                      title="Klik untuk mengubah status aktif / draft wilayah ini"
-                      class="inline-flex items-center gap-2 pl-2.5 pr-1.5 py-1 rounded-full font-black text-[10px] border transition active:scale-95 ${isLive ? 'bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border-emerald-400' : 'bg-slate-200 hover:bg-slate-300 text-slate-700 border-slate-400'}"
-                    >
-                      <span>${isLive ? 'AKTIF' : 'NONAKTIF (DRAFT)'}</span>
-                      <span class="w-8 h-4 rounded-full p-0.5 flex items-center transition ${isLive ? 'bg-emerald-500 justify-end' : 'bg-slate-400 justify-start'}">
-                        <span class="w-3 h-3 rounded-full bg-white shadow"></span>
-                      </span>
-                    </button>
-                    <span class="px-2 py-0.5 rounded-lg font-black text-[10px] uppercase ${hasPoly ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-900'}">
-                      ${polySummary}
-                    </span>
-                    ${z.landmass_group ? `<span class="px-2 py-0.5 rounded-lg bg-slate-100 text-slate-700 font-bold text-[10px]">🏝️ ${escAttr(z.landmass_group)}</span>` : ''}
-                  </div>
-                  <button type="button" onclick="openExistingZonePolygonEditor('${z.id}')" class="px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-dopen text-amber-300 font-black text-[11px] border border-amber-400 shadow-sm transition">
-                    🗺️ ${hasPoly ? 'Edit Peta Poligon' : 'Gambar Poligon'} Full-Screen
-                  </button>
-                </div>
-
-                ${!isLive ? `
-                  <div class="p-2.5 bg-amber-50 border border-amber-300 rounded-xl text-[11px] text-amber-900 font-semibold flex flex-wrap justify-between items-center gap-2">
-                    <span>Wilayah ini dalam <strong>Mode Draft (Nonaktif)</strong>. Anda bebas menyempurnakan peta poligon &amp; tarif dulu; warga di sini tetap melihat kartu Sapaan Bahasa Daerah sampai saklar digeser ke <strong>AKTIF</strong>.</span>
-                  </div>
-                ` : ''}
-
-                <!-- 6 SUB-KARTU SIMETRIS 3x2 -->
-                <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
-                  <div class="p-3 bg-blue-50/70 rounded-2xl border border-blue-200 space-y-2">
-                    <div class="font-extrabold text-dopen">1. Batas Wilayah, Grup &amp; Kapasitas</div>
-                    <div>
-                      <label class="text-[10px] text-slate-500 font-bold">Grup Daratan / Pulau</label>
-                      <input id="landmass-${z.id}" type="text" value="${escAttr(z.landmass_group || '')}" placeholder="cth: Daratan Timor / Pulau Adonara" class="dopen-input mt-0.5" />
-                    </div>
-                    <div class="grid grid-cols-3 gap-1.5">
-                      <div><label class="text-[9px] text-slate-500 font-bold">Radius (KM)</label><input id="radKm-${z.id}" type="number" value="${z.radius_km ?? 35}" class="dopen-input mt-0.5" /></div>
-                      <div><label class="text-[9px] text-slate-500 font-bold">Max Driver</label><input id="maxDrv-${z.id}" type="number" value="${z.max_online_drivers ?? 50}" class="dopen-input mt-0.5" /></div>
-                      <div><label class="text-[9px] text-slate-500 font-bold">No. Darurat</label><input id="emgPhone-${z.id}" type="text" value="${z.emergency_phone || '110'}" class="dopen-input mt-0.5" /></div>
-                    </div>
-                  </div>
-
-                  <div class="p-3 bg-slate-50 rounded-2xl border border-slate-200 space-y-2">
-                    <div class="font-extrabold text-slate-800">2. Rekening 1 Pintu, Plafon &amp; Selfie</div>
-                    <input id="hqAcc-${z.id}" type="text" value="${escAttr(z.hq_bank_account || 'Rekening Resmi Dopen (1 Pintu Pusat)')}" placeholder="Info rekening 1 pintu" class="dopen-input" />
-                    <div>
-                      <span class="text-[10px] text-slate-500 font-bold">Plafon Top-Up Harian Admin Kota (Rp)</span>
-                      <input id="dailyCap-${z.id}" type="number" value="${z.daily_admin_approval_cap ?? 500000}" class="dopen-input mt-0.5" />
-                    </div>
-                    <label class="flex items-center gap-2 font-bold text-slate-700 cursor-pointer pt-0.5">
-                      <input id="selfieChk-${z.id}" type="checkbox" ${z.selfie_check_enabled ? 'checked' : ''} class="accent-blue-600" />
-                      <span>Wajib Selfie Harian Driver</span>
-                    </label>
-                  </div>
-
-                  <div class="p-3 bg-slate-50 rounded-2xl border border-blue-200 space-y-2">
-                    <div class="font-extrabold text-dopen">3. Distribusi Order &amp; Auto-Dispatch</div>
-                    <select id="dispMode-${z.id}" class="dopen-input">
-                      <option value="open_radar" ${z.dispatch_mode !== 'auto_fair' ? 'selected' : ''}>Mode Normal (Rebutan Radar)</option>
-                      <option value="auto_fair" ${z.dispatch_mode === 'auto_fair' ? 'selected' : ''}>Auto-Dispatch Adil (Antrean)</option>
-                    </select>
-                    <div class="grid grid-cols-2 gap-1.5">
-                      <div><span class="text-[9px] text-slate-500 font-bold">Jam Mulai Adil</span><input id="fairStart-${z.id}" type="number" min="0" max="23" value="${z.fair_dispatch_start_hour ?? 11}" class="dopen-input mt-0.5" /></div>
-                      <div><span class="text-[9px] text-slate-500 font-bold">Jam Selesai Adil</span><input id="fairEnd-${z.id}" type="number" min="0" max="23" value="${z.fair_dispatch_end_hour ?? 14}" class="dopen-input mt-0.5" /></div>
-                    </div>
-                    <label class="flex items-center gap-2 font-bold text-slate-700 cursor-pointer">
-                      <input id="fairForce-${z.id}" type="checkbox" ${z.fair_dispatch_active ? 'checked' : ''} class="accent-blue-600" />
-                      <span>Paksa Aktifkan Sekarang</span>
-                    </label>
-                  </div>
-
-                  <div class="p-3 bg-amber-50/80 rounded-2xl border border-amber-300 space-y-2">
-                    <div class="font-extrabold text-amber-900">4. Jam Rawan &amp; Darurat Keamanan</div>
-                    <label class="flex items-center gap-2 font-bold text-slate-800 cursor-pointer">
-                      <input id="curfewEn-${z.id}" type="checkbox" ${z.curfew_enabled ? 'checked' : ''} class="accent-amber-600" />
-                      <span>Aktifkan Mode Jam Rawan</span>
-                    </label>
-                    <div class="grid grid-cols-2 gap-1.5">
-                      <div><span class="text-[9px] text-slate-500 font-bold">Mulai Jam</span><input id="curfewS-${z.id}" type="number" min="0" max="23" value="${z.curfew_start_hour ?? 22}" class="dopen-input mt-0.5" /></div>
-                      <div><span class="text-[9px] text-slate-500 font-bold">Selesai Jam</span><input id="curfewE-${z.id}" type="number" min="0" max="23" value="${z.curfew_end_hour ?? 5}" class="dopen-input mt-0.5" /></div>
-                    </div>
-                    <input id="curfewMsg-${z.id}" type="text" value="${escAttr(z.curfew_notice)}" placeholder="Pesan santun ke pelanggan &amp; driver..." class="dopen-input" />
-                  </div>
-
-                  <div class="p-3 bg-slate-50 rounded-2xl border border-slate-200">
-                    <div class="font-extrabold text-slate-800 mb-2">5. Layanan Aktif di ${z.zone_name}</div>
-                    <div class="grid grid-cols-2 gap-1.5">
-                      ${ALL_SERVICE_FLAGS.map(sf => `
-                        <label class="flex items-center gap-1.5 text-[11px] font-bold text-slate-700 cursor-pointer">
-                          <input type="checkbox" id="svc-${z.id}-${sf.key}" ${svcFlags[sf.key] ? 'checked' : ''} class="accent-blue-600" />
-                          <span>${sf.label}</span>
-                        </label>
-                      `).join('')}
-                    </div>
-                  </div>
-
-                  <div class="p-3 bg-indigo-50/80 rounded-2xl border border-indigo-300 space-y-2">
-                    <div class="flex justify-between items-center gap-1">
-                      <div class="font-extrabold text-indigo-900">6. 🔧 Dopen Pitstop</div>
-                      <button type="button" onclick="openPitstopPointPicker('${z.id}', '${escJsStr(z.zone_name)}', ${Number(z.center_lat) || -10.1772}, ${Number(z.center_lng) || 123.6070})" class="px-2 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-black text-[9px] shrink-0">📍 Pilih di Peta</button>
-                    </div>
-                    <label class="flex items-center gap-2 font-bold text-slate-800 cursor-pointer">
-                      <input id="pitEn-${z.id}" type="checkbox" ${z.pitstop_enabled ? 'checked' : ''} class="accent-indigo-600" />
-                      <span>Aktifkan Pitstop &amp; Odometer</span>
-                    </label>
-                    <input id="pitName-${z.id}" type="text" value="${escAttr(z.pitstop_name || 'Dopen Pitstop ' + z.zone_name)}" placeholder="Nama Posko Bengkel" class="dopen-input" />
-                    <div class="grid grid-cols-2 gap-1.5">
-                      <div><span class="text-[9px] text-slate-500">Lat Bengkel</span><input id="pitLat-${z.id}" type="number" step="any" value="${z.pitstop_lat ?? ''}" placeholder="-10.1772" class="dopen-input" /></div>
-                      <div><span class="text-[9px] text-slate-500">Lng Bengkel</span><input id="pitLng-${z.id}" type="number" step="any" value="${z.pitstop_lng ?? ''}" placeholder="123.6070" class="dopen-input" /></div>
-                      <div><span class="text-[9px] text-slate-500">Geofence (m)</span><input id="pitGeo-${z.id}" type="number" min="30" value="${z.pitstop_geofence_meters ?? 150}" class="dopen-input" /></div>
-                      <div><span class="text-[9px] text-slate-500">Oli (KM)</span><input id="pitOilKm-${z.id}" type="number" min="500" value="${z.pitstop_oil_interval_km ?? 2000}" class="dopen-input" /></div>
-                    </div>
-                  </div>
-                </div>
-
-                <button onclick="updateZoneConfig('${z.id}', '${escJsStr(z.zone_name)}')" class="w-full bg-dopen hover:bg-blue-700 text-white py-3 rounded-2xl font-black border-2 border-amber-400 shadow transition">
-                  Simpan Semua Pengaturan Operasional • ${z.zone_name}
-                </button>
-              </div>
-            `;
-          }).join('')}
-        </div>
-
-        <!-- BARIS 3: PIN GLOBAL & BACKGROUND LOGIN -->
         <div class="grid grid-cols-1 lg:grid-cols-2 gap-4 mb-4 animate-dopen-card">
           <div class="bg-amber-50 border-2 border-amber-400 rounded-2xl p-4 flex flex-col justify-between gap-2.5 text-xs">
             <div class="space-y-2">
@@ -946,7 +1077,6 @@ async function createNewZone() {
     return showDopenToast('Isi nama wilayah lalu klik "Gambar Poligon Full-Screen" atau pilih dari daftar NTT.', 'error');
   }
 
-  // Deteksi Anti-Duplikat Otomatis sebelum Insert
   const { data: existingZones } = await window.sb
     .from('service_zones')
     .select('id, zone_name, is_active')
@@ -957,12 +1087,14 @@ async function createNewZone() {
     const ex = existingZones[0];
     const openEdit = await showDopenConfirm(
       'Wilayah Sudah Terdaftar',
-      `Wilayah <strong>${ex.zone_name}</strong> sudah ada di daftar (Status: <strong>${ex.is_active ? 'AKTIF' : 'NONAKTIF / DRAFT'}</strong>). Ingin langsung membuka Editor Peta Poligon untuk wilayah tersebut?`,
-      'Buka Edit Peta',
+      `Wilayah <strong>${ex.zone_name}</strong> sudah ada di daftar (Status: <strong>${ex.is_active ? 'AKTIF' : 'NONAKTIF / DRAFT'}</strong>). Ingin langsung beralih ke tab <strong>Kontrol Wilayah &amp; Peta</strong> untuk mengeditnya?`,
+      'Buka Kontrol Wilayah',
       'Tutup'
     );
-    if (openEdit && typeof openExistingZonePolygonEditor === 'function') {
-      openExistingZonePolygonEditor(ex.id);
+    if (openEdit) {
+      selectedOpsZoneId = ex.id;
+      adminSettingsSubTab = 'zones';
+      renderAdminSettingsTab();
     }
     return;
   }
@@ -983,6 +1115,7 @@ async function createNewZone() {
   if (error) return showDopenAlert('Gagal Membuka Wilayah', error.message);
 
   window.DOPEN_DRAFT_POLYGON = null;
+  if (data?.id) selectedOpsZoneId = data.id;
   await refreshCachedActiveZones();
   await logAdminActivity(
     'CREATE_CITY',
@@ -990,7 +1123,8 @@ async function createNewZone() {
     `${startActive ? 'AKTIF' : 'DRAFT'} • ${poly ? (typeof getZonePolygonSummary === 'function' ? getZonePolygonSummary(poly) : 'Poligon aktif') : `Radius ${rad}km`} • Grup: ${landmass || '-'}`,
     data?.id
   );
-  showDopenToast(startActive ? `Wilayah ${name} resmi AKTIF!` : `Wilayah ${name} tersimpan sebagai Draft (Nonaktif).`);
+  showDopenToast(startActive ? `Wilayah ${name} resmi AKTIF!` : `Wilayah ${name} tersimpan sebagai Draft.`);
+  adminSettingsSubTab = 'zones';
   renderAdminSettingsTab();
 }
 

@@ -13,7 +13,7 @@ const ALL_SERVICE_FLAGS = [
   { key: 'air_tangki', label: 'Air Tangki' },
   { key: 'tambal_ban', label: 'Tambal Ban' },
   { key: 'laundry', label: 'Laundry' },
-  { key: 'gunting_rambut', label: 'Gunting Rambut' }
+  { key: 'beauty_grooming', label: 'Beauty & Grooming' }
 ];
 
 const LANDMARK_CATEGORIES = [
@@ -54,7 +54,7 @@ function parseZoneServices(raw) {
     air_tangki: false,
     tambal_ban: false,
     laundry: false,
-    gunting_rambut: false
+    beauty_grooming: false
   };
   if (!raw || typeof raw !== 'object') return defaults;
   return { ...defaults, ...raw };
@@ -484,6 +484,7 @@ async function renderAdminSettingsTab() {
 
             <div class="p-3 bg-slate-50 rounded-2xl border border-slate-200">
               <div class="font-extrabold text-slate-800 mb-2">5. Layanan Aktif di ${z.zone_name}</div>
+              
               <div class="grid grid-cols-2 gap-1.5">
                 ${ALL_SERVICE_FLAGS.map(sf => `
                   <label class="flex items-center gap-1.5 text-[11px] font-bold text-slate-700 cursor-pointer">
@@ -493,6 +494,10 @@ async function renderAdminSettingsTab() {
                 `).join('')}
               </div>
             </div>
+
+            <button type="button" onclick="openAdminBeautyProvidersModal('${z.id}', '${escJsStr(z.zone_name)}')" class="w-full mt-2 py-1.5 rounded-xl bg-blue-50 hover:bg-blue-100 text-dopen border border-blue-200 font-black text-[10px]">
+  💈 Kelola &amp; Verifikasi Mitra Beauty &amp; Grooming
+</button>
 
             <div class="p-3 bg-indigo-50/80 rounded-2xl border border-indigo-300 space-y-2">
               <div class="flex justify-between items-center gap-1">
@@ -717,6 +722,28 @@ async function renderAdminSettingsTab() {
               </div>
             </div>
 
+            <div class="p-4 bg-blue-50/70 border-2 border-blue-200 rounded-2xl space-y-2.5">
+  <div class="font-black text-sm text-dopen">8. Beauty &amp; Grooming — Saldo Aktivasi &amp; Potongan Otomatis (${pz.zone_name})</div>
+  <div class="grid grid-cols-2 md:grid-cols-4 gap-2">
+    <div>
+      <label class="text-[10px] font-bold text-slate-600">Min. Saldo Aktivasi (Rp)</label>
+      <input id="pzBeautyMinBal" type="number" min="0" value="${pz.beauty_min_active_balance ?? 20000}" class="dopen-input mt-0.5 bg-white" />
+    </div>
+    <div>
+      <label class="text-[10px] font-bold text-slate-600">Potong / Order Barber (Rp)</label>
+      <input id="pzBeautyFeeBarber" type="number" min="0" value="${pz.beauty_fee_barber ?? 2000}" class="dopen-input mt-0.5 bg-white" />
+    </div>
+    <div>
+      <label class="text-[10px] font-bold text-slate-600">Potong / Order Salon (Rp)</label>
+      <input id="pzBeautyFeeSalon" type="number" min="0" value="${pz.beauty_fee_salon ?? 3000}" class="dopen-input mt-0.5 bg-white" />
+    </div>
+    <div>
+      <label class="text-[10px] font-bold text-slate-600">Potong / Order MUA (Rp)</label>
+      <input id="pzBeautyFeeMakeup" type="number" min="0" value="${pz.beauty_fee_makeup ?? 10000}" class="dopen-input mt-0.5 bg-white" />
+    </div>
+  </div>
+</div>
+
             <button onclick="saveZonePricingConfig('${pz.id}', '${escJsStr(pz.zone_name)}')" class="w-full bg-dopen hover:bg-blue-700 text-white font-black py-3.5 rounded-2xl border-2 border-amber-400 shadow text-xs transition">
               Simpan Semua Kebijakan Pusat • ${pz.zone_name}
             </button>
@@ -919,7 +946,11 @@ async function saveZonePricingConfig(zoneId, zoneName) {
     max_claims_per_month: Math.max(1, Number(document.getElementById('pzMaxClaimsMo')?.value) || 2),
     merchant_cancel_comp_pct: Math.min(100, Math.max(0, Number(document.getElementById('pzMerchCompPct')?.value) || 65)),
     merchant_cancel_max_comp: Math.max(0, Number(document.getElementById('pzMerchCompMax')?.value) || 60000),
-    merchant_cod_max_amount: Math.max(0, Number(document.getElementById('pzMerchCodMax')?.value) || 75000)
+    merchant_cod_max_amount: Math.max(0, Number(document.getElementById('pzMerchCodMax')?.value) || 75000),
+    beauty_min_active_balance: Math.max(0, Number(document.getElementById('pzBeautyMinBal')?.value) || 20000),
+beauty_fee_barber: Math.max(0, Number(document.getElementById('pzBeautyFeeBarber')?.value) || 2000),
+beauty_fee_salon: Math.max(0, Number(document.getElementById('pzBeautyFeeSalon')?.value) || 3000),
+beauty_fee_makeup: Math.max(0, Number(document.getElementById('pzBeautyFeeMakeup')?.value) || 10000)
   };
 
   const { error } = await window.sb.from('service_zones').update(payload).eq('id', zoneId);

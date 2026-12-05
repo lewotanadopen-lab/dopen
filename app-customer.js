@@ -417,7 +417,7 @@ function getEnabledServicesMap(zone) {
     air_tangki: false,
     tambal_ban: false,
     laundry: false,
-    gunting_rambut: false
+    beauty_grooming: false
   };
   const raw = zone?.enabled_services;
   if (!raw || typeof raw !== 'object') return defaults;

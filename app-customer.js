@@ -1,4 +1,4 @@
-// app-customer.js - Modul Pelanggan Dopen (Validasi Multi-Kantong & Anti-Seberang Laut, Sinkron Kebijakan Pusat, Kunci COD UMKM, Tarif Medan, WA/Telp Driver, Anti-Joki & Rating Bintang 1-5)
+// app-customer.js - Modul Pelanggan Dopen (Pencarian Suara 🎤, Patokan Lokal Bergambar, Fallback Tandai Peta, Validasi Multi-Kantong & Anti-Selat, Kunci COD UMKM, WA Driver & Rating)
 let selectedMerchant = null;
 let selectedShopCategory = 'Semua';
 let productSearchQuery = '';
@@ -17,6 +17,24 @@ let isServiceExpanded = false;
 let isOrderForOther = false;
 let lastTerrainInfo = { extraAmount: 0, matchedAreas: [] };
 
+// State Patokan Lokal & Pencarian Suara (Inklusif Ramah Pengguna)
+let cachedZoneLandmarks = [];
+let lastOsmSearchResults = [];
+let custLocSearchTimer = null;
+let activeVoiceRecognition = null;
+let activeVoiceTarget = null;
+
+const CUST_LANDMARK_ICONS = {
+  pelabuhan: '⚓',
+  pasar: '🛒',
+  kesehatan: '🏥',
+  sekolah: '🏫',
+  ibadah: '⛪',
+  kantor: '🏢',
+  perempatan: '🚦',
+  umum: '📍'
+};
+
 function safeMoney(val) {
   const num = Number(val);
   return Number.isFinite(num) ? Math.max(0, num) : 0;
@@ -29,6 +47,230 @@ function formatWaPhone(rawPhone) {
   return clean;
 }
 
+function escCustHtml(val) {
+  return String(val ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
+}
+
+async function loadCustomerZoneLandmarks(zoneId) {
+  if (!zoneId) {
+    cachedZoneLandmarks = [];
+    return [];
+  }
+  try {
+    const { data } = await window.sb
+      .from('zone_landmarks')
+      .select('*')
+      .eq('zone_id', zoneId)
+      .order('name', { ascending: true });
+    cachedZoneLandmarks = data || [];
+  } catch (e) {
+    cachedZoneLandmarks = [];
+  }
+  return cachedZoneLandmarks;
+}
+
+// =========================================================================
+// PENCARIAN SUARA (MICROPHONE) & PATOKAN LOKAL BERGAMBAR + FALLBACK PETA
+// =========================================================================
+function startVoiceLocationSearch(targetType) {
+  const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SpeechRec) {
+    return showDopenAlert(
+      'Pencarian Suara Belum Didukung',
+      'Browser HP ini belum mendukung mikrofon suara. Silakan gunakan tombol <strong>Patokan Cepat Bergambar</strong> atau ketuk langsung titik lokasi di peta.'
+    );
+  }
+
+  if (activeVoiceRecognition) {
+    try { activeVoiceRecognition.stop(); } catch (e) {}
+    activeVoiceRecognition = null;
+    if (activeVoiceTarget === targetType) {
+      activeVoiceTarget = null;
+      updateVoiceBtnVisual(targetType, false);
+      return;
+    }
+  }
+
+  const rec = new SpeechRec();
+  rec.lang = 'id-ID';
+  rec.interimResults = false;
+  rec.maxAlternatives = 1;
+
+  activeVoiceRecognition = rec;
+  activeVoiceTarget = targetType;
+  updateVoiceBtnVisual(targetType, true);
+  showDopenToast(targetType === 'pickup' ? '🎤 Sebutkan tempat jemput Anda...' : '🎤 Sebutkan tujuan Anda (cth: Pasar, Pelabuhan)...');
+
+  rec.onresult = (event) => {
+    const rawSpoken = event.results?.[0]?.[0]?.transcript || '';
+    // Bersihkan kata sambung umum agar langsung cocok dengan nama tempat
+    const cleaned = rawSpoken
+      .replace(/^(tolong\s+)?(saya\s+)?(mau\s+)?(antar\s+|antarkan\s+|jemput\s+|pergi\s+)?(ke\s+|di\s+)?/i, '')
+      .trim() || rawSpoken.trim();
+
+    const inp = document.getElementById(targetType === 'pickup' ? 'pickupText' : 'dropoffText');
+    if (inp) {
+      inp.value = cleaned;
+      inp.focus();
+    }
+    showDopenToast(`Suara terbaca: "${cleaned}"`);
+    handleCustomerLocationInput(cleaned, targetType, true);
+  };
+
+  rec.onerror = (ev) => {
+    if (ev.error === 'not-allowed') {
+      showDopenAlert('Izin Mikrofon Diperlukan', 'Izinkan akses mikrofon di browser HP Anda agar bisa mencari tujuan lewat suara.');
+    } else if (ev.error === 'no-speech') {
+      showDopenToast('Suara tidak terdengar. Tekan 🎤 lagi lalu bicara lebih dekat.', 'error');
+    } else {
+      showDopenToast('Gagal menangkap suara. Coba ulangi atau pilih Patokan Cepat.', 'error');
+    }
+  };
+
+  rec.onend = () => {
+    updateVoiceBtnVisual(targetType, false);
+    activeVoiceRecognition = null;
+    activeVoiceTarget = null;
+  };
+
+  try {
+    rec.start();
+  } catch (e) {
+    updateVoiceBtnVisual(targetType, false);
+    activeVoiceRecognition = null;
+    activeVoiceTarget = null;
+  }
+}
+
+function updateVoiceBtnVisual(targetType, listening) {
+  const btn = document.getElementById(targetType === 'pickup' ? 'btnVoicePickup' : 'btnVoiceDropoff');
+  if (!btn) return;
+  btn.classList.toggle('bg-red-500', listening);
+  btn.classList.toggle('text-white', listening);
+  btn.classList.toggle('animate-pulse', listening);
+  btn.classList.toggle('bg-blue-50', !listening);
+  btn.classList.toggle('text-dopen', !listening);
+}
+
+function pickLocalLandmark(targetType, idx) {
+  const lm = cachedZoneLandmarks[idx];
+  if (!lm) return;
+  const box = document.getElementById('addressSuggestions');
+  if (box) box.classList.add('hidden');
+  selectSearchedPlace(targetType, Number(lm.lat), Number(lm.lng), lm.name);
+}
+
+function pickOsmSearchResult(targetType, idx) {
+  const item = lastOsmSearchResults[idx];
+  if (!item) return;
+  const box = document.getElementById('addressSuggestions');
+  if (box) box.classList.add('hidden');
+  selectSearchedPlace(targetType, Number(item.lat), Number(item.lon), item.display_name.split(',').slice(0, 2).join(', '));
+}
+
+function activateManualMapPin(targetType) {
+  const box = document.getElementById('addressSuggestions');
+  if (box) box.classList.add('hidden');
+  mapClickMode = targetType;
+  showDopenToast(
+    targetType === 'pickup'
+      ? '📍 Geser & ketuk langsung pada peta untuk menentukan Titik Jemput!'
+      : '📍 Geser & ketuk langsung pada peta untuk menentukan Titik Tujuan!'
+  );
+}
+
+function renderCustomerSuggestionsDropdown(targetType, query, osmLoading, osmItems) {
+  const box = document.getElementById('addressSuggestions');
+  if (!box) return;
+
+  const qLower = query.toLowerCase();
+  const matchedLandmarks = cachedZoneLandmarks
+    .map((lm, origIdx) => ({ ...lm, _origIdx: origIdx }))
+    .filter(lm => (lm.name || '').toLowerCase().includes(qLower));
+
+  const savedMatches = getSavedPlaces()
+    .map((pl, origIdx) => ({ ...pl, _origIdx: origIdx }))
+    .filter(pl => (pl.name || '').toLowerCase().includes(qLower));
+
+  lastOsmSearchResults = Array.isArray(osmItems) ? osmItems : [];
+
+  const localHtml = matchedLandmarks.map(lm => `
+    <button type="button" onclick="pickLocalLandmark('${targetType}', ${lm._origIdx})" class="w-full text-left px-3 py-2.5 hover:bg-blue-50 border-b border-slate-100 flex items-center gap-2.5 text-xs">
+      <span class="w-7 h-7 rounded-lg bg-blue-50 border border-blue-200 flex items-center justify-center text-sm shrink-0">${CUST_LANDMARK_ICONS[lm.category] || '📍'}</span>
+      <div class="min-w-0 flex-1">
+        <div class="font-extrabold text-slate-900 truncate">${escCustHtml(lm.name)}</div>
+        <div class="text-[10px] text-dopen font-bold">Patokan Resmi Dopen</div>
+      </div>
+    </button>
+  `).join('');
+
+  const savedHtml = savedMatches.map(pl => `
+    <button type="button" onclick="document.getElementById('addressSuggestions')?.classList.add('hidden'); applySavedPlace('${targetType}', ${pl._origIdx})" class="w-full text-left px-3 py-2 hover:bg-amber-50 border-b border-slate-100 flex items-center gap-2 text-xs">
+      <span class="text-amber-500 font-black">★</span>
+      <span class="font-bold text-slate-800 truncate">${escCustHtml(pl.name)}</span>
+      <span class="text-[9px] text-slate-400 ml-auto">Tersimpan</span>
+    </button>
+  `).join('');
+
+  const osmHtml = lastOsmSearchResults.map((item, idx) => {
+    const shortName = item.display_name.split(',').slice(0, 3).join(', ');
+    return `
+      <button type="button" onclick="pickOsmSearchResult('${targetType}', ${idx})" class="w-full text-left px-3 py-2 hover:bg-slate-50 border-b border-slate-100 text-xs">
+        <div class="font-bold text-slate-800 truncate">${escCustHtml(shortName)}</div>
+        <div class="text-[9px] text-slate-400 truncate">${escCustHtml(item.display_name)}</div>
+      </button>
+    `;
+  }).join('');
+
+  const hasAny = Boolean(localHtml || savedHtml || osmHtml);
+
+  box.innerHTML = `
+    ${localHtml}
+    ${savedHtml}
+    ${osmHtml}
+    ${osmLoading ? `<div class="px-3 py-2 text-[10px] text-slate-400 font-semibold text-center">Mencari di peta global...</div>` : ''}
+    ${!hasAny && !osmLoading ? `<div class="px-3 py-2 text-[11px] text-amber-800 bg-amber-50 font-bold text-center">Nama "${escCustHtml(query)}" belum terdaftar di peta.</div>` : ''}
+    <button type="button" onclick="activateManualMapPin('${targetType}')" class="w-full px-3 py-2.5 bg-blue-50 hover:bg-blue-100 text-dopen font-black text-xs text-center flex items-center justify-center gap-1.5">
+      <span>📍</span>
+      <span>Tidak ketemu? Ketuk Peta untuk Tandai Lokasi Sendiri</span>
+    </button>
+  `;
+  box.classList.remove('hidden');
+}
+
+function handleCustomerLocationInput(rawVal, targetType, immediate = false) {
+  const q = String(rawVal || '').trim();
+  const box = document.getElementById('addressSuggestions');
+  if (custLocSearchTimer) clearTimeout(custLocSearchTimer);
+
+  if (q.length < 2) {
+    if (box) box.classList.add('hidden');
+    return;
+  }
+
+  // Tampilkan Patokan Lokal Dopen & Lokasi Tersimpan secara instan (0 ms)
+  renderCustomerSuggestionsDropdown(targetType, q, true, []);
+
+  const runOsmFetch = async () => {
+    try {
+      const zoneHint = window.DOPEN_STATE?.activeZone?.zone_name || 'Nusa Tenggara Timur';
+      const url = `https://nominatim.openstreetmap.org/search?format=json&limit=4&countrycodes=id&q=${encodeURIComponent(q + ', ' + zoneHint)}`;
+      let res = await fetch(url);
+      let items = await res.json();
+      if (!Array.isArray(items) || items.length === 0) {
+        res = await fetch(`https://nominatim.openstreetmap.org/search?format=json&limit=4&countrycodes=id&q=${encodeURIComponent(q)}`);
+        items = await res.json();
+      }
+      renderCustomerSuggestionsDropdown(targetType, q, false, Array.isArray(items) ? items : []);
+    } catch (e) {
+      renderCustomerSuggestionsDropdown(targetType, q, false, []);
+    }
+  };
+
+  if (immediate) runOsmFetch();
+  else custLocSearchTimer = setTimeout(runOsmFetch, 450);
+}
+
 // Validasi Pin Tujuan & Titik Singgah terhadap Poligon Kantong Zona & Grup Daratan
 function evaluateRouteGeofenceValidation() {
   const st = window.DOPEN_STATE;
@@ -36,7 +278,6 @@ function evaluateRouteGeofenceValidation() {
     return { allowed: true };
   }
 
-  // Pastikan zona jemput sesuai koordinat jemput aktual
   let pickupZone = st.activeZone;
   if (st.pickupCoords && typeof findZoneForCoords === 'function') {
     const detectedPickup = findZoneForCoords(st.pickupCoords.lat, st.pickupCoords.lng, st.allZones);
@@ -50,7 +291,6 @@ function evaluateRouteGeofenceValidation() {
     }
   }
 
-  // Validasi titik tujuan
   const dropCheck = validateDropoffCoordsForZone(
     st.dropoffCoords.lat,
     st.dropoffCoords.lng,
@@ -59,7 +299,6 @@ function evaluateRouteGeofenceValidation() {
   );
   if (!dropCheck.allowed) return dropCheck;
 
-  // Validasi semua titik singgah yang punya koordinat peta
   for (let i = 0; i < extraStops.length; i++) {
     const s = extraStops[i];
     if (s && Number.isFinite(Number(s.lat)) && Number.isFinite(Number(s.lng))) {
@@ -105,9 +344,9 @@ function getSavedPlaces() {
 async function saveCustomPlace(targetType) {
   const st = window.DOPEN_STATE;
   const coords = targetType === 'pickup' ? st.pickupCoords : st.dropoffCoords;
-  if (!coords) return showDopenToast('Tentukan titik lokasi di peta terlebih dahulu!', 'error');
+  if (!coords) return showDopenToast('Ketuk lokasi pada peta terlebih dahulu untuk menyimpannya!', 'error');
 
-  const labelName = await showDopenPrompt('Beri Nama Lokasi', 'cth: Rumah Naikolan, Kantor, Kos Adik');
+  const labelName = await showDopenPrompt('Beri Nama Lokasi', 'cth: Rumah Naikolan, Kios Mama, Kantor');
   if (!labelName) return;
 
   const list = getSavedPlaces();
@@ -222,9 +461,10 @@ async function renderCustomerForm() {
     return;
   }
 
-  if (typeof loadTerrainSurcharges === 'function') {
-    await loadTerrainSurcharges(st.activeZone.id);
-  }
+  await Promise.all([
+    typeof loadTerrainSurcharges === 'function' ? loadTerrainSurcharges(st.activeZone.id) : Promise.resolve(),
+    loadCustomerZoneLandmarks(st.activeZone.id)
+  ]);
 
   const suspendedBanner = st.profile?.is_suspended ? `
     <div class="bg-slate-900 text-amber-300 border-2 border-amber-400 rounded-2xl p-3.5 mb-3 text-xs shadow-sm animate-dopen-card">
@@ -510,12 +750,20 @@ function renderTransportAndCourierArea() {
     { id: 'dump_truck', title: 'Dump Truck', desc: 'Pasir/Proyek' }
   ];
 
+  const micSvg = `<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" x2="12" y1="19" y2="22"/></svg>`;
+
   document.getElementById('serviceDynamicArea').innerHTML = `
     <div class="space-y-2 mb-2.5 relative animate-dopen-card">
+      <!-- INPUT JEMPUT + TOMBOL SUARA MIC + SIMPAN -->
       <div class="flex gap-1.5 items-center">
         <span class="w-6 h-6 rounded-full bg-dopen text-white border border-amber-400 text-[11px] font-black flex items-center justify-center shrink-0">J</span>
-        <input id="pickupText" onfocus="mapClickMode='pickup'" oninput="searchLocation(this.value, 'pickup')" type="text" placeholder="Ketik atau ketuk titik jemput di peta..." class="w-full px-3 py-2 bg-white/95 border border-slate-300 focus:border-amber-500 rounded-xl text-xs font-semibold focus:outline-none" />
-        <button type="button" onclick="saveCustomPlace('pickup')" class="text-[10px] bg-amber-100 text-amber-900 px-2 py-2 rounded-xl font-extrabold shrink-0">+ Namai</button>
+        <div class="relative flex-1">
+          <input id="pickupText" onfocus="mapClickMode='pickup'" oninput="handleCustomerLocationInput(this.value, 'pickup')" type="text" placeholder="Ketik, sebut suara, atau ketuk peta..." class="w-full pl-3 pr-9 py-2 bg-white/95 border border-slate-300 focus:border-amber-500 rounded-xl text-xs font-semibold focus:outline-none" />
+          <button id="btnVoicePickup" type="button" onclick="startVoiceLocationSearch('pickup')" title="Sebutkan lokasi jemput pakai suara" class="absolute right-1 top-1/2 -translate-y-1/2 w-7 h-7 rounded-lg bg-blue-50 hover:bg-blue-100 text-dopen flex items-center justify-center transition active:scale-90">
+            ${micSvg}
+          </button>
+        </div>
+        <button type="button" onclick="saveCustomPlace('pickup')" title="Simpan lokasi jemput" class="text-[10px] bg-amber-100 text-amber-900 px-2 py-2 rounded-xl font-extrabold shrink-0">★</button>
       </div>
 
       ${extraStops.map((stopObj, idx) => `
@@ -527,19 +775,43 @@ function renderTransportAndCourierArea() {
         </div>
       `).join('')}
 
+      <!-- INPUT TUJUAN + TOMBOL SUARA MIC + PILIH PETA / SIMPAN -->
       <div class="flex gap-1.5 items-center">
         <span class="w-6 h-6 rounded-full bg-white text-dopen border-2 border-amber-500 text-[11px] font-black flex items-center justify-center shrink-0">T</span>
-        <input id="dropoffText" onfocus="mapClickMode='dropoff'" oninput="searchLocation(this.value, 'dropoff')" type="text" placeholder="Ketik atau ketuk titik tujuan di peta..." class="w-full px-3 py-2 bg-white/95 border border-slate-300 focus:border-amber-500 rounded-xl text-xs font-semibold focus:outline-none" />
-        ${st.dropoffCoords ? `<button type="button" onclick="saveCustomPlace('dropoff')" class="text-[10px] bg-amber-100 text-amber-900 px-2 py-2 rounded-xl font-extrabold shrink-0">+ Namai</button>` : ''}
+        <div class="relative flex-1">
+          <input id="dropoffText" onfocus="mapClickMode='dropoff'" oninput="handleCustomerLocationInput(this.value, 'dropoff')" type="text" placeholder="Mau ke mana? Ketik atau tekan 🎤..." class="w-full pl-3 pr-9 py-2 bg-white/95 border border-slate-300 focus:border-amber-500 rounded-xl text-xs font-semibold focus:outline-none" />
+          <button id="btnVoiceDropoff" type="button" onclick="startVoiceLocationSearch('dropoff')" title="Sebutkan tujuan pakai suara" class="absolute right-1 top-1/2 -translate-y-1/2 w-7 h-7 rounded-lg bg-blue-50 hover:bg-blue-100 text-dopen flex items-center justify-center transition active:scale-90">
+            ${micSvg}
+          </button>
+        </div>
+        ${st.dropoffCoords
+          ? `<button type="button" onclick="saveCustomPlace('dropoff')" title="Simpan nama tujuan ini" class="text-[10px] bg-amber-100 text-amber-900 px-2 py-2 rounded-xl font-extrabold shrink-0">+ Namai</button>`
+          : `<button type="button" onclick="activateManualMapPin('dropoff')" title="Tandai langsung di peta" class="text-[10px] bg-blue-100 text-dopen px-2 py-2 rounded-xl font-extrabold shrink-0">📍 Peta</button>`}
       </div>
 
-      ${savedPlaces.length > 0 ? `
-        <div class="flex gap-1.5 overflow-x-auto py-0.5">
-          ${savedPlaces.map((pl, i) => `<button type="button" onclick="applySavedPlace('dropoff', ${i})" class="px-2.5 py-1 rounded-full bg-white/95 text-dopen border border-blue-200 text-[10px] font-extrabold shrink-0">★ ${pl.name}</button>`).join('')}
+      <!-- DAFTAR SARAN (PATOKAN LOKAL + PETA GLOBAL + FALLBACK TANDAI PETA) -->
+      <div id="addressSuggestions" class="hidden bg-white border-2 border-amber-400 rounded-xl shadow-lg max-h-52 overflow-y-auto z-30"></div>
+
+      <!-- TOMBOL CEPAT PATOKAN LOKAL BERGAMBAR (RAMAH PELANGGAN TANPA KETIK) -->
+      ${cachedZoneLandmarks.length > 0 ? `
+        <div class="space-y-1 pt-0.5">
+          <div class="text-[10px] font-extrabold text-slate-600">Pilih Cepat Tujuan (${st.activeZone?.zone_name}):</div>
+          <div class="flex gap-1.5 overflow-x-auto pb-1">
+            ${cachedZoneLandmarks.map((lm, i) => `
+              <button type="button" onclick="pickLocalLandmark('dropoff', ${i})" class="px-2.5 py-1.5 rounded-xl bg-white/95 hover:bg-blue-50 text-slate-800 border-2 border-blue-200 hover:border-amber-400 text-[11px] font-extrabold shrink-0 flex items-center gap-1 shadow-sm transition active:scale-95">
+                <span>${CUST_LANDMARK_ICONS[lm.category] || '📍'}</span>
+                <span>${escCustHtml(lm.name)}</span>
+              </button>
+            `).join('')}
+          </div>
         </div>
       ` : ''}
 
-      <div id="addressSuggestions" class="hidden bg-white border-2 border-amber-400 rounded-xl shadow-lg max-h-40 overflow-y-auto z-30"></div>
+      ${savedPlaces.length > 0 ? `
+        <div class="flex gap-1.5 overflow-x-auto py-0.5">
+          ${savedPlaces.map((pl, i) => `<button type="button" onclick="applySavedPlace('dropoff', ${i})" class="px-2.5 py-1 rounded-full bg-amber-50/95 text-amber-900 border border-amber-300 text-[10px] font-extrabold shrink-0">★ ${escCustHtml(pl.name)}</button>`).join('')}
+        </div>
+      ` : ''}
 
       <div class="flex flex-wrap gap-1.5 pt-0.5">
         <button type="button" onclick="isOrderForOther=false; renderTransportAndCourierArea();" class="px-2.5 py-1 rounded-xl text-[11px] font-extrabold border transition ${!isOrderForOther ? 'bg-dopen text-white border-amber-400' : 'bg-white/90 text-slate-700 border-slate-200'}">
@@ -583,7 +855,7 @@ function renderTransportAndCourierArea() {
 
     ${!isStage2Complete ? `
       <div class="bg-blue-50/90 border border-amber-300 rounded-xl p-2.5 text-center text-[11px] font-bold text-dopen">
-        Ketuk langsung pada peta untuk menentukan titik tujuan Anda
+        Tekan <strong>🎤 Suara</strong>, pilih <strong>Patokan Cepat</strong>, atau ketuk langsung pada peta untuk menentukan tujuan
       </div>
     ` : `
       <div id="fareSummaryBox" class="bg-white/95 backdrop-blur-md border-2 ${geoCheck.allowed ? 'border-amber-400' : 'border-red-500'} rounded-2xl p-3 text-xs shadow-xl space-y-2 animate-dopen-card">
@@ -624,6 +896,8 @@ function renderTransportAndCourierArea() {
           <div class="flex justify-between text-amber-700 font-semibold"><span>Diskon Promo</span><span id="discountDisplay">- Rp ${discountVal.toLocaleString('id-ID')}</span></div>
           <div class="flex justify-between text-base font-black text-dopen border-t border-blue-200 pt-1.5"><span>Total Bayar</span><span id="finalFareDisplay">Rp ${totalWithStops.toLocaleString('id-ID')}</span></div>
         </div>
+
+        <input id="customerLandmarkNote" type="text" placeholder="Patokan jemput/rumah (opsional, cth: Depan Kios, Pagar Biru)..." class="w-full px-2.5 py-1.5 border border-slate-200 rounded-xl text-xs bg-slate-50 font-semibold" />
 
         <div class="flex gap-1.5"><input id="promoInput" type="text" placeholder="Kode promo..." class="w-full px-2.5 py-1.5 border border-slate-200 rounded-xl text-xs uppercase bg-white font-bold" /><button onclick="applyPromoCode()" class="bg-slate-800 text-white text-xs px-3 py-1.5 rounded-xl font-bold">Pakai</button></div>
         <p id="promoMsg" class="hidden"></p>
@@ -1264,7 +1538,6 @@ async function submitOrder() {
   const st = window.DOPEN_STATE;
   if (!st.dropoffCoords || safeMoney(st.distanceKm) <= 0) return showDopenToast('Tentukan titik tujuan terlebih dahulu!', 'error');
 
-  // Kunci Validasi Geofence (Anti-Seberang Laut / Anti-Hutan / Boleh Antar-Kantong & 1 Daratan)
   const geoCheck = evaluateRouteGeofenceValidation();
   if (!geoCheck.allowed) {
     return showDopenAlert('Tujuan di Luar Area Layanan', geoCheck.reason);
@@ -1294,8 +1567,10 @@ async function submitOrder() {
   const passengerPhone = isOrderForOther
     ? (document.getElementById('passengerPhoneInput')?.value.trim() || '')
     : (document.getElementById('recipientPhoneInput')?.value.trim() || '');
+  const landmarkNote = document.getElementById('customerLandmarkNote')?.value.trim() || '';
 
   const noteParts = [];
+  if (landmarkNote) noteParts.push(`Patokan: ${landmarkNote}`);
   if (terrain.matchedAreas.length > 0) noteParts.push(`Medan: ${terrain.matchedAreas.join(', ')} (+Rp ${terrain.extraAmount.toLocaleString('id-ID')})`);
   if (isOrderForOther && passengerName) noteParts.push(`Jemput Tamu: ${passengerName}`);
   if (st.selectedService === 'kurir_barang' && document.getElementById('itemDescInput')?.value) {

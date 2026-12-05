@@ -2,7 +2,7 @@
 <html lang="id">
 <head>
 <meta charset="UTF-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=3.0" />
 <meta name="theme-color" content="#0B3E8C" />
 <meta name="apple-mobile-web-app-capable" content="yes" />
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
@@ -35,7 +35,16 @@ tailwind.config = {
 </script>
 
 <style>
-body { font-family: 'Montserrat', sans-serif; }
+html { font-size: 16px; }
+@media (max-width: 1023px) {
+  html { font-size: 16.5px; }
+  html.dopen-font-lg { font-size: 18.5px; }
+}
+@media (min-width: 1024px) {
+  html.dopen-font-lg { font-size: 17.5px; }
+}
+body { font-family: 'Montserrat', sans-serif; overflow-x: hidden; }
+  
 .bg-dopen { background-color: #1264D8; }
 .bg-dopen-hero { background: linear-gradient(155deg, #051E4A 0%, #1264D8 55%, #1E78F5 100%); }
 .text-dopen { color: #1264D8; }

@@ -1,6 +1,12 @@
-// app-driver.js - Dashboard Mitra Driver (Verifikasi NIK/KTP/SIM/STNK, Rekening Bank, Kit, Branding, Auto-Roaming, Filter Jarak Radar Multi-Kantong, WA Pelanggan, Foto Bukti Serah-Terima, Klaim Insiden & Potong Cicilan Otomatis)
+// app-driver.js - Dashboard Mitra Driver (Filter Armada Motor/Mobil, Navigasi Google Maps 1-Klik, Auto-Refresh Radar 12d + Audio & Getar, Detektor Sinyal Putus, Verifikasi NIK/Berkas, Bank, Kit, Branding, Crowdsourcing Lokasi & Cicilan Otomatis)
 let showDriverBankForm = false;
 let driverRadarMaxKm = 7; // Default 7 km agar driver fokus ke kantong zona sekitar (5 / 7 / 15 / 0=Semua)
+let driverRadarAutoRefreshInterval = null;
+let driverHasActiveOrder = false;
+let driverSeenOrderIds = new Set();
+let driverRadarInitialized = false;
+let driverLastRenderSignature = '';
+let driverAudioCtx = null;
 
 function fmtRpDriver(val) {
   return 'Rp ' + (Number(val) || 0).toLocaleString('id-ID');
@@ -19,7 +25,139 @@ function formatDrvWaPhone(rawPhone) {
 
 function setDriverRadarRadius(km) {
   driverRadarMaxKm = Number(km) || 0;
-  loadDriverOrders();
+  driverLastRenderSignature = '';
+  loadDriverOrders(false);
+}
+
+// =========================================================================
+// 0. DETEKTOR SINYAL PUTUS GLOBAL, AUDIO NADA DERING & FILTER ARMADA
+// =========================================================================
+function initDopenNetworkBanner() {
+  if (window._dopenNetBannerInit) return;
+  window._dopenNetBannerInit = true;
+
+  const updateNetBanner = () => {
+    let banner = document.getElementById('dopenOfflineBanner');
+    if (!navigator.onLine) {
+      if (!banner) {
+        banner = document.createElement('div');
+        banner.id = 'dopenOfflineBanner';
+        banner.className = 'fixed top-0 left-0 right-0 z-[120] bg-red-600 text-white text-center text-xs font-extrabold py-2 px-3 shadow-lg border-b-2 border-amber-300';
+        banner.innerHTML = '⚠️ Koneksi internet terputus — Menunggu sinyal kembali agar pesanan tetap sinkron...';
+        document.body.appendChild(banner);
+      }
+      banner.classList.remove('hidden');
+    } else if (banner) {
+      banner.classList.add('hidden');
+      if (typeof showDopenToast === 'function') {
+        showDopenToast('✓ Koneksi internet tersambung kembali!');
+      }
+    }
+  };
+
+  window.addEventListener('offline', updateNetBanner);
+  window.addEventListener('online', updateNetBanner);
+  if (!navigator.onLine) updateNetBanner();
+}
+initDopenNetworkBanner();
+
+function unlockAndPlayDriverTone(mode = 'online') {
+  try {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return;
+    if (!driverAudioCtx) driverAudioCtx = new AudioCtx();
+    if (driverAudioCtx.state === 'suspended') driverAudioCtx.resume();
+
+    const now = driverAudioCtx.currentTime;
+    const playBeep = (freq, startOffset, duration, peakGain = 0.22) => {
+      const osc = driverAudioCtx.createOscillator();
+      const gain = driverAudioCtx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, now + startOffset);
+      gain.gain.setValueAtTime(0.001, now + startOffset);
+      gain.gain.exponentialRampToValueAtTime(peakGain, now + startOffset + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + startOffset + duration);
+      osc.connect(gain);
+      gain.connect(driverAudioCtx.destination);
+      osc.start(now + startOffset);
+      osc.stop(now + startOffset + duration + 0.02);
+    };
+
+    if (mode === 'new_order') {
+      playBeep(880, 0.00, 0.16, 0.28);
+      playBeep(1175, 0.18, 0.16, 0.28);
+      playBeep(1320, 0.36, 0.26, 0.30);
+      if (navigator.vibrate) navigator.vibrate([260, 120, 260]);
+    } else {
+      playBeep(520, 0.00, 0.10, 0.16);
+      playBeep(780, 0.12, 0.14, 0.18);
+    }
+  } catch (e) {}
+}
+
+function testDriverRingtone() {
+  unlockAndPlayDriverTone('new_order');
+  showDopenToast('🔊 Nada dering orderan aktif! Pastikan volume HP tidak disenyapkan.');
+}
+
+function isOrderCompatibleWithDriver(order, profile) {
+  if (!order || !profile) return true;
+  const isCarDriver = profile.vehicle_type === 'mobil';
+  const svc = String(order.service_type || '').toLowerCase();
+  const sub = String(order.vehicle_subtype || '').toLowerCase();
+
+  const isHeavyCargo = svc === 'kurir_barang' && (sub === 'pick_up' || sub === 'dump_truck');
+  const isCarOrder = svc === 'mobil' || isHeavyCargo;
+
+  return isCarDriver ? isCarOrder : !isCarOrder;
+}
+
+function formatOrderFleetLabel(order) {
+  const svc = String(order?.service_type || '').toLowerCase();
+  const sub = String(order?.vehicle_subtype || '').toLowerCase();
+  if (svc === 'mobil') {
+    if (sub === 'mobil_sedang') return 'Mobil Sedang';
+    if (sub === 'mobil_besar') return 'Mobil Besar';
+    return 'Mobil Kecil';
+  }
+  if (svc === 'kurir_barang') {
+    if (sub === 'pick_up') return 'Pick Up';
+    if (sub === 'dump_truck') return 'Dump Truck';
+    return 'Motor Kurir';
+  }
+  if (svc === 'dopen_food') return 'UMKM / Food';
+  if (svc === 'titip_belanja') return 'Titip Belanja';
+  if (svc === 'isi_galon') return 'Galon PP';
+  if (svc === 'ojek_motor') return 'Dopen Motor';
+  return (sub || svc || 'Order').replace(/_/g, ' ');
+}
+
+function buildDriverGmapsNavUrl(lat, lng, fallbackAddr) {
+  const hasCoords = Number.isFinite(Number(lat)) && Number.isFinite(Number(lng)) && Number(lat) !== 0 && Number(lng) !== 0;
+  const dest = hasCoords
+    ? `${Number(lat)},${Number(lng)}`
+    : encodeURIComponent(String(fallbackAddr || '').trim());
+  if (!dest) return '';
+  return `https://www.google.com/maps/dir/?api=1&destination=${dest}&travelmode=driving`;
+}
+
+function stopDriverRadarAutoRefresh() {
+  if (driverRadarAutoRefreshInterval) {
+    clearInterval(driverRadarAutoRefreshInterval);
+    driverRadarAutoRefreshInterval = null;
+  }
+}
+
+function startDriverRadarAutoRefresh() {
+  stopDriverRadarAutoRefresh();
+  driverRadarAutoRefreshInterval = setInterval(() => {
+    const st = window.DOPEN_STATE;
+    if (!st?.isDriverOnline) return stopDriverRadarAutoRefresh();
+    if (driverHasActiveOrder) return;
+    if (st.currentTab === 'home' && document.getElementById('driverOrdersArea')) {
+      loadDriverOrders(true);
+    }
+  }, 12000);
 }
 
 function validateDriverNikLocal(rawNik) {
@@ -351,7 +489,7 @@ async function submitDriverDailySelfie() {
 }
 
 // =========================================================================
-// 4. DASHBOARD RADAR DRIVER & GO ONLINE / OFFLINE (AUTO-ROAMING LINTAS KOTA)
+// 4. DASHBOARD RADAR DRIVER & GO ONLINE / OFFLINE (AUTO-ROAMING + AUDIO + AUTO-REFRESH)
 // =========================================================================
 async function toggleDriverOnline() {
   const st = window.DOPEN_STATE;
@@ -385,6 +523,10 @@ async function toggleDriverOnline() {
   };
 
   if (st.isDriverOnline) {
+    unlockAndPlayDriverTone('online');
+    driverRadarInitialized = false;
+    driverLastRenderSignature = '';
+
     const lat = st.pickupCoords?.lat || Number(zone?.center_lat) || -10.1772;
     const lng = st.pickupCoords?.lng || Number(zone?.center_lng) || 123.6070;
     await pushLoc(lat, lng);
@@ -401,15 +543,20 @@ async function toggleDriverOnline() {
           pushLoc(pos.coords.latitude, pos.coords.longitude);
           if (st.activeZone?.id && st.activeZone.id !== prevZoneId) {
             showDopenToast(`Memasuki area ${st.activeZone.zone_name} — Radar order diperbarui!`);
-            if (st.currentTab === 'home') loadDriverOrders();
+            if (st.currentTab === 'home') loadDriverOrders(false);
           }
         });
       }
     }, 15000);
 
-    showDopenToast('Radar Driver AKTIF! Menunggu orderan masuk.');
+    startDriverRadarAutoRefresh();
+    showDopenToast('Radar Driver AKTIF! Nada dering & pantauan otomatis 12 detik menyala.');
   } else {
     if (gpsInterval) clearInterval(gpsInterval);
+    stopDriverRadarAutoRefresh();
+    driverSeenOrderIds.clear();
+    driverRadarInitialized = false;
+    driverLastRenderSignature = '';
     await window.sb.from('driver_locations').update({ is_online: false }).eq('driver_id', st.user.id);
     showDopenToast('Anda sekarang OFFLINE.');
   }
@@ -455,7 +602,6 @@ async function renderDriverHome() {
   if (simDays !== null && simDays <= 30) docAlerts.push(simDays < 0 ? 'SIM Anda sudah MATI' : `SIM habis dalam ${simDays} hari`);
   if (stnkDays !== null && stnkDays <= 30) docAlerts.push(stnkDays < 0 ? 'STNK Anda sudah MATI' : `STNK habis dalam ${stnkDays} hari`);
 
-  // Deteksi nama Kantong Zona driver saat ini (misal: Waiwerang / Tanah Boleng / Pepak Kelu)
   let currentPocketLabel = '';
   if (st.pickupCoords && typeof findZoneAndPocketForCoords === 'function') {
     const hit = findZoneAndPocketForCoords(st.pickupCoords.lat, st.pickupCoords.lng, st.allZones);
@@ -548,11 +694,13 @@ async function renderDriverHome() {
     </div>
   `;
 
-  loadDriverOrders();
+  driverLastRenderSignature = '';
+  if (st.isDriverOnline) startDriverRadarAutoRefresh();
+  loadDriverOrders(false);
   if (typeof loadDriverOdometerWidget === 'function') loadDriverOdometerWidget();
 }
 
-async function loadDriverOrders() {
+async function loadDriverOrders(isSilentRefresh = false) {
   const st = window.DOPEN_STATE;
   const area = document.getElementById('driverOrdersArea');
   if (!area || !st.user) return;
@@ -566,6 +714,8 @@ async function loadDriverOrders() {
     .limit(1);
 
   if (myActive && myActive.length > 0) {
+    driverHasActiveOrder = true;
+    driverLastRenderSignature = '';
     const o = myActive[0];
     let custInfo = null;
     if (o.customer_id) {
@@ -578,10 +728,18 @@ async function loadDriverOrders() {
     const waIntro = encodeURIComponent(`Halo Kak, saya mitra Driver Dopen (${st.profile?.full_name || ''}, ${st.profile?.plate_number || ''}) untuk order ${o.order_code}.`);
     const needDeliveryProof = ['kurir_barang', 'dopen_food', 'titip_belanja', 'isi_galon'].includes(o.service_type);
 
+    const isHeadingDropoff = o.status === 'on_trip';
+    const primaryNavUrl = isHeadingDropoff
+      ? buildDriverGmapsNavUrl(o.dropoff_lat, o.dropoff_lng, o.dropoff_address)
+      : buildDriverGmapsNavUrl(o.pickup_lat, o.pickup_lng, o.pickup_address);
+    const primaryNavLabel = isHeadingDropoff
+      ? '🗺️ Arah ke Titik Tujuan (Google Maps)'
+      : '🗺️ Arah ke Titik Jemput (Google Maps)';
+
     area.innerHTML = `
       <div class="bg-white border-2 border-amber-400 rounded-3xl p-4 space-y-3 text-xs shadow-md animate-dopen-card">
-        <div class="flex justify-between items-center">
-          <span class="px-2.5 py-1 rounded-xl bg-blue-50 text-dopen font-black uppercase">${o.order_code} • ${o.service_type}</span>
+        <div class="flex justify-between items-center gap-1.5">
+          <span class="px-2.5 py-1 rounded-xl bg-blue-50 text-dopen font-black uppercase">${o.order_code} • ${formatOrderFleetLabel(o)}</span>
           <span class="px-2.5 py-1 rounded-xl bg-amber-100 text-amber-900 font-black uppercase">${o.status.replace('_', ' ')}</span>
         </div>
 
@@ -592,6 +750,12 @@ async function loadDriverOrders() {
           ${o.stops_info ? `<div class="pt-1 border-t border-slate-200 text-amber-800 font-bold">Catatan/Item: ${o.stops_info}</div>` : (o.item_description ? `<div class="pt-1 border-t border-slate-200 text-amber-800 font-bold">Item: ${o.item_description}</div>` : '')}
           ${o.recipient_name ? `<div class="pt-1 border-t border-slate-200 text-dopen font-bold">Penerima/Tamu: ${o.recipient_name} (${o.recipient_phone || '-'})</div>` : ''}
         </div>
+
+        ${primaryNavUrl ? `
+          <a href="${primaryNavUrl}" target="_blank" rel="noopener" class="block w-full text-center py-2.5 rounded-2xl bg-gradient-to-r from-[#0B3E8C] to-[#1264D8] hover:brightness-110 text-white font-black text-xs border-2 border-amber-400 shadow transition">
+            ${primaryNavLabel}
+          </a>
+        ` : ''}
 
         ${(custWa || recWa) ? `
           <div class="grid grid-cols-2 gap-2">
@@ -641,6 +805,8 @@ async function loadDriverOrders() {
     return;
   }
 
+  driverHasActiveOrder = false;
+
   if (!st.isDriverOnline) {
     area.innerHTML = `
       <div class="bg-slate-50 border border-slate-200 rounded-3xl p-8 text-center space-y-1.5 animate-dopen-card">
@@ -657,13 +823,16 @@ async function loadDriverOrders() {
     .in('status', ['searching', 'ready_for_pickup'])
     .is('driver_id', null)
     .order('created_at', { ascending: false })
-    .limit(30);
+    .limit(35);
   if (st.activeZone?.id) q = q.eq('zone_id', st.activeZone.id);
   const { data: rawOpenOrders } = await q;
 
+  // Saring ketat sesuai jenis armada driver (Motor vs Mobil/Pick Up)
+  const fleetMatchedOrders = (rawOpenOrders || []).filter((o) => isOrderCompatibleWithDriver(o, st.profile));
+
   // Hitung jarak driver ke titik jemput & urutkan dari terdekat
   const hasDrvGps = Boolean(st.pickupCoords && Number.isFinite(Number(st.pickupCoords.lat)) && Number.isFinite(Number(st.pickupCoords.lng)));
-  const enrichedOrders = (rawOpenOrders || []).map((o) => {
+  const enrichedOrders = fleetMatchedOrders.map((o) => {
     let distKm = null;
     if (hasDrvGps && Number.isFinite(Number(o.pickup_lat)) && Number.isFinite(Number(o.pickup_lng)) && typeof getDistanceKmBetween === 'function') {
       distKm = getDistanceKmBetween(Number(st.pickupCoords.lat), Number(st.pickupCoords.lng), Number(o.pickup_lat), Number(o.pickup_lng));
@@ -684,6 +853,28 @@ async function loadDriverOrders() {
   });
   const hiddenFarCount = enrichedOrders.length - visibleOrders.length;
 
+  // Bunyikan nada dering & getar jika ada order BARU yang masuk ke radar
+  let hasBrandNewOrder = false;
+  visibleOrders.forEach((o) => {
+    if (!driverSeenOrderIds.has(o.id)) {
+      if (driverRadarInitialized) hasBrandNewOrder = true;
+      driverSeenOrderIds.add(o.id);
+    }
+  });
+  driverRadarInitialized = true;
+
+  if (hasBrandNewOrder) {
+    unlockAndPlayDriverTone('new_order');
+    showDopenToast('🔔 Orderan baru masuk di sekitar Anda!');
+  }
+
+  // Cegah re-render berkedip saat auto-refresh jika daftar order belum berubah
+  const renderSig = `${driverRadarMaxKm}|${hiddenFarCount}|` + visibleOrders.map(o => `${o.id}:${o._distToPickup !== null ? o._distToPickup.toFixed(1) : 'x'}`).join(',');
+  if (isSilentRefresh && renderSig === driverLastRenderSignature) {
+    return;
+  }
+  driverLastRenderSignature = renderSig;
+
   const radiusChips = [
     { km: 5, label: '≤ 5 km' },
     { km: 7, label: '≤ 7 km' },
@@ -691,11 +882,19 @@ async function loadDriverOrders() {
     { km: 0, label: 'Semua' }
   ];
 
+  const fleetTag = st.profile?.vehicle_type === 'mobil' ? 'Armada Mobil' : 'Armada Motor';
+
   area.innerHTML = `
     <div class="space-y-2 mb-1">
-      <div class="flex justify-between items-center">
-        <span class="font-black text-xs text-slate-800">Radar Orderan (${visibleOrders.length}${hiddenFarCount > 0 ? ` • +${hiddenFarCount} jauh` : ''})</span>
-        <button onclick="loadDriverOrders()" class="text-[11px] font-extrabold text-dopen underline">Refresh</button>
+      <div class="flex justify-between items-center gap-2">
+        <div class="flex items-center gap-1.5 min-w-0">
+          <span class="font-black text-xs text-slate-800 truncate">Radar ${fleetTag} (${visibleOrders.length}${hiddenFarCount > 0 ? ` • +${hiddenFarCount} jauh` : ''})</span>
+          <span class="px-1.5 py-0.5 rounded-full bg-emerald-100 text-emerald-700 font-black text-[9px] shrink-0">● Auto</span>
+        </div>
+        <div class="flex items-center gap-2 shrink-0">
+          <button type="button" onclick="testDriverRingtone()" class="text-[10px] font-extrabold text-amber-700 bg-amber-50 border border-amber-300 px-2 py-0.5 rounded-lg">🔊 Tes Suara</button>
+          <button type="button" onclick="driverLastRenderSignature=''; loadDriverOrders(false);" class="text-[11px] font-extrabold text-dopen underline">Refresh</button>
+        </div>
       </div>
       <div class="flex items-center gap-1.5 overflow-x-auto pb-0.5">
         <span class="text-[10px] font-bold text-slate-500 shrink-0">Jarak Jemput:</span>
@@ -715,7 +914,7 @@ async function loadDriverOrders() {
         <div class="p-4 bg-white border-2 border-slate-200 hover:border-amber-400 rounded-2xl text-xs space-y-2 shadow-sm animate-dopen-card">
           <div class="flex justify-between items-center gap-1.5">
             <div class="flex flex-wrap items-center gap-1.5">
-              <span class="font-black text-dopen">${o.order_code} • ${o.service_type}</span>
+              <span class="font-black text-dopen">${o.order_code} • ${formatOrderFleetLabel(o)}</span>
               ${distBadge}
             </div>
             <div class="flex items-center gap-1.5 shrink-0">
@@ -726,6 +925,7 @@ async function loadDriverOrders() {
           <div class="text-slate-600 space-y-0.5">
             <div><strong>Jemput:</strong> ${o.pickup_address}</div>
             <div><strong>Tujuan:</strong> ${o.dropoff_address}</div>
+            ${o.item_description ? `<div class="text-amber-800 font-semibold"><strong>Catatan:</strong> ${o.item_description}</div>` : ''}
           </div>
           <button onclick="acceptDriverOrder('${o.id}')" class="w-full bg-dopen hover:bg-blue-700 text-white font-extrabold py-2.5 rounded-xl border border-amber-400 shadow">
             Ambil Orderan Ini
@@ -735,12 +935,12 @@ async function loadDriverOrders() {
     }).join('') || `
       <div class="bg-blue-50/50 border border-blue-200 rounded-3xl p-6 text-center space-y-2">
         <div class="font-extrabold text-dopen text-sm">
-          ${hiddenFarCount > 0 ? `Belum ada order dalam radius ${driverRadarMaxKm} km` : 'Mencari Orderan di Sekitar...'}
+          ${hiddenFarCount > 0 ? `Belum ada order ${fleetTag} dalam radius ${driverRadarMaxKm} km` : `Mencari Orderan ${fleetTag} di Sekitar...`}
         </div>
         <p class="text-[11px] text-slate-500">
           ${hiddenFarCount > 0
             ? `Ada <strong>${hiddenFarCount} orderan</strong> di kantong zona lain yang lebih jauh dari lokasi Anda.`
-            : 'Tetap standby di area ramai. Nada dering otomatis berbunyi saat ada pesanan masuk.'}
+            : 'Radar menyegarkan otomatis tiap 12 detik & bunyi dering menyala begitu pesanan masuk.'}
         </p>
         ${hiddenFarCount > 0 ? `<button type="button" onclick="setDriverRadarRadius(0)" class="px-4 py-2 rounded-xl bg-dopen text-white font-extrabold text-[11px] border border-amber-400">Lihat Semua Order (${hiddenFarCount})</button>` : ''}
       </div>
@@ -754,7 +954,19 @@ async function acceptDriverOrder(orderId) {
   const minCashBal = Number(zone?.min_driver_cash_balance ?? 10000);
   const currentBal = Number(st.profile?.wallet_balance || 0);
 
-  const { data: targetOrd } = await window.sb.from('orders').select('id, payment_status').eq('id', orderId).single();
+  const { data: targetOrd } = await window.sb
+    .from('orders')
+    .select('id, payment_status, service_type, vehicle_subtype')
+    .eq('id', orderId)
+    .single();
+
+  if (targetOrd && !isOrderCompatibleWithDriver(targetOrd, st.profile)) {
+    return showDopenAlert(
+      'Jenis Armada Tidak Sesuai',
+      `Orderan ini diperuntukkan bagi <strong>${formatOrderFleetLabel(targetOrd)}</strong>, tidak sesuai dengan jenis kendaraan akun Anda.`
+    );
+  }
+
   if (targetOrd && targetOrd.payment_status !== 'paid' && currentBal < minCashBal) {
     return showDopenAlert(
       'Saldo Belum Mencukupi',
@@ -768,14 +980,14 @@ async function acceptDriverOrder(orderId) {
   }).eq('id', orderId).is('driver_id', null);
 
   if (error) return showDopenToast('Orderan sudah diambil driver lain.', 'error');
-  showDopenToast('Orderan berhasil diambil! Segera menuju titik jemput.');
-  loadDriverOrders();
+  showDopenToast('Orderan berhasil diambil! Ketuk tombol Google Maps untuk navigasi ke titik jemput.');
+  loadDriverOrders(false);
 }
 
 async function updateDriverOrderStep(orderId, nextStatus, msg) {
   await window.sb.from('orders').update({ status: nextStatus }).eq('id', orderId);
   showDopenToast(msg);
-  loadDriverOrders();
+  loadDriverOrders(false);
 }
 
 async function completeDriverOrder(orderId) {
@@ -870,6 +1082,8 @@ async function completeDriverOrder(orderId) {
     } catch (e) {}
 
     await refreshProfile();
+    driverHasActiveOrder = false;
+    driverLastRenderSignature = '';
     const extras = [];
     if (kitDeduct > 0) extras.push(`Kit ${fmtRpDriver(kitDeduct)}`);
     if (pitDeducted > 0) extras.push(`Pitstop ${fmtRpDriver(pitDeducted)}`);

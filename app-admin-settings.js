@@ -862,9 +862,9 @@ async function createNewZone() {
   let lat = Number(document.getElementById('newZoneLat').value);
   let lng = Number(document.getElementById('newZoneLng').value);
   let rad = Math.max(2, Number(document.getElementById('newZoneRadius')?.value) || 25);
-  const poly = Array.isArray(window.DOPEN_DRAFT_POLYGON) && window.DOPEN_DRAFT_POLYGON.length >= 3
-    ? window.DOPEN_DRAFT_POLYGON
-    : null;
+  const poly = (typeof hasZonePolygon === 'function' && hasZonePolygon(window.DOPEN_DRAFT_POLYGON))
+  ? window.DOPEN_DRAFT_POLYGON
+  : null;
 
   if (poly && (!lat || !lng) && typeof computePolygonMetrics === 'function') {
     const m = computePolygonMetrics(poly);
@@ -893,7 +893,7 @@ async function createNewZone() {
   if (error) return showDopenAlert('Gagal Membuka Wilayah', error.message);
 
   window.DOPEN_DRAFT_POLYGON = null;
-  await logAdminActivity('CREATE_CITY', name, `${poly ? `Poligon ${poly.length} titik` : `Radius ${rad}km`} • Grup: ${landmass || '-'}`, data?.id);
+  await logAdminActivity('CREATE_CITY', name, `${poly ? (typeof getZonePolygonSummary === 'function' ? getZonePolygonSummary(poly) : 'Poligon aktif') : `Radius ${rad}km`} • Grup: ${landmass || '-'}`, data?.id);
   showDopenToast(`Wilayah ${name} resmi aktif!`);
   renderAdminSettingsTab();
 }

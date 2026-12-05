@@ -904,6 +904,24 @@ function autoDetectActiveZone(lat, lng) {
   }
 }
 
+function initDopenFontScale() {
+  try {
+    const isLarge = localStorage.getItem('dopen_font_lg') === '1';
+    document.documentElement.classList.toggle('dopen-font-lg', isLarge);
+  } catch (e) {}
+}
+initDopenFontScale();
+
+function toggleDopenFontScale() {
+  const next = !document.documentElement.classList.contains('dopen-font-lg');
+  document.documentElement.classList.toggle('dopen-font-lg', next);
+  try { localStorage.setItem('dopen_font_lg', next ? '1' : '0'); } catch (e) {}
+  showDopenToast(next ? 'Mode Huruf Besar AKTIF (lebih jelas dibaca)' : 'Ukuran huruf kembali Normal');
+  if (typeof switchTab === 'function' && window.DOPEN_STATE?.currentTab) {
+    switchTab(window.DOPEN_STATE.currentTab);
+  }
+}
+
 function renderEmbeddedUserStrip() {
   const st = window.DOPEN_STATE;
   const p = st.profile;
@@ -945,10 +963,20 @@ function renderEmbeddedUserStrip() {
             </div>
           </div>
         </button>
-        <div class="text-right">
-          <div class="text-[10px] text-amber-200 font-semibold">${isAnyAdmin() ? 'Akses Panel' : (isPitstopHead() ? 'Unit Layanan' : 'Saldo Dopen')}</div>
-          <div class="text-sm font-black text-white">${isAnyAdmin() ? (isSuperAdmin() ? 'FULL RBAC' : 'CABANG') : (isPitstopHead() ? 'PITSTOP POSKO' : 'Rp ' + Number(p.wallet_balance).toLocaleString('id-ID'))}</div>
-        </div>
+        <div class="flex items-center gap-2">
+  <button
+    type="button"
+    onclick="toggleDopenFontScale()"
+    title="Ubah ukuran huruf (Normal / Besar)"
+    class="px-2 py-1.5 rounded-xl border text-[11px] font-black transition active:scale-95 shrink-0 ${document.documentElement.classList.contains('dopen-font-lg') ? 'bg-amber-400 text-slate-900 border-white shadow' : 'bg-white/15 hover:bg-white/25 text-amber-200 border-amber-300/60'}"
+  >
+    ${document.documentElement.classList.contains('dopen-font-lg') ? 'A-' : 'A+'}
+  </button>
+  <div class="text-right">
+    <div class="text-[10px] text-amber-200 font-semibold">${isAnyAdmin() ? 'Akses Panel' : (isPitstopHead() ? 'Unit Layanan' : 'Saldo Dopen')}</div>
+    <div class="text-sm font-black text-white">${isAnyAdmin() ? (isSuperAdmin() ? 'FULL RBAC' : 'CABANG') : (isPitstopHead() ? 'PITSTOP POSKO' : 'Rp ' + Number(p.wallet_balance).toLocaleString('id-ID'))}</div>
+  </div>
+</div>
       </div>
     </div>
     ${pinnedAnnouncement ? `<div class="bg-amber-50 border-2 border-amber-400 rounded-2xl px-3.5 py-2.5 mb-2.5 flex items-start gap-2 text-xs text-slate-800 shadow-sm"><div class="shrink-0 mt-0.5">${DOPEN_ICONS.pin}</div><div class="font-semibold leading-snug">${pinnedAnnouncement}</div></div>` : ''}

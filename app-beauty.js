@@ -1,4 +1,6 @@
-// app-beauty.js - Beauty & Grooming Lengkap (Murni Pemesanan di Pelanggan + Panduan Mitra, Dashboard Khusus Role beauty_partner, Rating & Ulasan, Auto-Refresh + Nada Dering Mitra, & Buku Kas Super Admin / Admin Kota)
+// app-beauty.js - Beauty & Grooming Full Suite:
+// Auto-Router Role beauty_partner (tanpa edit app-core.js), Galeri hingga 4 Foto Hasil Kerja + Lightbox,
+// Rating & Ulasan, Auto-Refresh + Nada Dering Mitra, Badge Notifikasi Booking Menunggu & Verifikasi di Admin (Pusat & Kota), & Buku Kas CSV.
 
 const BEAUTY_CATEGORIES = [
   { key: 'barber', icon: '💈', title: 'Gunting Rambut', shortDesc: 'Barber ke rumah / pangkas', badgeBg: 'bg-blue-100 text-dopen' },
@@ -9,7 +11,7 @@ const BEAUTY_CATEGORIES = [
 let beautySelectedCategory = 'all';
 let beautySelectedProvider = null;
 let beautySelectedServiceIds = [];
-let beautyRatingDrafts = {}; // { [bookingId]: { stars: 5, tags: [] } }
+let beautyRatingDrafts = {};
 
 // State Auto-Refresh & Nada Dering Mitra Beauty
 let beautyPartnerPollInterval = null;
@@ -17,10 +19,19 @@ let beautyPartnerSeenIds = new Set();
 let beautyPartnerPollInitialized = false;
 let beautyAudioCtx = null;
 
-// State Buku Kas Admin
-let beautyCashbookFilterPeriod = 'all'; // 'today' | 'month' | 'all'
+// State Buku Kas Admin & Badge Notifikasi
+let beautyCashbookFilterPeriod = 'all'; // 'pending' | 'today' | 'month' | 'all'
 let beautyCashbookLastRows = [];
 let beautyCashbookLastTitle = '';
+let beautyAdminBadgeInterval = null;
+
+window.DOPEN_BEAUTY_BADGES = {
+  totalPendingBookings: 0,
+  totalPendingProviders: 0,
+  byZoneBookings: {},
+  byZoneProviders: {}
+};
+window._bgPhotoCache = {};
 
 function getBeautyZoneConfig(zoneObj) {
   const z = zoneObj || window.DOPEN_STATE?.activeZone || {};
@@ -77,8 +88,192 @@ function isProviderBalanceActive(prov, minBalance) {
   return true;
 }
 
+function getProviderGallery(prov) {
+  const raw = Array.isArray(prov?.portfolio_gallery) ? prov.portfolio_gallery.filter(Boolean) : [];
+  if (raw.length > 0) return raw.slice(0, 4);
+  if (prov?.portfolio_url) return [prov.portfolio_url];
+  return [];
+}
+
+function bgRegisterPhoto(url) {
+  const key = 'p_' + Math.random().toString(36).slice(2, 9);
+  window._bgPhotoCache[key] = url;
+  return key;
+}
+
+function openBeautyPhotoByKey(key, caption = 'Hasil Kerja Mitra') {
+  const url = window._bgPhotoCache[key];
+  if (!url) return;
+  let ov = document.getElementById('dopenBeautyLightbox');
+  if (!ov) {
+    ov = document.createElement('div');
+    ov.id = 'dopenBeautyLightbox';
+    ov.className = 'fixed inset-0 z-[200] bg-slate-950/90 backdrop-blur-sm flex flex-col items-center justify-center p-4';
+    ov.onclick = (e) => { if (e.target === ov) ov.remove(); };
+    document.body.appendChild(ov);
+  }
+  ov.innerHTML = `
+    <div class="w-full max-w-lg space-y-2.5 text-center">
+      <div class="flex justify-between items-center text-white text-xs">
+        <span class="font-black truncate">${bgEscHtml(caption)}</span>
+        <button type="button" onclick="document.getElementById('dopenBeautyLightbox')?.remove()" class="px-3 py-1 rounded-xl bg-white/15 hover:bg-white/25 font-black">✕ Tutup</button>
+      </div>
+      <img src="${url}" class="w-full max-h-[76vh] object-contain rounded-2xl border-2 border-amber-400 shadow-2xl bg-black" alt="Preview" />
+    </div>
+  `;
+}
+
 // =========================================================================
-// 0. AUDIO NADA DERING & AUTO-REFRESH KHUSUS MITRA BEAUTY
+// 0A. AUTO-ROUTER ROLE beauty_partner (TIDAK PERLU EDIT app-core.js)
+// =========================================================================
+(function installBeautyPartnerAutoRouter() {
+  function wrapCustomerHome() {
+    if (typeof window.renderCustomerForm === 'function' && !window.renderCustomerForm._beautyRouted) {
+      const origRenderCust = window.renderCustomerForm;
+      window.renderCustomerForm = function () {
+        if (window.DOPEN_STATE?.profile?.role === 'beauty_partner') {
+          return openBeautyPartnerPortal();
+        }
+        return origRenderCust.apply(this, arguments);
+      };
+      window.renderCustomerForm._beautyRouted = true;
+    }
+  }
+
+  function wrapSwitchTab() {
+    if (typeof window.switchTab === 'function' && !window.switchTab._beautyRouted) {
+      const origSwitchTab = window.switchTab;
+      window.switchTab = function (tabName) {
+        wrapCustomerHome();
+        if (tabName !== 'home') stopBeautyPartnerAutoRefresh();
+        const res = origSwitchTab.apply(this, arguments);
+
+        if (tabName === 'home' && window.DOPEN_STATE?.profile?.role === 'beauty_partner') {
+          setTimeout(() => {
+            if (!document.getElementById('beautyPartnerOrdersAnchor') && !document.getElementById('beautyPartnerGateAnchor')) {
+              openBeautyPartnerPortal();
+            }
+          }, 40);
+        }
+
+        if (typeof isAnyAdmin === 'function' && isAnyAdmin()) {
+          setTimeout(() => {
+            refreshAdminBeautyBadges();
+            startAdminBeautyBadgePolling();
+          }, 120);
+        }
+        return res;
+      };
+      window.switchTab._beautyRouted = true;
+    }
+  }
+
+  wrapSwitchTab();
+  wrapCustomerHome();
+  document.addEventListener('DOMContentLoaded', () => {
+    wrapSwitchTab();
+    wrapCustomerHome();
+  });
+  window.addEventListener('load', () => {
+    wrapSwitchTab();
+    wrapCustomerHome();
+    setTimeout(() => {
+      if (typeof isAnyAdmin === 'function' && isAnyAdmin()) {
+        refreshAdminBeautyBadges();
+        startAdminBeautyBadgePolling();
+      }
+    }, 1500);
+  });
+})();
+
+// =========================================================================
+// 0B. NOTIFIKASI BADGE ANGKA BOOKING MENUNGGU & MITRA BARU DI MENU ADMIN
+// =========================================================================
+function startAdminBeautyBadgePolling() {
+  if (beautyAdminBadgeInterval) return;
+  beautyAdminBadgeInterval = setInterval(() => {
+    if (typeof isAnyAdmin === 'function' && isAnyAdmin()) {
+      refreshAdminBeautyBadges();
+    }
+  }, 25000);
+}
+
+async function refreshAdminBeautyBadges() {
+  try {
+    if (typeof isAnyAdmin !== 'function' || !isAnyAdmin()) return;
+    const st = window.DOPEN_STATE;
+    const isSuper = typeof isSuperAdmin === 'function' && isSuperAdmin();
+    const assignedZoneId = !isSuper ? st?.profile?.assigned_zone_id : null;
+
+    let qBook = window.sb.from('beauty_bookings').select('id, zone_id').eq('status', 'pending');
+    let qProv = window.sb.from('beauty_providers').select('id, zone_id').eq('verification_status', 'pending');
+    if (assignedZoneId) {
+      qBook = qBook.eq('zone_id', assignedZoneId);
+      qProv = qProv.eq('zone_id', assignedZoneId);
+    }
+
+    const [{ data: pBooks }, { data: pProvs }] = await Promise.all([qBook, qProv]);
+    const books = pBooks || [];
+    const provs = pProvs || [];
+
+    const byZoneBookings = {};
+    const byZoneProviders = {};
+    books.forEach(b => { byZoneBookings[b.zone_id] = (byZoneBookings[b.zone_id] || 0) + 1; });
+    provs.forEach(p => { byZoneProviders[p.zone_id] = (byZoneProviders[p.zone_id] || 0) + 1; });
+
+    window.DOPEN_BEAUTY_BADGES = {
+      totalPendingBookings: books.length,
+      totalPendingProviders: provs.length,
+      byZoneBookings,
+      byZoneProviders
+    };
+
+    applyAdminBeautyBadgesToDom();
+  } catch (e) {}
+}
+
+function applyAdminBeautyBadgesToDom() {
+  const b = window.DOPEN_BEAUTY_BADGES || { totalPendingBookings: 0, totalPendingProviders: 0, byZoneBookings: {}, byZoneProviders: {} };
+  const totalAlert = (b.totalPendingBookings || 0) + (b.totalPendingProviders || 0);
+
+  // 1. Pasang badge angka merah langsung di tombol menu "Pengaturan" pada sidebar/navigasi Admin
+  const settingBtns = document.querySelectorAll('[onclick*="switchTab(\'settings\')"], [onclick*="switchTab(\\"settings\\")"]');
+  settingBtns.forEach((btn) => {
+    let badge = btn.querySelector('.dopen-beauty-nav-badge');
+    if (totalAlert > 0) {
+      if (!badge) {
+        badge = document.createElement('span');
+        badge.className = 'dopen-beauty-nav-badge ml-auto px-1.5 py-0.5 rounded-full bg-red-500 text-white font-black text-[9px] shadow animate-pulse shrink-0';
+        btn.appendChild(badge);
+      }
+      badge.innerText = totalAlert > 99 ? '99+' : String(totalAlert);
+      badge.title = `${b.totalPendingBookings} booking Beauty menunggu, ${b.totalPendingProviders} mitra menunggu verifikasi`;
+    } else if (badge) {
+      badge.remove();
+    }
+  });
+
+  // 2. Perbarui semua slot badge dinamis di halaman Pengaturan Admin
+  document.querySelectorAll('[data-bg-badge]').forEach((el) => {
+    const type = el.getAttribute('data-bg-badge');
+    const zid = el.getAttribute('data-bg-zone') || '';
+    let count = 0;
+    if (type === 'global_total') count = totalAlert;
+    else if (type === 'global_bookings') count = b.totalPendingBookings || 0;
+    else if (type === 'zone_bookings') count = b.byZoneBookings[zid] || 0;
+    else if (type === 'zone_providers') count = b.byZoneProviders[zid] || 0;
+
+    if (count > 0) {
+      el.innerText = count > 99 ? '99+' : String(count);
+      el.classList.remove('hidden');
+    } else {
+      el.classList.add('hidden');
+    }
+  });
+}
+
+// =========================================================================
+// 0C. AUDIO NADA DERING & AUTO-REFRESH KHUSUS MITRA BEAUTY
 // =========================================================================
 function playBeautyBookingTone(mode = 'new_booking') {
   try {
@@ -128,7 +323,6 @@ function stopBeautyPartnerAutoRefresh() {
 function startBeautyPartnerAutoRefresh(providerId) {
   stopBeautyPartnerAutoRefresh();
   beautyPartnerPollInterval = setInterval(async () => {
-    // Berhenti otomatis jika mitra pindah dari halaman panel
     if (!document.getElementById('beautyPartnerOrdersAnchor')) {
       stopBeautyPartnerAutoRefresh();
       return;
@@ -207,15 +401,6 @@ async function openBeautyRegistrationGuideModal() {
   const st = window.DOPEN_STATE;
   const cfg = getBeautyZoneConfig(st?.activeZone);
 
-  // Cek apakah akun ini sempat terdaftar sebelumnya sebagai mitra saat uji coba
-  let existingProv = null;
-  try {
-    if (st?.user?.id) {
-      const { data } = await window.sb.from('beauty_providers').select('id, business_name').eq('user_id', st.user.id).maybeSingle();
-      existingProv = data;
-    }
-  } catch (e) {}
-
   box.innerHTML = `
     <div class="text-left space-y-3 text-xs max-h-[80vh] overflow-y-auto">
       <div class="flex justify-between items-start gap-2 pb-2 border-b border-slate-200">
@@ -227,18 +412,18 @@ async function openBeautyRegistrationGuideModal() {
       </div>
 
       <div class="p-3 bg-blue-50/80 border border-blue-200 rounded-2xl text-[11px] text-slate-700 leading-relaxed">
-        Dopen membuka peluang bagi siapa saja yang ahli di bidang <strong>Gunting Rambut (Barber)</strong>, <strong>Salon</strong>, atau <strong>Makeup / MUA</strong>. Anda bebas mengatur daftar paket dan harga sendiri!
+        Dopen membuka peluang bagi siapa saja yang ahli di bidang <strong>Gunting Rambut (Barber)</strong>, <strong>Salon</strong>, atau <strong>Makeup / MUA</strong>. Anda bebas menentukan daftar paket dan harga sendiri!
       </div>
 
       <div class="space-y-2">
         <div class="font-black text-slate-800">4 Langkah Mudah Bergabung:</div>
         <div class="p-2.5 bg-slate-50 border border-slate-200 rounded-xl flex gap-2.5 items-start">
           <span class="w-6 h-6 rounded-full bg-dopen text-white font-black flex items-center justify-center shrink-0">1</span>
-          <div><strong>Buat Akun Mitra Baru:</strong> Keluar dari akun Pelanggan ini, pilih menu <strong>Daftar Akun Baru</strong>, lalu pilih peran <strong>"Mitra Beauty &amp; Grooming"</strong>.</div>
+          <div><strong>Buat Akun Mitra Baru:</strong> Keluar dari akun Pelanggan ini, buka <strong>Daftar Akun Baru</strong>, lalu pilih peran <strong>"Mitra Beauty &amp; Grooming"</strong>.</div>
         </div>
         <div class="p-2.5 bg-slate-50 border border-slate-200 rounded-xl flex gap-2.5 items-start">
           <span class="w-6 h-6 rounded-full bg-dopen text-white font-black flex items-center justify-center shrink-0">2</span>
-          <div><strong>Lengkapi Profil &amp; KTP:</strong> Isi nama usaha, bidang keahlian, nomor WA aktif, upload foto <strong>KTP</strong> &amp; contoh hasil kerja untuk verifikasi Admin Kota.</div>
+          <div><strong>Lengkapi Profil, KTP &amp; Foto Hasil Kerja:</strong> Isi profil usaha, nomor WA aktif, upload foto <strong>KTP</strong> &amp; hingga <strong>4 foto hasil kerja</strong> untuk verifikasi Admin Kota.</div>
         </div>
         <div class="p-2.5 bg-slate-50 border border-slate-200 rounded-xl flex gap-2.5 items-start">
           <span class="w-6 h-6 rounded-full bg-dopen text-white font-black flex items-center justify-center shrink-0">3</span>
@@ -246,15 +431,9 @@ async function openBeautyRegistrationGuideModal() {
         </div>
         <div class="p-2.5 bg-slate-50 border border-slate-200 rounded-xl flex gap-2.5 items-start">
           <span class="w-6 h-6 rounded-full bg-dopen text-white font-black flex items-center justify-center shrink-0">4</span>
-          <div><strong>Atur Harga &amp; Terima Booking:</strong> Masukkan daftar paket harga sendiri. Saldo hanya terpotong otomatis saat Anda menerima pesanan (Barber ${bgFmtRp(cfg.fees.barber)} • Salon ${bgFmtRp(cfg.fees.salon)} • MUA ${bgFmtRp(cfg.fees.makeup)}).</div>
+          <div><strong>Atur Harga &amp; Terima Booking:</strong> Masukkan daftar paket harga sendiri. Saldo hanya terpotong otomatis saat menerima pesanan (Barber ${bgFmtRp(cfg.fees.barber)} • Salon ${bgFmtRp(cfg.fees.salon)} • MUA ${bgFmtRp(cfg.fees.makeup)}).</div>
         </div>
       </div>
-
-      ${existingProv ? `
-        <button type="button" onclick="document.getElementById('dopenCustomDialog').classList.add('hidden'); openBeautyPartnerPortal();" class="w-full py-2.5 rounded-xl bg-amber-100 text-amber-900 border border-amber-400 font-black text-xs">
-          Buka Panel Mitra Terdaftar (${bgEscHtml(existingProv.business_name)})
-        </button>
-      ` : ''}
 
       <div class="grid grid-cols-2 gap-2 pt-1">
         <button type="button" onclick="document.getElementById('dopenCustomDialog').classList.add('hidden')" class="py-2.5 rounded-xl bg-slate-100 text-slate-700 font-bold">Tutup</button>
@@ -266,7 +445,7 @@ async function openBeautyRegistrationGuideModal() {
 }
 
 // =========================================================================
-// 2. HALAMAN KATALOG, DETAIL PAKET, BOOKING & RATING PELANGGAN (MURNI PEMESANAN)
+// 2. HALAMAN KATALOG, GALERI 4 FOTO, BOOKING & RATING PELANGGAN
 // =========================================================================
 async function openBeautyGroomingCatalog(catKey = 'all') {
   if (typeof toggleCustomerMapPicker === 'function') toggleCustomerMapPicker(false);
@@ -316,6 +495,7 @@ async function renderBeautyCatalogView() {
   if (!panel || !st?.activeZone) return;
 
   const cfg = getBeautyZoneConfig(st.activeZone);
+  window._bgPhotoCache = {};
 
   if (typeof setDopenLoading === 'function') setDopenLoading(true);
   try {
@@ -356,7 +536,6 @@ async function renderBeautyCatalogView() {
         <button type="button" onclick="renderCustomerForm()" class="px-3 py-1.5 rounded-xl bg-slate-900/80 text-white border border-white/25 text-xs font-extrabold shrink-0">← Beranda</button>
       </div>
 
-      <!-- KARTU BERI RATING UNTUK LAYANAN YANG BARU SELESAI -->
       ${unratedCompleted.map(b => {
         const draft = beautyRatingDrafts[b.id] || { stars: 5, tags: [] };
         return `
@@ -384,7 +563,6 @@ async function renderBeautyCatalogView() {
         `;
       }).join('')}
 
-      <!-- BOOKING AKTIF PELANGGAN -->
       ${openBookings.length > 0 ? `
         <div class="mb-3 space-y-2 animate-dopen-card">
           <div class="text-xs font-black text-dopen">Booking Aktif Anda (${openBookings.length})</div>
@@ -423,11 +601,16 @@ async function renderBeautyCatalogView() {
           const minPrice = svcs.length > 0 ? Math.min(...svcs.map(s => Number(s.price) || 0)) : 0;
           const ratingStr = Number(p.avg_rating || 5).toFixed(1);
           const rCount = Number(p.rating_count || 0);
+          const gallery = getProviderGallery(p);
+          const coverImg = gallery[0] || null;
           return `
             <div onclick="openBeautyProviderDetail('${p.id}')" class="p-3.5 bg-white border-2 border-slate-200 hover:border-amber-400 rounded-2xl flex gap-3 items-center cursor-pointer shadow-sm transition animate-dopen-card">
-              ${p.portfolio_url
-                ? `<img src="${p.portfolio_url}" class="w-16 h-16 rounded-2xl object-cover border-2 border-amber-300 shrink-0" alt="Portofolio" />`
-                : `<div class="w-16 h-16 rounded-2xl bg-blue-50 border-2 border-blue-200 flex items-center justify-center text-2xl shrink-0">${cat.icon}</div>`}
+              <div class="relative shrink-0">
+                ${coverImg
+                  ? `<img src="${coverImg}" class="w-16 h-16 rounded-2xl object-cover border-2 border-amber-300" alt="Portofolio" />`
+                  : `<div class="w-16 h-16 rounded-2xl bg-blue-50 border-2 border-blue-200 flex items-center justify-center text-2xl">${cat.icon}</div>`}
+                ${gallery.length > 1 ? `<span class="absolute -bottom-1 -right-1 px-1.5 py-0.5 rounded-md bg-slate-900 text-amber-300 font-black text-[8px] border border-white">📷 ${gallery.length}</span>` : ''}
+              </div>
               <div class="flex-1 min-w-0 text-xs">
                 <div class="flex flex-wrap items-center gap-1">
                   <span class="px-2 py-0.5 rounded-md font-black text-[9px] ${cat.badgeBg}">${cat.title}</span>
@@ -495,12 +678,14 @@ function renderBeautyProviderDetailBox() {
   const p = beautySelectedProvider;
   if (!panel || !p) return;
 
+  window._bgPhotoCache = {};
   const cat = bgGetCatMeta(p.category);
   const svcs = (p.beauty_services || []).filter(s => s.is_available);
   const picked = svcs.filter(s => beautySelectedServiceIds.includes(s.id));
   const totalPrice = picked.reduce((sum, s) => sum + (Number(s.price) || 0), 0);
   const todayStr = new Date().toISOString().slice(0, 10);
   const reviews = p._recentReviews || [];
+  const gallery = getProviderGallery(p);
 
   panel.innerHTML = `
     ${typeof renderEmbeddedUserStrip === 'function' ? renderEmbeddedUserStrip() : ''}
@@ -508,7 +693,7 @@ function renderBeautyProviderDetailBox() {
     <div class="bg-white border-2 border-amber-400 rounded-3xl p-4 space-y-3 text-xs shadow-md animate-dopen-card">
       <div class="flex justify-between items-start gap-2 pb-2.5 border-b border-slate-200">
         <div class="flex gap-3 items-center min-w-0">
-          ${p.portfolio_url ? `<img src="${p.portfolio_url}" class="w-16 h-16 rounded-2xl object-cover border-2 border-amber-400 shrink-0" />` : `<div class="w-16 h-16 rounded-2xl bg-blue-50 flex items-center justify-center text-2xl shrink-0">${cat.icon}</div>`}
+          ${gallery[0] ? `<img src="${gallery[0]}" class="w-16 h-16 rounded-2xl object-cover border-2 border-amber-400 shrink-0" />` : `<div class="w-16 h-16 rounded-2xl bg-blue-50 flex items-center justify-center text-2xl shrink-0">${cat.icon}</div>`}
           <div class="min-w-0">
             <div class="flex flex-wrap gap-1 items-center">
               <span class="px-2 py-0.5 rounded-md font-black text-[9px] ${cat.badgeBg}">${cat.title} • ${bgGenderLabel(p.target_gender)}</span>
@@ -522,6 +707,22 @@ function renderBeautyProviderDetailBox() {
       </div>
 
       ${p.bio ? `<p class="text-[11px] text-slate-600 bg-slate-50 p-2.5 rounded-xl border border-slate-200">${bgEscHtml(p.bio)}</p>` : ''}
+
+      ${gallery.length > 0 ? `
+        <div class="space-y-1.5">
+          <div class="font-black text-slate-700 text-[11px]">Galeri Hasil Kerja (${gallery.length} Foto • Ketuk untuk perbesar)</div>
+          <div class="grid grid-cols-4 gap-2">
+            ${gallery.map((imgUrl, idx) => {
+              const pKey = bgRegisterPhoto(imgUrl);
+              return `
+                <button type="button" onclick="openBeautyPhotoByKey('${pKey}', '${bgEscJs(p.business_name)} — Foto ${idx + 1}')" class="aspect-square rounded-xl overflow-hidden border-2 border-amber-300 shadow-sm hover:opacity-90 transition">
+                  <img src="${imgUrl}" class="w-full h-full object-cover" alt="Hasil ${idx + 1}" />
+                </button>
+              `;
+            }).join('')}
+          </div>
+        </div>
+      ` : ''}
 
       <div class="space-y-1.5">
         <div class="font-black text-dopen">Pilih Paket Layanan (Harga Ditentukan Mitra):</div>
@@ -656,7 +857,7 @@ async function cancelCustomerBeautyBooking(bookingId) {
 }
 
 // =========================================================================
-// 3. DASHBOARD KHUSUS AKUN MITRA BEAUTY & GROOMING (ROLE: beauty_partner)
+// 3. DASHBOARD KHUSUS AKUN MITRA BEAUTY & GROOMING (GALERI 4 FOTO + AUTO 12 DETIK)
 // =========================================================================
 async function openBeautyPartnerPortal(isSilent = false) {
   if (typeof toggleCustomerMapPicker === 'function') toggleCustomerMapPicker(false);
@@ -664,9 +865,9 @@ async function openBeautyPartnerPortal(isSilent = false) {
   const panel = document.getElementById('rolePanel');
   if (!panel || !st?.user) return;
 
-  const isDedicatedRole = st.profile?.role === 'beauty_partner';
   const activeZone = st.activeZone || (st.allZones && st.allZones[0]) || null;
   const cfg = getBeautyZoneConfig(activeZone);
+  window._bgPhotoCache = {};
 
   if (!isSilent && typeof setDopenLoading === 'function') setDopenLoading(true);
   try {
@@ -682,13 +883,10 @@ async function openBeautyPartnerPortal(isSilent = false) {
       const zonesChoices = st.allZones || [];
       panel.innerHTML = `
         ${typeof renderEmbeddedUserStrip === 'function' ? renderEmbeddedUserStrip() : ''}
-        <div class="bg-white border-2 border-amber-400 rounded-3xl p-4 space-y-3 text-xs shadow-md animate-dopen-card">
-          <div class="flex justify-between items-center pb-2 border-b border-slate-200">
-            <div>
-              <span class="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 font-black text-[9px] uppercase">LANGKAH 1 • AKTIVASI MITRA BEAUTY &amp; GROOMING</span>
-              <h3 class="font-black text-base text-dopen mt-0.5">Lengkapi Profil Usaha &amp; Berkas KTP</h3>
-            </div>
-            ${!isDedicatedRole ? `<button type="button" onclick="renderCustomerForm()" class="px-2.5 py-1.5 rounded-xl bg-slate-100 font-bold">✕</button>` : ''}
+        <div id="beautyPartnerGateAnchor" class="bg-white border-2 border-amber-400 rounded-3xl p-4 space-y-3 text-xs shadow-md animate-dopen-card">
+          <div class="pb-2 border-b border-slate-200">
+            <span class="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 font-black text-[9px] uppercase">LANGKAH 1 • AKTIVASI MITRA BEAUTY &amp; GROOMING</span>
+            <h3 class="font-black text-base text-dopen mt-0.5">Lengkapi Profil Usaha, KTP &amp; Foto Hasil Kerja</h3>
           </div>
 
           <div class="p-2.5 bg-blue-50 border border-blue-200 rounded-xl text-[11px] text-slate-700 leading-relaxed">
@@ -728,15 +926,21 @@ async function openBeautyPartnerPortal(isSilent = false) {
           <input id="bpRegAddress" type="text" placeholder="Alamat / Desa / Kelurahan..." class="dopen-input" />
           <textarea id="bpRegBio" rows="2" placeholder="Ceritakan singkat keahlian atau pengalaman Anda..." class="dopen-input"></textarea>
 
-          <div class="grid grid-cols-2 gap-2">
-            <label class="block border-2 border-dashed border-amber-400 bg-blue-50/40 rounded-xl p-2.5 text-center cursor-pointer font-bold text-dopen">
-              <span id="bpKtpLbl">📷 Foto KTP *</span>
-              <input id="bpKtpFile" type="file" accept="image/*" onchange="document.getElementById('bpKtpLbl').innerText = this.files[0]?.name || 'KTP dipilih'" class="hidden" />
-            </label>
-            <label class="block border-2 border-dashed border-amber-400 bg-blue-50/40 rounded-xl p-2.5 text-center cursor-pointer font-bold text-dopen">
-              <span id="bpPortLbl">📷 Foto Hasil Kerja</span>
-              <input id="bpPortFile" type="file" accept="image/*" onchange="document.getElementById('bpPortLbl').innerText = this.files[0]?.name || 'Foto dipilih'" class="hidden" />
-            </label>
+          <label class="block border-2 border-dashed border-amber-400 bg-amber-50/50 rounded-xl p-2.5 text-center cursor-pointer font-black text-amber-900">
+            <span id="bpKtpLbl">🪪 Upload Foto KTP Asli (Wajib) *</span>
+            <input id="bpKtpFile" type="file" accept="image/*" onchange="document.getElementById('bpKtpLbl').innerText = '✓ KTP: ' + (this.files[0]?.name || 'dipilih')" class="hidden" />
+          </label>
+
+          <div class="space-y-1.5">
+            <div class="text-[10px] font-extrabold text-dopen uppercase">Galeri Foto Hasil Kerja (Hingga 4 Foto):</div>
+            <div class="grid grid-cols-2 gap-2">
+              ${[1, 2, 3, 4].map(n => `
+                <label class="block border-2 border-dashed border-blue-300 bg-blue-50/40 hover:bg-blue-50 rounded-xl p-2 text-center cursor-pointer font-bold text-dopen text-[10px]">
+                  <span id="bpPortLbl${n}">📷 Foto Hasil ${n}${n === 1 ? ' (Utama)' : ''}</span>
+                  <input id="bpPortFile${n}" type="file" accept="image/*" onchange="document.getElementById('bpPortLbl${n}').innerText = '✓ ' + (this.files[0]?.name || 'Foto ${n}')" class="hidden" />
+                </label>
+              `).join('')}
+            </div>
           </div>
 
           <button id="btnRegBeauty" type="button" onclick="registerBeautyProvider()" class="w-full bg-dopen hover:bg-blue-700 text-white font-black py-3 rounded-2xl border-2 border-amber-400 shadow">
@@ -751,7 +955,7 @@ async function openBeautyPartnerPortal(isSilent = false) {
       stopBeautyPartnerAutoRefresh();
       panel.innerHTML = `
         ${typeof renderEmbeddedUserStrip === 'function' ? renderEmbeddedUserStrip() : ''}
-        <div class="bg-amber-50 border-2 border-amber-400 rounded-3xl p-5 text-center space-y-2.5 text-xs animate-dopen-card">
+        <div id="beautyPartnerGateAnchor" class="bg-amber-50 border-2 border-amber-400 rounded-3xl p-5 text-center space-y-2.5 text-xs animate-dopen-card">
           <div class="text-3xl">${myProv.verification_status === 'rejected' ? '⚠️' : '⏳'}</div>
           <div class="font-black text-base text-slate-900">${myProv.verification_status === 'rejected' ? 'Pendaftaran Belum Disetujui' : 'Menunggu Verifikasi Admin Kota'}</div>
           <p class="text-slate-600">Usaha <strong>${bgEscHtml(myProv.business_name)}</strong> sedang diperiksa Admin. Begitu disetujui, cukup Top-Up saldo aktivasi min. <strong>${bgFmtRp(cfg.minActiveBalance)}</strong> lalu isi daftar paket harga Anda!</p>
@@ -773,6 +977,7 @@ async function openBeautyPartnerPortal(isSilent = false) {
     beautyPartnerPollInitialized = true;
 
     const svcs = myProv.beauty_services || [];
+    const gallery = getProviderGallery(myProv);
     const curBal = Number(st.profile?.wallet_balance || 0);
     const isBalEnough = curBal >= cfg.minActiveBalance;
     const feePerOrder = Number(cfg.fees[myProv.category] ?? cfg.fees.barber);
@@ -790,10 +995,7 @@ async function openBeautyPartnerPortal(isSilent = false) {
           <h3 class="text-base font-black mt-0.5">${bgEscHtml(myProv.business_name)}</h3>
           <div class="text-[10px] text-blue-100">Saldo: <strong>${bgFmtRp(curBal)}</strong> (Min. ${bgFmtRp(cfg.minActiveBalance)}) • Potong/order: <strong>${bgFmtRp(feePerOrder)}</strong></div>
         </div>
-        <div class="flex flex-col gap-1 shrink-0">
-          <button type="button" onclick="toggleBeautyProviderOpen('${myProv.id}', ${Boolean(myProv.is_open)})" class="px-3 py-1.5 rounded-xl font-black text-[10px] ${myProv.is_open ? 'bg-emerald-400 text-slate-900' : 'bg-slate-800 text-amber-300 border border-amber-400'}">${myProv.is_open ? '● BUKA' : '○ TUTUP'}</button>
-          ${!isDedicatedRole ? `<button type="button" onclick="stopBeautyPartnerAutoRefresh(); renderCustomerForm();" class="px-3 py-1 rounded-xl bg-white/15 text-white text-[10px] font-bold">Beranda</button>` : ''}
-        </div>
+        <button type="button" onclick="toggleBeautyProviderOpen('${myProv.id}', ${Boolean(myProv.is_open)})" class="px-3 py-2 rounded-xl font-black text-[10px] shrink-0 ${myProv.is_open ? 'bg-emerald-400 text-slate-900' : 'bg-slate-800 text-amber-300 border border-amber-400'}">${myProv.is_open ? '● BUKA' : '○ TUTUP'}</button>
       </div>
 
       ${!isBalEnough ? `
@@ -844,6 +1046,30 @@ async function openBeautyPartnerPortal(isSilent = false) {
         }).join('') || '<p class="text-slate-400 text-center py-4">Belum ada booking masuk. Radar otomatis mengecek pesanan baru setiap 12 detik.</p>'}
       </div>
 
+      <!-- GALERI HASIL KERJA (HINGGA 4 FOTO) -->
+      <div class="bg-white border-2 border-slate-200 rounded-3xl p-4 mb-3 text-xs space-y-2.5 shadow-sm">
+        <div class="flex justify-between items-center">
+          <div class="font-black text-sm text-dopen">Galeri Hasil Kerja (${gallery.length}/4 Foto)</div>
+          ${gallery.length < 4 ? `
+            <label class="px-3 py-1.5 rounded-xl bg-dopen hover:bg-blue-700 text-white font-black text-[10px] border border-amber-400 cursor-pointer shadow">
+              + Tambah Foto
+              <input type="file" accept="image/*" onchange="uploadBeautyPartnerGalleryPhoto('${myProv.id}', this)" class="hidden" />
+            </label>
+          ` : `<span class="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 font-black text-[9px]">✓ Maksimal 4 Foto</span>`}
+        </div>
+        <div class="grid grid-cols-4 gap-2">
+          ${gallery.map((imgUrl, idx) => {
+            const pKey = bgRegisterPhoto(imgUrl);
+            return `
+              <div class="relative aspect-square rounded-xl overflow-hidden border-2 border-amber-300 bg-slate-100">
+                <img src="${imgUrl}" onclick="openBeautyPhotoByKey('${pKey}', 'Foto Hasil Kerja ${idx + 1}')" class="w-full h-full object-cover cursor-pointer" alt="Hasil ${idx + 1}" />
+                <button type="button" onclick="removeBeautyPartnerGalleryPhoto('${myProv.id}', ${idx})" title="Hapus foto ini" class="absolute top-1 right-1 w-5 h-5 rounded-full bg-red-600 text-white font-black text-[10px] flex items-center justify-center shadow">✕</button>
+              </div>
+            `;
+          }).join('') || '<div class="col-span-4 text-center text-slate-400 py-4 bg-slate-50 rounded-xl border border-dashed border-slate-300">Belum ada foto hasil kerja. Unggah hingga 4 foto agar pelanggan makin yakin memesan!</div>'}
+        </div>
+      </div>
+
       <!-- KELOLA PAKET & HARGA SENDIRI -->
       <div class="bg-white border-2 border-slate-200 rounded-3xl p-4 text-xs space-y-2.5 shadow-sm">
         <div class="font-black text-sm text-dopen">Daftar Paket &amp; Harga Anda (${svcs.length})</div>
@@ -874,6 +1100,47 @@ async function openBeautyPartnerPortal(isSilent = false) {
   }
 }
 
+async function uploadBeautyPartnerGalleryPhoto(provId, inputEl) {
+  const file = inputEl?.files?.[0];
+  if (!file) return;
+  if (typeof setDopenLoading === 'function') setDopenLoading(true);
+  try {
+    const { data: prov } = await window.sb.from('beauty_providers').select('portfolio_url, portfolio_gallery').eq('id', provId).single();
+    const gallery = getProviderGallery(prov);
+    if (gallery.length >= 4) return showDopenToast('Maksimal 4 foto hasil kerja.', 'error');
+
+    const imgUrl = await compressProductImage(file, 640);
+    const nextGallery = [...gallery, imgUrl].slice(0, 4);
+    const { error } = await window.sb.from('beauty_providers').update({
+      portfolio_gallery: nextGallery,
+      portfolio_url: nextGallery[0] || null
+    }).eq('id', provId);
+
+    if (error) return showDopenAlert('Gagal Unggah Foto', error.message);
+    showDopenToast(`Foto hasil kerja ditambahkan (${nextGallery.length}/4)!`);
+    openBeautyPartnerPortal();
+  } finally {
+    if (typeof setDopenLoading === 'function') setDopenLoading(false);
+  }
+}
+
+async function removeBeautyPartnerGalleryPhoto(provId, removeIdx) {
+  const ok = await showDopenConfirm('Hapus Foto Hasil Kerja?', 'Foto ini akan dihapus dari etalase pelanggan.', 'Ya, Hapus', 'Batal');
+  if (!ok) return;
+
+  const { data: prov } = await window.sb.from('beauty_providers').select('portfolio_url, portfolio_gallery').eq('id', provId).single();
+  const gallery = getProviderGallery(prov);
+  gallery.splice(removeIdx, 1);
+
+  await window.sb.from('beauty_providers').update({
+    portfolio_gallery: gallery,
+    portfolio_url: gallery[0] || null
+  }).eq('id', provId);
+
+  showDopenToast('Foto dihapus dari galeri.');
+  openBeautyPartnerPortal();
+}
+
 async function registerBeautyProvider() {
   const st = window.DOPEN_STATE;
   const zone_id = document.getElementById('bpRegZoneId')?.value || st.activeZone?.id || st.allZones?.[0]?.id;
@@ -885,17 +1152,23 @@ async function registerBeautyProvider() {
   const address = document.getElementById('bpRegAddress')?.value.trim() || '';
   const bio = document.getElementById('bpRegBio')?.value.trim() || '';
   const ktpFile = document.getElementById('bpKtpFile')?.files?.[0];
-  const portFile = document.getElementById('bpPortFile')?.files?.[0];
 
   if (!zone_id) return showDopenToast('Wilayah layanan belum tersedia.', 'error');
   if (!business_name || !phone) return showDopenToast('Nama usaha dan Nomor WA wajib diisi!', 'error');
   if (!ktpFile) return showDopenToast('Upload foto KTP untuk keamanan pelanggan!', 'error');
 
   const btn = document.getElementById('btnRegBeauty');
-  if (btn) { btn.disabled = true; btn.innerText = 'Mengirim...'; }
+  if (btn) { btn.disabled = true; btn.innerText = 'Mengunggah foto & mengirim...'; }
   try {
     const ktp_url = await compressProductImage(ktpFile, 600);
-    const portfolio_url = portFile ? await compressProductImage(portFile, 640) : null;
+    const portfolio_gallery = [];
+    for (let i = 1; i <= 4; i++) {
+      const pf = document.getElementById(`bpPortFile${i}`)?.files?.[0];
+      if (pf) {
+        const compressed = await compressProductImage(pf, 640);
+        portfolio_gallery.push(compressed);
+      }
+    }
 
     const { error } = await window.sb.from('beauty_providers').insert([{
       user_id: st.user.id,
@@ -908,7 +1181,8 @@ async function registerBeautyProvider() {
       address,
       bio,
       ktp_url,
-      portfolio_url,
+      portfolio_url: portfolio_gallery[0] || null,
+      portfolio_gallery,
       verification_status: 'pending'
     }]);
 
@@ -990,12 +1264,14 @@ async function completeBeautyBooking(bookingId, provId) {
 }
 
 // =========================================================================
-// 4. MODAL KELOLA MITRA & BUKU KAS BEAUTY (SUPER ADMIN & ADMIN KOTA)
+// 4. MODAL KELOLA MITRA (DENGAN GALERI 4 FOTO) & BUKU KAS BEAUTY + FILTER MENUNGGU
 // =========================================================================
 async function openAdminBeautyProvidersModal(zoneId, zoneName) {
   const modal = document.getElementById('dopenCustomDialog');
   const box = document.getElementById('dopenCustomDialogBox');
   if (!modal || !box) return;
+
+  window._bgPhotoCache = {};
 
   const [{ data: zRow }, { data: list }] = await Promise.all([
     window.sb.from('service_zones').select('beauty_min_active_balance, beauty_fee_barber, beauty_fee_salon, beauty_fee_makeup').eq('id', zoneId).single(),
@@ -1006,7 +1282,7 @@ async function openAdminBeautyProvidersModal(zoneId, zoneName) {
   const items = list || [];
 
   box.innerHTML = `
-    <div class="text-left space-y-2.5 text-xs max-h-[78vh] overflow-y-auto">
+    <div class="text-left space-y-2.5 text-xs max-h-[80vh] overflow-y-auto">
       <div class="flex justify-between items-center pb-2 border-b border-slate-200">
         <div>
           <span class="px-2 py-0.5 rounded bg-blue-100 text-dopen font-black text-[9px] uppercase">KELOLA MITRA • MIN. SALDO ${bgFmtRp(cfg.minActiveBalance)}</span>
@@ -1019,6 +1295,8 @@ async function openAdminBeautyProvidersModal(zoneId, zoneName) {
         const cat = bgGetCatMeta(p.category);
         const bal = Number(p.owner?.wallet_balance || 0);
         const balOk = bal >= cfg.minActiveBalance;
+        const gallery = getProviderGallery(p);
+        const ktpKey = p.ktp_url ? bgRegisterPhoto(p.ktp_url) : '';
         return `
           <div class="p-3 bg-slate-50 border border-slate-200 rounded-2xl space-y-1.5">
             <div class="flex justify-between items-center gap-2">
@@ -1029,9 +1307,12 @@ async function openAdminBeautyProvidersModal(zoneId, zoneName) {
             <div class="text-[10px] font-bold ${balOk ? 'text-emerald-700' : 'text-red-600'}">
               Saldo Dompet: ${bgFmtRp(bal)} (${balOk ? '✓ Aktif Tampil' : '⚠ Di Bawah Min. Aktivasi'}) • Order Selesai: ${p.completed_orders_count || 0}
             </div>
-            <div class="flex gap-2">
-              ${p.ktp_url ? `<a href="${p.ktp_url}" target="_blank" class="text-[10px] text-dopen underline font-bold">Lihat KTP</a>` : ''}
-              ${p.portfolio_url ? `<a href="${p.portfolio_url}" target="_blank" class="text-[10px] text-dopen underline font-bold">Lihat Portofolio</a>` : ''}
+            <div class="flex flex-wrap items-center gap-1.5 pt-0.5">
+              ${ktpKey ? `<button type="button" onclick="openBeautyPhotoByKey('${ktpKey}', 'KTP • ${bgEscJs(p.business_name)}')" class="px-2 py-1 rounded-lg bg-amber-100 text-amber-900 font-black text-[10px]">🪪 Cek KTP</button>` : ''}
+              ${gallery.map((gUrl, gi) => {
+                const gk = bgRegisterPhoto(gUrl);
+                return `<img src="${gUrl}" onclick="openBeautyPhotoByKey('${gk}', 'Portofolio ${gi + 1} • ${bgEscJs(p.business_name)}')" class="w-9 h-9 rounded-lg object-cover border border-amber-400 cursor-pointer" alt="Portofolio ${gi + 1}" />`;
+              }).join('')}
             </div>
             <div class="flex flex-wrap gap-1.5 pt-1">
               ${p.verification_status !== 'verified' ? `<button type="button" onclick="adminVerifyBeautyProvider('${p.id}', 'verified', '${zoneId}', '${bgEscJs(zoneName)}')" class="px-2.5 py-1 rounded-lg bg-emerald-600 text-white font-black text-[10px]">✓ Setujui Mitra</button>` : ''}
@@ -1051,10 +1332,11 @@ async function adminVerifyBeautyProvider(provId, nextStatus, zoneId, zoneName) {
     await logAdminActivity('VERIFY_BEAUTY_PARTNER', zoneName, `Status mitra Beauty diubah menjadi ${nextStatus}`, zoneId);
   }
   showDopenToast(nextStatus === 'verified' ? 'Mitra disetujui! Etalase otomatis aktif begitu saldo aktivasi mencukupi.' : 'Status mitra diperbarui.');
+  await refreshAdminBeautyBadges();
   openAdminBeautyProvidersModal(zoneId, zoneName);
 }
 
-// BUKU KAS & REKAP ORDER BEAUTY & GROOMING (SUPER ADMIN & ADMIN KOTA)
+// BUKU KAS & REKAP BOOKING BEAUTY (SUPER ADMIN & ADMIN KOTA)
 async function openAdminBeautyCashbookModal(zoneId, zoneName, period = null) {
   if (period) beautyCashbookFilterPeriod = period;
   const modal = document.getElementById('dopenCustomDialog');
@@ -1063,7 +1345,7 @@ async function openAdminBeautyCashbookModal(zoneId, zoneName, period = null) {
 
   let q = window.sb
     .from('beauty_bookings')
-    .select('*, provider:beauty_providers!provider_id(business_name, category), zone:service_zones!zone_id(zone_name)')
+    .select('*, provider:beauty_providers!provider_id(business_name, category, phone), zone:service_zones!zone_id(zone_name)')
     .order('created_at', { ascending: false })
     .limit(300);
 
@@ -1074,12 +1356,16 @@ async function openAdminBeautyCashbookModal(zoneId, zoneName, period = null) {
   const { data: allRows, error } = await q;
   if (error) return showDopenAlert('Gagal Memuat Buku Kas Beauty', error.message);
 
+  const rawRows = allRows || [];
+  const totalPendingInScope = rawRows.filter(r => r.status === 'pending').length;
+
   const now = new Date();
   const todayIso = now.toISOString().slice(0, 10);
   const monthPrefix = now.toISOString().slice(0, 7);
 
-  const rows = (allRows || []).filter(r => {
+  const rows = rawRows.filter(r => {
     const dt = String(r.created_at || '');
+    if (beautyCashbookFilterPeriod === 'pending') return r.status === 'pending';
     if (beautyCashbookFilterPeriod === 'today') return dt.startsWith(todayIso);
     if (beautyCashbookFilterPeriod === 'month') return dt.startsWith(monthPrefix);
     return true;
@@ -1111,8 +1397,8 @@ async function openAdminBeautyCashbookModal(zoneId, zoneName, period = null) {
     <div class="text-left space-y-3 text-xs max-h-[82vh] overflow-y-auto">
       <div class="flex flex-wrap justify-between items-center gap-2 pb-2 border-b border-slate-200">
         <div>
-          <span class="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 font-black text-[9px] uppercase">BUKU KAS BEAUTY &amp; GROOMING</span>
-          <div class="font-black text-sm text-slate-900 mt-0.5">Rekap Potongan Otomatis • ${bgEscHtml(zoneName)}</div>
+          <span class="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 font-black text-[9px] uppercase">BUKU KAS &amp; ANTREAN BOOKING BEAUTY</span>
+          <div class="font-black text-sm text-slate-900 mt-0.5">${bgEscHtml(zoneName)}</div>
         </div>
         <div class="flex items-center gap-1.5">
           <button type="button" onclick="exportBeautyCashbookCsv()" class="px-2.5 py-1.5 rounded-lg bg-emerald-600 text-white font-black text-[10px]">⬇ CSV</button>
@@ -1120,13 +1406,21 @@ async function openAdminBeautyCashbookModal(zoneId, zoneName, period = null) {
         </div>
       </div>
 
-      <div class="flex gap-1.5">
+      ${totalPendingInScope > 0 ? `
+        <div class="p-2.5 bg-red-50 border-2 border-red-400 rounded-2xl flex justify-between items-center gap-2">
+          <div class="font-black text-red-800 text-[11px]">🔔 ${totalPendingInScope} booking sedang MENUNGGU konfirmasi mitra!</div>
+          <button type="button" onclick="openAdminBeautyCashbookModal('${bgEscJs(zoneId || 'ALL')}', '${bgEscJs(zoneName)}', 'pending')" class="px-2.5 py-1 rounded-lg bg-red-600 text-white font-black text-[10px] shrink-0">Lihat Antrean</button>
+        </div>
+      ` : ''}
+
+      <div class="flex flex-wrap gap-1.5">
         ${[
+          { k: 'pending', l: `⏳ Menunggu (${totalPendingInScope})` },
           { k: 'today', l: 'Hari Ini' },
           { k: 'month', l: 'Bulan Ini' },
           { k: 'all', l: 'Semua Waktu' }
         ].map(p => `
-          <button type="button" onclick="openAdminBeautyCashbookModal('${bgEscJs(zoneId || 'ALL')}', '${bgEscJs(zoneName)}', '${p.k}')" class="px-3 py-1.5 rounded-xl font-black text-[10px] border transition ${beautyCashbookFilterPeriod === p.k ? 'bg-dopen text-white border-amber-400' : 'bg-white text-slate-600 border-slate-200'}">${p.l}</button>
+          <button type="button" onclick="openAdminBeautyCashbookModal('${bgEscJs(zoneId || 'ALL')}', '${bgEscJs(zoneName)}', '${p.k}')" class="px-2.5 py-1.5 rounded-xl font-black text-[10px] border transition ${beautyCashbookFilterPeriod === p.k ? 'bg-dopen text-white border-amber-400' : 'bg-white text-slate-600 border-slate-200'}">${p.l}</button>
         `).join('')}
       </div>
 
@@ -1155,25 +1449,32 @@ async function openAdminBeautyCashbookModal(zoneId, zoneName, period = null) {
       </div>
 
       <div class="space-y-1.5">
-        <div class="font-black text-slate-700 text-[11px]">Riwayat Transaksi (${rows.length})</div>
-        ${rows.slice(0, 50).map(r => `
-          <div class="p-2.5 bg-white border border-slate-200 rounded-xl flex justify-between items-start gap-2">
-            <div class="min-w-0">
-              <div class="font-black text-slate-800 truncate">${bgEscHtml(r.booking_code)} • ${bgEscHtml(r.provider?.business_name || '-')}</div>
-              <div class="text-[10px] text-slate-500 truncate">${bgEscHtml(r.customer_name)} • ${bgEscHtml(r.items_summary)}${r.zone?.zone_name ? ` • ${bgEscHtml(r.zone.zone_name)}` : ''}</div>
-              <div class="text-[9px] text-slate-400">${bgEscHtml(r.scheduled_date)} ${bgEscHtml(r.scheduled_time)}${r.customer_rating ? ` • <span class="text-amber-600 font-bold">★ ${r.customer_rating}</span>` : ''}</div>
+        <div class="font-black text-slate-700 text-[11px]">Daftar Transaksi (${rows.length})</div>
+        ${rows.slice(0, 50).map(r => {
+          const provWa = bgWaPhone(r.provider?.phone);
+          return `
+            <div class="p-2.5 bg-white border ${r.status === 'pending' ? 'border-red-300 bg-red-50/30' : 'border-slate-200'} rounded-xl flex justify-between items-start gap-2">
+              <div class="min-w-0">
+                <div class="font-black text-slate-800 truncate">${bgEscHtml(r.booking_code)} • ${bgEscHtml(r.provider?.business_name || '-')}</div>
+                <div class="text-[10px] text-slate-500 truncate">${bgEscHtml(r.customer_name)} • ${bgEscHtml(r.items_summary)}${r.zone?.zone_name ? ` • ${bgEscHtml(r.zone.zone_name)}` : ''}</div>
+                <div class="text-[9px] text-slate-400">
+                  ${bgEscHtml(r.scheduled_date)} ${bgEscHtml(r.scheduled_time)}${r.customer_rating ? ` • <span class="text-amber-600 font-bold">★ ${r.customer_rating}</span>` : ''}
+                  ${r.status === 'pending' && provWa ? ` • <a href="https://wa.me/${provWa}" target="_blank" class="text-emerald-700 underline font-bold">Ingatkan Mitra via WA</a>` : ''}
+                </div>
+              </div>
+              <div class="text-right shrink-0">
+                <div class="font-black text-emerald-700">+${bgFmtRp(r.status === 'accepted' || r.status === 'completed' ? r.platform_order_fee : 0)}</div>
+                <div class="text-[9px] text-slate-500">GMV ${bgFmtRp(r.total_price)}</div>
+                <span class="px-1.5 py-0.5 rounded text-[8px] font-black uppercase ${r.status === 'completed' ? 'bg-emerald-100 text-emerald-800' : (r.status === 'accepted' ? 'bg-blue-100 text-dopen' : (r.status === 'cancelled' ? 'bg-slate-200 text-slate-600' : 'bg-red-100 text-red-700'))}">${r.status}</span>
+              </div>
             </div>
-            <div class="text-right shrink-0">
-              <div class="font-black text-emerald-700">+${bgFmtRp(r.status === 'accepted' || r.status === 'completed' ? r.platform_order_fee : 0)}</div>
-              <div class="text-[9px] text-slate-500">GMV ${bgFmtRp(r.total_price)}</div>
-              <span class="px-1.5 py-0.5 rounded text-[8px] font-black uppercase ${r.status === 'completed' ? 'bg-emerald-100 text-emerald-800' : (r.status === 'accepted' ? 'bg-blue-100 text-dopen' : (r.status === 'cancelled' ? 'bg-red-100 text-red-700' : 'bg-amber-100 text-amber-900'))}">${r.status}</span>
-            </div>
-          </div>
-        `).join('') || '<p class="text-center text-slate-400 py-5">Belum ada transaksi Beauty &amp; Grooming pada periode ini.</p>'}
+          `;
+        }).join('') || '<p class="text-center text-slate-400 py-5">Belum ada transaksi Beauty &amp; Grooming pada filter ini.</p>'}
       </div>
     </div>
   `;
   modal.classList.remove('hidden');
+  refreshAdminBeautyBadges();
 }
 
 function exportBeautyCashbookCsv() {
